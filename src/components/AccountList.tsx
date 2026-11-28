@@ -63,7 +63,7 @@ export function AccountList({ accounts, profile, countryConfig, onAdd, onUpdate,
     <div>
       <Collapse open={showForm}>
         <div className="rounded-xl bg-well px-3.5 py-4 mb-3">
-          <h4 className="font-serif text-base font-bold text-ink mb-3">
+          <h4 className="type-heading mb-3">
             {editingAccount ? 'Edit account' : 'New account'}
           </h4>
           <AccountForm
@@ -94,13 +94,13 @@ export function AccountList({ accounts, profile, countryConfig, onAdd, onUpdate,
               />
               <div className="min-w-0">
                 <div className="text-sm font-medium text-ink truncate">{account.name}</div>
-                <div className="text-xs text-ink-2 truncate">
+                <div className="text-caption text-ink-2 truncate">
                   {getAccountTypeLabel(account.type)}, from age {account.withdrawalRules?.startAge ?? getDefaultWithdrawalAge(account, profile.retirementAge, countryConfig, birthYearFromAge(profile.currentAge))}
                 </div>
               </div>
               <div className="text-right">
-                <div className="num text-[15px] text-ink">{formatCurrency(account.balance)}</div>
-                <div className="num text-xs text-ink-2">+{formatCurrency(account.annualContribution)}/yr</div>
+                <div className="num text-sm font-medium text-ink">{formatCurrency(account.balance)}</div>
+                <div className="num text-caption text-ink-2">+{formatCurrency(account.annualContribution)}/yr</div>
               </div>
               <div className="flex -mr-1.5">
                 <button
@@ -130,7 +130,7 @@ export function AccountList({ accounts, profile, countryConfig, onAdd, onUpdate,
           {accounts.length > 0 && (
             <li className="flex justify-between items-baseline pt-2.5">
               <span className="text-sm font-medium text-ink-2">Total</span>
-              <span className="num text-base font-bold text-ink mr-[3.75rem]">{formatCurrency(totalBalance)}</span>
+              <span className="num text-sm font-semibold text-ink mr-[3.75rem]">{formatCurrency(totalBalance)}</span>
             </li>
           )}
         </ul>

@@ -13,9 +13,9 @@ export const CHART_THEME = {
   paper: 'var(--paper)',
 };
 
-/** Spread onto XAxis/YAxis: serif tick figures, a hairline axis, no tick marks. */
+/** Spread onto XAxis/YAxis: tabular sans tick figures, a hairline axis, no tick marks. */
 export const AXIS_PROPS = {
-  tick: { fontSize: 12, fill: CHART_THEME.tick, fontFamily: 'var(--font-serif)' },
+  tick: { fontSize: 12, fill: CHART_THEME.tick, fontFamily: 'var(--font-sans)', fontVariantNumeric: 'tabular-nums' },
   tickLine: false,
   stroke: CHART_THEME.axis,
 };
@@ -30,13 +30,13 @@ export function currencyAxisProps(max: number) {
   return { ...AXIS_PROPS, domain, ticks, tickFormatter: formatAxisCurrency, width: 58 };
 }
 
-/** Spread onto Legend: serif labels on the paper, small round swatches. */
+/** Spread onto Legend: caption-size labels on the paper, small round swatches. */
 export const LEGEND_PROPS = {
   iconType: 'circle' as const,
   iconSize: 8,
   wrapperStyle: {
-    fontFamily: 'var(--font-serif)',
-    fontSize: 14,
+    fontFamily: 'var(--font-sans)',
+    fontSize: 13,
     color: CHART_THEME.legend,
     paddingTop: 10,
   },

@@ -74,7 +74,7 @@ function renderCustomizedLabel(props: LabelProps) {
       fill={CHART_THEME.paper}
       textAnchor="middle"
       dominantBaseline="central"
-      className="num text-xs"
+      className="num text-caption"
     >
       {`${(percent * 100).toFixed(0)}%`}
     </text>
@@ -102,7 +102,7 @@ function Donut({
 }) {
   return (
     <div>
-      <h4 className="font-serif italic text-[14.5px] text-ink-2 text-center mb-1">{title}</h4>
+      <h4 className="text-ui font-medium text-ink-2 text-center mb-1">{title}</h4>
       <div className="h-52 touch-pan-y">
         <ResponsiveContainer width="100%" height="100%">
           <PieChart>
@@ -127,7 +127,7 @@ function Donut({
           </PieChart>
         </ResponsiveContainer>
       </div>
-      <table className="w-full mt-2 font-serif text-[14.5px] border-t border-hair-strong">
+      <table className="w-full mt-2 text-sm border-t border-hair-strong">
         <tbody className="[&>tr+tr>td]:border-t [&>tr+tr>td]:border-hair">
           {data.map(entry => (
             <tr key={entry.name}>
@@ -142,7 +142,7 @@ function Donut({
                 </span>
               </td>
               <td className="py-1.5 pl-3 num text-right text-ink whitespace-nowrap">{formatCurrency(entry.value)}</td>
-              <td className="py-1.5 pl-3 num text-right text-[13px] text-ink-3 whitespace-nowrap w-[3.5rem]">
+              <td className="py-1.5 pl-3 num text-right text-caption text-ink-3 whitespace-nowrap w-[3.5rem]">
                 {total > 0 ? Math.round((entry.value / total) * 100) : 0}%
               </td>
             </tr>

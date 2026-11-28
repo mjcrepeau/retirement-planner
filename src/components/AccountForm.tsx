@@ -260,7 +260,7 @@ export function AccountForm({ account, profile, onSave, onCancel }: AccountFormP
 
       <Collapse open={showEmployerMatchFields} className="mb-0!">
         <div className="border-t border-hair pt-3.5 mb-3.5">
-          <h4 className="text-[13px] font-semibold text-ink mb-2.5">
+          <h4 className="text-ui font-semibold text-ink mb-2.5">
             {is401k(formData.type) ? '401(k) employer match' : 'Employer match'}
           </h4>
           <div className="grid grid-cols-2 gap-3 items-end">
@@ -300,7 +300,7 @@ export function AccountForm({ account, profile, onSave, onCancel }: AccountFormP
 
       {/* Withdrawals */}
       <div className="border-t border-hair pt-3.5">
-        <h4 className="text-[13px] font-semibold text-ink mb-2.5">
+        <h4 className="text-ui font-semibold text-ink mb-2.5">
           Withdrawals
         </h4>
 

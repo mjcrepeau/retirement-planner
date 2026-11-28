@@ -24,7 +24,7 @@ export function SidebarSection({ title, summary, isOpen, onToggle, children }: S
       >
         <span className="text-sm font-semibold text-ink">{title}</span>
         {summary && (
-          <span className="ml-auto num text-[13px] text-ink-2 truncate">{summary}</span>
+          <span className="ml-auto num text-ui text-ink-2 truncate">{summary}</span>
         )}
         <svg
           className={`w-3.5 h-3.5 shrink-0 text-ink-3 transition-transform ${summary ? '' : 'ml-auto'} ${isOpen ? 'rotate-180' : ''}`}

@@ -18,7 +18,7 @@ export function CountrySelector() {
         value={country}
         onChange={handleChange}
         title="Country and currency. Switching resets your plan to that country's defaults."
-        className="field font-sans text-[13px] font-medium py-1.5 pl-3 rounded-full"
+        className="field text-ui font-medium py-1.5 pl-3 rounded-full"
       >
         <option value="US">United States (USD)</option>
         <option value="CA">Canada (CAD)</option>

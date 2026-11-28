@@ -63,7 +63,7 @@ export function IncomeStreamList({ incomeStreams, onAdd, onUpdate, onDelete }: I
     <div>
       <Collapse open={showForm}>
         <div className="rounded-xl bg-well px-3.5 py-4 mb-3">
-          <h4 className="font-serif text-base font-bold text-ink mb-3">
+          <h4 className="type-heading mb-3">
             {editingStream ? 'Edit income stream' : 'New income stream'}
           </h4>
           <IncomeStreamForm
@@ -93,13 +93,13 @@ export function IncomeStreamList({ incomeStreams, onAdd, onUpdate, onDelete }: I
               />
               <div className="min-w-0">
                 <div className="text-sm font-medium text-ink truncate">{stream.name}</div>
-                <div className="text-xs text-ink-2 truncate">
+                <div className="text-caption text-ink-2 truncate">
                   {getIncomeTaxTreatmentLabel(stream.taxTreatment)}, age {stream.startAge}{stream.endAge ? `–${stream.endAge}` : '+'}
                 </div>
               </div>
               <div className="text-right">
-                <div className="num text-[15px] text-ink">{formatCurrency(stream.monthlyAmount)}/mo</div>
-                <div className="num text-xs text-ink-2">{formatCurrency(stream.monthlyAmount * 12)}/yr</div>
+                <div className="num text-sm font-medium text-ink">{formatCurrency(stream.monthlyAmount)}/mo</div>
+                <div className="num text-caption text-ink-2">{formatCurrency(stream.monthlyAmount * 12)}/yr</div>
               </div>
               <div className="flex -mr-1.5">
                 <button
@@ -129,7 +129,7 @@ export function IncomeStreamList({ incomeStreams, onAdd, onUpdate, onDelete }: I
           {incomeStreams.length > 0 && (
             <li className="flex justify-between items-baseline pt-2.5">
               <span className="text-sm font-medium text-ink-2">Total</span>
-              <span className="num text-base font-bold text-ink mr-[3.75rem]">
+              <span className="num text-sm font-semibold text-ink mr-[3.75rem]">
                 {formatCurrency(totalMonthly)}/mo
               </span>
             </li>

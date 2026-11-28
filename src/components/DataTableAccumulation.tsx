@@ -49,11 +49,11 @@ const CELL = 'py-2 px-2';
 const STICKY = 'sticky left-0 bg-page';
 const STICKY_HOVER = 'group-hover:bg-[linear-gradient(var(--hover),var(--hover))]';
 
-const TH = `${CELL} align-bottom font-serif italic text-[14px] font-normal border-b border-hair-strong`;
+const TH = `${CELL} align-bottom text-caption font-medium border-b border-hair-strong`;
 const TH_AGE = `${TH} ${STICKY} text-left text-ink-2`;
-const TD = `${CELL} num text-[15px] border-b border-hair`;
+const TD = `${CELL} num text-sm border-b border-hair`;
 const TD_AGE = `${TD} ${STICKY} ${STICKY_HOVER} text-left text-ink`;
-const TF = `${CELL} num text-[15px] font-semibold border-t border-hair-strong`;
+const TF = `${CELL} num text-sm font-semibold border-t border-hair-strong`;
 const TF_LABEL = `${CELL} ${STICKY} text-left text-sm font-semibold text-ink border-t border-hair-strong`;
 
 export function DataTableAccumulation({
@@ -232,7 +232,7 @@ export function DataTableAccumulation({
                           <td key={acc.id} className={`${TD} text-right text-ink-2`}>
                             {formatCurrency(contrib)}
                             {match > 0 && (
-                              <span className="text-good text-xs ml-1">
+                              <span className="text-good text-caption ml-1">
                                 +{formatCurrency(match)}
                               </span>
                             )}
@@ -279,7 +279,7 @@ export function DataTableAccumulation({
         </div>
 
         {/* Legend */}
-        <div className="mt-4 flex flex-wrap gap-x-4 gap-y-2 font-serif text-[13px] text-ink-2">
+        <div className="mt-4 flex flex-wrap gap-x-4 gap-y-2 text-ui text-ink-2">
           <div className="flex items-center gap-1.5">
             <span className="w-3 h-3 rounded-sm bg-pretax" aria-hidden="true"></span>
             <span>Pre-tax</span>
