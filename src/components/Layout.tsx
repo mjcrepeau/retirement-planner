@@ -145,10 +145,7 @@ export function Layout({
         <div className="border-t border-hair pt-5 flex items-start justify-between gap-4">
           <p className="text-caption text-ink-2 leading-relaxed max-w-2xl">
             This tool provides estimates only. Consult a financial advisor for personalized advice.
-            Tax calculations use {TAX_DATA_YEAR} federal brackets.{' '}
-            <a href={`${import.meta.env.BASE_URL}design/`} className="underline decoration-hair-strong underline-offset-4 hover:text-ink">
-              Design system
-            </a>
+            Tax calculations use {TAX_DATA_YEAR} federal brackets.
           </p>
           <a
             href="https://github.com/mjcrepeau/retirement-planner"
