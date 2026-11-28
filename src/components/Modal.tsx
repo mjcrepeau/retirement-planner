@@ -95,7 +95,7 @@ export function Modal({ open, title, children, actions, onClose }: ModalProps) {
         aria-labelledby={titleId}
         className="modal-dialog glass glass-strong rounded-[20px] p-6 w-full max-w-md"
       >
-        <h3 id={titleId} className="font-serif text-xl font-bold text-ink mb-2">
+        <h3 id={titleId} className="type-title text-ink mb-2">
           {title}
         </h3>
         <div className="text-sm text-ink-2 leading-relaxed">{children}</div>

@@ -61,7 +61,7 @@ function formatBracketRange(min: number, max: number, currency: string = 'USD'):
 function Section({ title, children }: { title: ReactNode; children: ReactNode }) {
   return (
     <section>
-      <h3 className="mb-4 font-serif text-xl font-bold text-ink">{title}</h3>
+      <h3 className="mb-4 type-title text-ink">{title}</h3>
       {children}
     </section>
   );
@@ -70,7 +70,7 @@ function Section({ title, children }: { title: ReactNode; children: ReactNode })
 function Subsection({ title, children }: { title: ReactNode; children: ReactNode }) {
   return (
     <div className="break-inside-avoid">
-      <h4 className="mb-2 font-serif text-base font-bold text-ink">{title}</h4>
+      <h4 className="mb-2 type-heading">{title}</h4>
       {children}
     </div>
   );
@@ -79,7 +79,7 @@ function Subsection({ title, children }: { title: ReactNode; children: ReactNode
 /** A word equation, set like display math. */
 function Formula({ children }: { children: ReactNode }) {
   return (
-    <p className="num rounded-xl bg-well px-4 py-3 text-[15px] leading-snug text-ink">{children}</p>
+    <p className="num rounded-xl bg-well px-4 py-3 text-sm font-medium leading-relaxed text-ink">{children}</p>
   );
 }
 
@@ -87,7 +87,7 @@ function Assumption({ label, value, numeric = true }: { label: string; value: st
   return (
     <div className="flex items-baseline justify-between gap-4 py-2">
       <dt>{label}</dt>
-      <dd className={`text-right text-ink ${numeric ? 'num text-base' : ''}`}>{value}</dd>
+      <dd className={`text-right text-ink ${numeric ? 'num' : ''}`}>{value}</dd>
     </div>
   );
 }
@@ -115,7 +115,7 @@ function Step({
   return (
     <li className="flex gap-3.5 break-inside-avoid">
       <span
-        className={`num mt-px grid h-6 w-6 shrink-0 place-items-center rounded-full text-[13px] font-bold ${STEP_TONES[tone]}`}
+        className={`num mt-px grid h-6 w-6 shrink-0 place-items-center rounded-full text-caption font-semibold ${STEP_TONES[tone]}`}
       >
         {n}
       </span>
@@ -150,7 +150,7 @@ function BooktabsTable({ columns, children }: { columns: Column[]; children: Rea
               <th
                 key={column.label}
                 scope="col"
-                className={`${CELL} italic font-normal text-[14px] text-ink-2 ${
+                className={`${CELL} text-caption font-medium text-ink-2 ${
                   column.align === 'right' ? 'text-right' : 'text-left'
                 }`}
               >
@@ -166,7 +166,7 @@ function BooktabsTable({ columns, children }: { columns: Column[]; children: Rea
 }
 
 function TableNote({ children }: { children: ReactNode }) {
-  return <p className="mt-3 italic text-[14px] text-ink-2">{children}</p>;
+  return <p className="mt-3 text-ui text-ink-2">{children}</p>;
 }
 
 const WarningIcon = () => (
@@ -208,12 +208,12 @@ export function MethodologyPanel({ profile, assumptions }: MethodologyPanelProps
   const filingStatusLabel = isMarried ? 'married filing jointly' : 'single';
 
   return (
-    <div className="max-w-[66ch] space-y-12 font-serif text-[15.5px] leading-[1.6] text-ink-2">
+    <div className="max-w-[68ch] space-y-12 text-body text-ink-2">
       {/* Overview */}
       <section>
         <div className="mb-4">
-          <h3 className="font-serif text-2xl font-bold text-ink">How this calculator works</h3>
-          <p className="mt-0.5 italic text-[15px] text-ink-2">{isCanada ? 'Canada' : 'United States'}</p>
+          <h3 className="type-title text-ink">How this calculator works</h3>
+          <p className="mt-1 type-label">{isCanada ? 'Canada' : 'United States'}</p>
         </div>
         <p>This calculator projects your retirement finances in two phases:</p>
         <ol className="mt-3 list-decimal space-y-2 pl-5 marker:text-ink-2">
@@ -242,7 +242,7 @@ export function MethodologyPanel({ profile, assumptions }: MethodologyPanelProps
             without wrapping values like "Married filing jointly". */}
         <div className="grid grid-cols-1 gap-y-6">
           <div>
-            <h4 className="mb-1 font-serif text-base font-bold text-ink">Economic</h4>
+            <h4 className="mb-1 type-heading">Economic</h4>
             <dl className="divide-y divide-hair">
               <Assumption label="Inflation rate" value={formatPercent(assumptions.inflationRate)} />
               <Assumption label="Safe withdrawal rate" value={formatPercent(assumptions.safeWithdrawalRate)} />
@@ -250,7 +250,7 @@ export function MethodologyPanel({ profile, assumptions }: MethodologyPanelProps
             </dl>
           </div>
           <div>
-            <h4 className="mb-1 font-serif text-base font-bold text-ink">Tax & personal</h4>
+            <h4 className="mb-1 type-heading">Tax & personal</h4>
             <dl className="divide-y divide-hair">
               {!isCanada && (
                 <Assumption
@@ -612,7 +612,7 @@ export function MethodologyPanel({ profile, assumptions }: MethodologyPanelProps
       {/* Important notes */}
       {/* Set as a ruled remark, like the callouts on the summary page. */}
       <section className="border-l-2 border-warn pl-5">
-        <h3 className="mb-3 flex items-center gap-2.5 font-serif text-xl font-bold text-warn">
+        <h3 className="mb-3 flex items-center gap-2.5 type-title text-warn">
           <WarningIcon />
           Important notes & limitations
         </h3>

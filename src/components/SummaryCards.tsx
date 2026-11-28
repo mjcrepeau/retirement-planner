@@ -14,6 +14,7 @@ import { formatCompactCurrency, formatCurrency as formatCurrencyWithCode } from 
 import { birthYearFromAge } from '../utils/withdrawalDefaults';
 import { RetirementTimeline, type TimelineEvent } from './RetirementTimeline';
 import { Collapse } from './Collapse';
+import { Callout } from './Callout';
 import { LENS_APPEAR_TRANSITION, lensEdgeTransition } from './lens';
 
 interface SummaryCardsProps {
@@ -29,35 +30,11 @@ function formatPercent(value: number): string {
   return `${(value * 100).toFixed(1)}%`;
 }
 
-const WarningIcon = () => (
-  <svg className="w-5 h-5 shrink-0 mt-0.5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
-    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.8} d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" />
-  </svg>
-);
-
-/**
- * A remark set in the margin of the page: a rule in the tone colour, the
- * title in that colour, the body in ink. No fill, so it reads as typeset
- * rather than as a card floating over the paper.
- */
-function Callout({ tone, title, children }: { tone: 'warn' | 'bad'; title: string; children: ReactNode }) {
-  const toneClasses = tone === 'warn' ? 'border-warn text-warn' : 'border-bad text-bad';
-  return (
-    <div role="alert" className={`flex items-start gap-3 border-l-2 pl-4 py-0.5 ${toneClasses}`}>
-      <WarningIcon />
-      <div className="font-serif">
-        <h4 className="text-[15px] font-bold">{title}</h4>
-        <p className="text-[14.5px] leading-relaxed text-ink mt-0.5">{children}</p>
-      </div>
-    </div>
-  );
-}
-
 /** Formula line and supporting notes for a figure's "how it's calculated" note. */
 function Derivation({ formula, children }: { formula?: ReactNode; children?: ReactNode }) {
   return (
-    <div className="font-serif text-[14.5px] leading-relaxed">
-      {formula && <p className="num text-ink mb-1.5">{formula}</p>}
+    <div className="text-sm leading-relaxed">
+      {formula && <p className="num font-medium text-ink mb-1.5">{formula}</p>}
       {children && <div className="text-ink-2 space-y-1">{children}</div>}
     </div>
   );
@@ -451,16 +428,16 @@ export function SummaryCards({
       <section aria-label="At retirement">
         <div className="flex flex-wrap items-baseline justify-between gap-x-6 gap-y-1">
           <div className="min-w-0">
-            <p className="font-serif italic text-[15px] text-ink-2">
+            <p className="type-label">
               Portfolio at retirement, age {profile.retirementAge}
             </p>
-            <p className="num text-[2.75rem] sm:text-[3.625rem] leading-none tracking-[-0.015em] text-ink mt-2">
+            <p className="type-display text-ink mt-2.5">
               {formatCurrency(totalAtRetirement)}
             </p>
           </div>
           {showReal && (
-            <p className="font-serif text-[15px] text-ink-2">
-              <span className="num text-[17px] text-ink">{formatCurrency(totalAtRetirementReal)}</span> in today's
+            <p className="text-sm text-ink-2">
+              <span className="num text-body font-semibold text-ink">{formatCurrency(totalAtRetirementReal)}</span> in today's
               dollars
             </p>
           )}
@@ -473,13 +450,13 @@ export function SummaryCards({
             ))}
           </div>
         )}
-        <div className="flex flex-wrap items-baseline gap-x-6 gap-y-1 font-serif text-[14.5px] text-ink-2">
+        <div className="flex flex-wrap items-baseline gap-x-6 gap-y-1 text-sm text-ink-2">
           {groups.map(g => (
             <span key={g.id} className="flex items-baseline">
               <span className="w-2 h-2 rounded-full shrink-0 mr-2 relative -top-px" style={{ backgroundColor: g.color }} aria-hidden="true" />
               {g.label}
-              <span className="num text-ink ml-2">{formatCurrency(g.amount)}</span>
-              <span className="text-[13px] text-ink-3 ml-1.5">{Math.round(g.share * 100)}%</span>
+              <span className="num font-medium text-ink ml-2">{formatCurrency(g.amount)}</span>
+              <span className="num text-caption text-ink-3 ml-1.5">{Math.round(g.share * 100)}%</span>
             </span>
           ))}
           <button
@@ -487,7 +464,7 @@ export function SummaryCards({
             onClick={() => setHeroOpen(open => !open)}
             aria-expanded={heroOpen}
             aria-controls={heroDetailsId}
-            className="no-print ml-auto italic text-[13.5px] text-ink-3 hover:text-ink underline-offset-4 hover:underline"
+            className="no-print ml-auto text-ui text-ink-2 hover:text-ink underline-offset-4 hover:underline"
           >
             {heroOpen ? 'Hide calculation' : 'How this is calculated'}
           </button>
@@ -553,20 +530,20 @@ export function SummaryCards({
                   onClick={() => selectTile(isOpen ? null : tile.id)}
                   aria-expanded={isOpen}
                   aria-controls={tileDetailsId}
-                  className="key-figure group px-4 sm:px-5 pt-4 pb-3.5"
+                  className="key-figure group grid grid-rows-subgrid row-span-3 content-start px-4 sm:px-5 pt-4 pb-3.5"
                 >
-                  <span className="block font-serif italic text-[14.5px] leading-snug text-ink-2 underline-offset-[5px] decoration-hair-strong group-hover:underline">
+                  <span className="block type-label transition-colors group-hover:text-ink">
                     {tile.label}
                   </span>
                   <span
-                    className={`block num text-[1.75rem] md:text-[1.9375rem] leading-[1.1] tracking-[-0.01em] mt-2 mb-1 ${tile.valueClassName ?? 'text-ink'}`}
+                    className={`block type-figure mt-2.5 mb-1 ${tile.valueClassName ?? 'text-ink'}`}
                     title={tile.fullValue}
                   >
                     {tile.value}
                     <span className="sr-only"> ({tile.fullValue})</span>
                   </span>
                   {tile.note && (
-                    <span className={`block font-serif text-[13.5px] ${tile.noteClassName ?? 'text-ink-3'}`}>{tile.note}</span>
+                    <span className={`block num text-caption ${tile.noteClassName ?? 'text-ink-2'}`}>{tile.note}</span>
                   )}
                 </button>
               );
@@ -577,9 +554,9 @@ export function SummaryCards({
         <Collapse open={openTile !== null} id={tileDetailsId}>
           {activeTile && (
             <div key={activeTile.id} className="fade-in pt-3.5 pl-4 sm:pl-5 max-w-[64ch]">
-              <div className="flex items-baseline gap-3.5 mb-1 font-serif">
-                <h4 className="text-[15px] font-bold text-ink">{activeTile.label}</h4>
-                <span className="num text-[15px] text-ink">{activeTile.fullValue}</span>
+              <div className="flex items-baseline gap-3 mb-1">
+                <h4 className="type-heading">{activeTile.label}</h4>
+                <span className="num text-body text-ink-2">{activeTile.fullValue}</span>
               </div>
               <Derivation formula={activeTile.formula}>{activeTile.details}</Derivation>
             </div>

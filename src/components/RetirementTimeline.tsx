@@ -227,7 +227,7 @@ export function RetirementTimeline({
               <span
                 key={item.key}
                 ref={setRef}
-                className="absolute whitespace-nowrap font-serif italic text-sm text-ink-2"
+                className="absolute whitespace-nowrap text-caption text-ink-2"
                 style={{ ...horizontal(item), top: lineY + LINE_ZONE / 2 + 4 + row * ROW_BELOW }}
               >
                 {item.label}
@@ -254,8 +254,8 @@ export function RetirementTimeline({
                   className={`absolute whitespace-nowrap flex flex-col ${item.align === 'start' ? 'items-start' : item.align === 'end' ? 'items-end' : 'items-center'}`}
                   style={{ ...horizontal(item), top: lineY + LINE_ZONE / 2 + 2 + row * ROW_BELOW }}
                 >
-                  <span className="num text-[17px] leading-tight text-ink">{item.age}</span>
-                  <span className="font-serif text-[13px] text-ink-2">{item.label}</span>
+                  <span className="num text-body font-semibold leading-tight text-ink">{item.age}</span>
+                  <span className="text-caption text-ink-2">{item.label}</span>
                 </span>
               ) : (
                 <span
@@ -263,8 +263,8 @@ export function RetirementTimeline({
                   className={`absolute whitespace-nowrap flex items-baseline gap-1.5 ${item.kind === 'alert' ? 'text-bad' : 'text-ink-2'}`}
                   style={{ ...horizontal(item), top: lineY - LINE_ZONE / 2 - (row + 1) * ROW_ABOVE + 4 }}
                 >
-                  <span className="font-serif text-[13px]">{item.label}</span>
-                  <span className={`num text-base ${item.kind === 'alert' ? 'text-bad' : 'text-ink'}`}>{item.age}</span>
+                  <span className="text-caption">{item.label}</span>
+                  <span className={`num text-sm font-semibold ${item.kind === 'alert' ? 'text-bad' : 'text-ink'}`}>{item.age}</span>
                 </span>
               )}
             </div>

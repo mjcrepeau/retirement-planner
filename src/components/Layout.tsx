@@ -66,7 +66,7 @@ export function Layout({
       {/* Toolbar: a floating glass bar that page content scrolls beneath. */}
       <header className="sticky top-0 z-40 px-3 sm:px-6 pt-3">
         <div className="glass rounded-[26px] max-w-7xl mx-auto flex flex-wrap items-center gap-x-4 gap-y-1.5 py-1.5 pl-5 pr-1.5">
-          <h1 className="font-serif text-lg font-bold text-ink whitespace-nowrap mr-auto lg:mr-0">
+          <h1 className="type-brand text-ink whitespace-nowrap mr-auto lg:mr-0">
             Retirement Planner
           </h1>
 
@@ -143,7 +143,7 @@ export function Layout({
 
       <footer className="max-w-7xl w-full mx-auto px-3 sm:px-6 pb-8">
         <div className="border-t border-hair pt-5 flex items-start justify-between gap-4">
-          <p className="font-serif text-[13px] text-ink-2 leading-relaxed max-w-2xl">
+          <p className="text-caption text-ink-2 leading-relaxed max-w-2xl">
             This tool provides estimates only. Consult a financial advisor for personalized advice.
             Tax calculations use {TAX_DATA_YEAR} federal brackets.
           </p>

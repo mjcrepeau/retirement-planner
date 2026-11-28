@@ -510,8 +510,8 @@ function AppContent() {
         >
           {!hasAccounts ? (
             <div className="py-16 text-center">
-              <h3 className="font-serif text-2xl font-bold text-ink mb-2">Add your first account</h3>
-              <p className="font-serif text-[15px] leading-relaxed text-ink-2 max-w-sm mx-auto mb-5">
+              <h3 className="type-title text-ink mb-2">Add your first account</h3>
+              <p className="text-body text-ink-2 max-w-sm mx-auto mb-5">
                 Projections, withdrawals, and taxes appear here once you add an investment account.
               </p>
               <button onClick={() => setExpandedSection('accounts')} className="btn btn-primary">

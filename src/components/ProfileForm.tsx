@@ -128,7 +128,7 @@ export function ProfileForm({ profile, onChange }: ProfileFormProps) {
 
       {country === 'CA' && (
         <>
-          <h4 className="text-[13px] font-semibold text-ink pt-3.5 border-t border-hair">
+          <h4 className="text-ui font-semibold text-ink pt-3.5 border-t border-hair">
             Canada Pension Plan (CPP)
           </h4>
 
@@ -168,7 +168,7 @@ export function ProfileForm({ profile, onChange }: ProfileFormProps) {
       {/* OAS Section - Canada Only */}
       {country === 'CA' && (
         <>
-          <h4 className="text-[13px] font-semibold text-ink pt-3.5 border-t border-hair">
+          <h4 className="text-ui font-semibold text-ink pt-3.5 border-t border-hair">
             Old Age Security (OAS)
           </h4>
 
