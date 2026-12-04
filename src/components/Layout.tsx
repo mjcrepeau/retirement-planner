@@ -63,8 +63,12 @@ export function Layout({
   return (
     // `no-print` hides the whole interactive app while the print report renders.
     <div className="no-print min-h-screen flex flex-col">
-      {/* Toolbar: a floating glass bar that page content scrolls beneath. */}
-      <header className="sticky top-0 z-40 px-3 sm:px-6 pt-3">
+      {/* Toolbar: a floating glass bar that page content scrolls beneath. It
+          sticks 12px down rather than at the very top with 12px of padding:
+          iOS Safari colours its status bar from a sticky or fixed element at
+          the top edge, and for a transparent one it keeps the first colour it
+          sampled, so the bar stayed in the old theme after a toggle. */}
+      <header className="sticky top-3 z-40 mt-3 px-3 sm:px-6">
         <div className="glass rounded-[26px] max-w-7xl mx-auto flex flex-wrap items-center gap-x-4 gap-y-1.5 py-1.5 pl-5 pr-1.5">
           <h1 className="type-brand text-ink whitespace-nowrap mr-auto lg:mr-0">
             Retirement Planner
