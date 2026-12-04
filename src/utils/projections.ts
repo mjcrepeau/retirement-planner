@@ -66,13 +66,22 @@ export function calculateAccumulation(
 
   const yearlyBalances: YearlyAccountBalance[] = [];
 
+  // Each row's contributions are the ones made during the year that starts at
+  // that age, so they show up in the next row's balance. Retirement age starts
+  // no working year, so its row records none; otherwise totals summed over
+  // the rows count one year more than the projection applied.
+  const rowContributions = (i: number): Record<string, number> =>
+    i < yearsToRetirement
+      ? { ...contributions }
+      : Object.fromEntries(accounts.map(account => [account.id, 0]));
+
   // Record initial state (year 0)
   yearlyBalances.push({
     age: profile.currentAge,
     year: currentYear,
     balances: { ...balances },
     totalBalance: Object.values(balances).reduce((sum, b) => sum + b, 0),
-    contributions: { ...contributions },
+    contributions: rowContributions(0),
   });
 
   // Project each year
@@ -110,7 +119,7 @@ export function calculateAccumulation(
       year,
       balances: { ...balances },
       totalBalance,
-      contributions: { ...contributions },
+      contributions: rowContributions(i),
     });
   }
 

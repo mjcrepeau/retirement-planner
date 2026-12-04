@@ -261,6 +261,31 @@ function testAccumulationPhase(): void {
   // Year 2: $10,000 * 1.07 + $10,300 = $21,000
   assertApprox(result5.totalAtRetirement, 21000, 1, '2 years of contributions with growth');
 
+  // Each row records the contribution made during the year starting at that
+  // age; the retirement-age row starts no working year, so it records none.
+  const contribRows = result5.yearlyBalances.map(y => y.contributions['test4']);
+  assertApprox(contribRows[0], 10000, 0.01, 'Age 30 row: the $10,000 contributed during age 30');
+  assertApprox(contribRows[1], 10300, 0.01, 'Age 31 row: the grown $10,300 contribution');
+  assertApprox(contribRows[2], 0, 0.01, 'Retirement-age row records no contribution');
+  assertApprox(
+    contribRows.reduce((sum, c) => sum + c, 0),
+    20300,
+    0.01,
+    'Row contributions sum to the two contributions actually made'
+  );
+
+  const alreadyRetired = calculateAccumulation(
+    [account4],
+    { ...profile4, retirementAge: 30 },
+    usConfig
+  );
+  assertApprox(
+    alreadyRetired.yearlyBalances[0].contributions['test4'],
+    0,
+    0.01,
+    'Retiring now: the only row records no contribution'
+  );
+
   console.log('\n--- Tax Treatment Breakdown ---');
 
   const accounts: Account[] = [

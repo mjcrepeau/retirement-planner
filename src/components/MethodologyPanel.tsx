@@ -54,8 +54,8 @@ function formatBracketRange(min: number, max: number, currency: string = 'USD'):
 
 /* ---------------------------------------------------------------------------
    Layout pieces. The methodology is long-form reading, so it is set directly
-   on the page like a paper: serif throughout, formulas in Computer Modern on
-   a recessed well, and booktabs-style tables.
+   on the page like a paper: formulas on a recessed well and booktabs-style
+   tables.
 --------------------------------------------------------------------------- */
 
 function Section({ title, children }: { title: ReactNode; children: ReactNode }) {

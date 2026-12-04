@@ -41,7 +41,7 @@ function PrintTable({ table }: { table: ExportTable }) {
 
   return (
     <div className="print-block mb-6">
-      <h3 className="font-serif text-lg font-medium text-gray-900 mb-2">{table.title}</h3>
+      <h3 className="text-lg font-semibold tracking-tight text-gray-900 mb-2">{table.title}</h3>
       <table className="w-full text-[10px] border-collapse">
         <thead>
           <tr className="border-b-2 border-gray-400">
@@ -97,7 +97,7 @@ function PrintTable({ table }: { table: ExportTable }) {
 function Section({ title, children }: { title: string; children: React.ReactNode }) {
   return (
     <section className="print-section">
-      <h2 className="font-serif text-xl font-medium text-gray-900 border-b-2 border-gray-800 pb-1 mb-4">
+      <h2 className="text-xl font-semibold tracking-tight text-gray-900 border-b-2 border-gray-800 pb-1 mb-4">
         {title}
       </h2>
       {children}
@@ -139,7 +139,7 @@ export function PrintReport({
     <div className="print-report bg-white text-gray-900">
       {/* Cover */}
       <header className="print-block mb-8">
-        <h1 className="font-serif text-3xl font-medium text-gray-900">Retirement plan</h1>
+        <h1 className="text-3xl font-semibold tracking-tight text-gray-900">Retirement plan</h1>
         <p className="text-sm text-gray-600 mt-1">
           Generated {dateLabel} · {country === 'CA' ? 'Canada' : 'United States'} ·{' '}
           {meta.currency}
@@ -165,7 +165,13 @@ export function PrintReport({
             <Field label="Current age" value={String(profile.currentAge)} />
             <Field label="Retirement age" value={String(profile.retirementAge)} />
             <Field label="Life expectancy" value={String(profile.lifeExpectancy)} />
-            <Field label={country === 'CA' ? 'Province' : 'State'} value={profile.region} />
+            {/* US state tax is a flat rate the user enters; `region` is an
+                unused default there, so print the rate the engine applies. */}
+            {country === 'CA' ? (
+              <Field label="Province" value={profile.region} />
+            ) : (
+              <Field label="State tax rate" value={percent(profile.stateTaxRate ?? 0)} />
+            )}
             {profile.filingStatus && (
               <Field
                 label="Filing status"
@@ -209,7 +215,7 @@ export function PrintReport({
           />
         </div>
         <div className="print-block mt-6">
-          <h3 className="font-serif text-lg font-medium text-gray-900 mb-2">
+          <h3 className="text-lg font-semibold tracking-tight text-gray-900 mb-2">
             Portfolio composition at retirement
           </h3>
           <ChartComposition accounts={accounts} result={accumulation} animate={false} />
@@ -218,7 +224,7 @@ export function PrintReport({
 
       <Section title="Accumulation phase">
         <div className="print-block mb-6">
-          <h3 className="font-serif text-lg font-medium text-gray-900 mb-2">
+          <h3 className="text-lg font-semibold tracking-tight text-gray-900 mb-2">
             Account growth (age {profile.currentAge} to {profile.retirementAge})
           </h3>
           <ChartAccumulation accounts={accounts} result={accumulation} animate={false} />
@@ -228,13 +234,13 @@ export function PrintReport({
 
       <Section title="Retirement phase">
         <div className="print-block mb-6">
-          <h3 className="font-serif text-lg font-medium text-gray-900 mb-2">
+          <h3 className="text-lg font-semibold tracking-tight text-gray-900 mb-2">
             Portfolio drawdown (age {profile.retirementAge} to {profile.lifeExpectancy})
           </h3>
           <ChartDrawdown accounts={accounts} result={retirement} animate={false} />
         </div>
         <div className="print-block mb-6">
-          <h3 className="font-serif text-lg font-medium text-gray-900 mb-2">
+          <h3 className="text-lg font-semibold tracking-tight text-gray-900 mb-2">
             Annual retirement income
           </h3>
           <ChartIncome result={retirement} incomeStreams={incomeStreams} animate={false} />
@@ -246,7 +252,7 @@ export function PrintReport({
 
       <Section title="Taxes">
         <div className="print-block mb-6">
-          <h3 className="font-serif text-lg font-medium text-gray-900 mb-2">Tax burden over time</h3>
+          <h3 className="text-lg font-semibold tracking-tight text-gray-900 mb-2">Tax burden over time</h3>
           <ChartTax result={retirement} animate={false} />
         </div>
         <PrintTable
