@@ -224,6 +224,13 @@
 --------------------------------------------------------------------------- */
 html {
   background-color: var(--paper);
+  /* Plain paper as an image as well as a colour, so it looks the same. Safari
+     tints the status bar with a colour it samples once from the top of the
+     page, and only when it can: it skips any point over a background image.
+     Without a sample it uses this background colour, which follows the theme
+     toggle; a sample would keep the bar in whichever theme the page loaded in
+     (iOS only fades the page to plain paper at the top; see body::after). */
+  background-image: linear-gradient(var(--paper), var(--paper));
 }
 
 body {
