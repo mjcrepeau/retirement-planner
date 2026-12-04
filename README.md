@@ -127,7 +127,7 @@ Each year-by-year data panel, once expanded, also has a **Download CSV** button 
 **A note on nominal vs. real dollars**: every figure the engine produces is in nominal (future) dollars. Exports keep nominal as the primary columns, add a Real column for headline figures, and include an `Inflation Factor` column so any other column can be deflated in a spreadsheet. Tax brackets, deductions, and benefit thresholds are indexed to the assumed inflation rate, as both countries do in law, so deflated tax figures reflect constant real tax policy rather than bracket creep. The exception is the US thresholds for taxing Social Security, which are frozen by statute and stay fixed.
 
 ### User Experience
-- **Design**: Results are typeset on the page in Computer Modern; inputs and controls float above it on "liquid glass" panels
+- **Design**: Results are typeset directly on the page; inputs and controls float above it on "liquid glass" panels
 - **Dark Mode**: Toggle between light and dark themes (follows the system setting until you choose)
 - **Data Persistence**: All data saved to localStorage automatically
 - **Reset Function**: Clear accounts, profile, income streams, and assumptions and start fresh (country and theme are kept)
@@ -233,7 +233,7 @@ src/
 │       ├── taxes.ts          # CA tax calculations
 │       ├── withdrawals.ts    # RRIF minimum calculations
 │       └── benefits.ts       # CPP/OAS calculations
-├── assets/fonts/             # Computer Modern Serif (CMU) + OFL license
+├── assets/fonts/             # Inter (variable) + OFL license
 ├── hooks/
 │   ├── useLocalStorage.ts    # localStorage persistence + dark mode
 │   ├── useRetained.ts        # Keeps content while a dialog animates closed
