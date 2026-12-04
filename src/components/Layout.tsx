@@ -63,10 +63,8 @@ export function Layout({
   return (
     // `no-print` hides the whole interactive app while the print report renders.
     <div className="no-print min-h-screen flex flex-col">
-      {/* Toolbar: a floating glass bar that page content scrolls beneath. The
-          page runs under the iPhone status bar (viewport-fit=cover), so the bar
-          sits below it and clear of the notch in landscape. */}
-      <header className="sticky top-0 z-40 px-safe-3 sm:px-safe-6 pt-[calc(0.75rem+env(safe-area-inset-top))]">
+      {/* Toolbar: a floating glass bar that page content scrolls beneath. */}
+      <header className="sticky top-0 z-40 px-3 sm:px-6 pt-3">
         <div className="glass rounded-[26px] max-w-7xl mx-auto flex flex-wrap items-center gap-x-4 gap-y-1.5 py-1.5 pl-5 pr-1.5">
           <h1 className="type-brand text-ink whitespace-nowrap mr-auto lg:mr-0">
             Retirement Planner
@@ -141,9 +139,9 @@ export function Layout({
         </div>
       </header>
 
-      <main className="flex-1 w-full max-w-7xl mx-auto px-safe-3 sm:px-safe-6 pt-6 pb-12">{children}</main>
+      <main className="flex-1 w-full max-w-7xl mx-auto px-3 sm:px-6 pt-6 pb-12">{children}</main>
 
-      <footer className="max-w-7xl w-full mx-auto px-safe-3 sm:px-safe-6 pb-[calc(2rem+env(safe-area-inset-bottom))]">
+      <footer className="max-w-7xl w-full mx-auto px-3 sm:px-6 pb-8">
         <div className="border-t border-hair pt-5 flex items-start justify-between gap-4">
           <p className="text-caption text-ink-2 leading-relaxed max-w-2xl">
             This tool provides estimates only. Consult a financial advisor for personalized advice.
