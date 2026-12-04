@@ -350,6 +350,7 @@ Run `npm test` for the full suite and current test count.
 ### Contributors
 - **bwillem** ([@bguenther3](mailto:bguenther3@gmail.com)) - Multi-country support (Canada)
 - **Josh Smith** ([smithgotsurf@gmail.com](mailto:smithgotsurf@gmail.com)) - Configurable account withdrawal age, Income Streams feature
+- **Nate Werner** ([@NateWerner](https://github.com/NateWerner)) - Designs for salary and raise modeling, fixed-payment pensions, and spending that changes by age ([#13](https://github.com/mjcrepeau/retirement-planner/pull/13))
 
 ## Disclaimer
 

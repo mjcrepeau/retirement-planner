@@ -37,6 +37,7 @@ import { Modal } from './components/Modal';
 import { useRetained } from './hooks/useRetained';
 import { v4 as uuidv4 } from 'uuid';
 import { checkContributionLimits } from './countries/usa/contributionLimits';
+import { withEmployerSubAccounts } from './utils/employerSubAccounts';
 import { presentValue } from './utils/export/realDollars';
 import {
   RETURN_SCENARIO_LABELS,
@@ -192,7 +193,7 @@ function AppContent() {
   // `shown`; the inputs panel edits the plan as entered.
   const [returnScenario, setReturnScenario] = useState<ReturnScenario>('expected');
   const shown = useMemo(
-    () => applyReturnScenario(accounts, assumptions, returnScenario),
+    () => applyReturnScenario(withEmployerSubAccounts(accounts), assumptions, returnScenario),
     [accounts, assumptions, returnScenario]
   );
 
@@ -203,9 +204,9 @@ function AppContent() {
   const limitIssues = useMemo(
     () =>
       country === 'US'
-        ? checkContributionLimits(accounts, accumulation, assumptions.inflationRate)
+        ? checkContributionLimits(shown.accounts, accumulation, assumptions.inflationRate)
         : [],
-    [country, accounts, accumulation, assumptions.inflationRate]
+    [country, shown.accounts, accumulation, assumptions.inflationRate]
   );
 
   const handleAddAccount = (account: Account) => {

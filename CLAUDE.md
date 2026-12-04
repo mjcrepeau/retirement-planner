@@ -81,7 +81,7 @@ Everything the engine outputs is nominal (future) dollars. `presentValue`/`infla
 **Contribution limits (US, `src/countries/usa/contributionLimits.ts`):** 2026 IRS limits indexed to the inflation assumption, checked per working year by `checkContributionLimits` and shown under Investment accounts. They are warnings only: contributions are projected as entered. Limits are per person and the planner models one person, so a couple's combined accounts can be flagged. Catch-up ages use the row's whole-year age.
 
 **Known Simplifications (Employer Contributions):**
-- Employer money goes into the account it is attached to and is taxed like it, so a match on a Roth 401(k) is treated as Roth (most plans make it pre-tax).
+- Employer money goes into the account it is attached to and is taxed like it, except on a Roth 401(k): unless `employerContributionsRoth` is set, `withEmployerSubAccounts` (`src/utils/employerSubAccounts.ts`) adds a generated traditional 401(k) after it (`<id>~employer`, marked `employerFundsFor`) and the projection pays the employer money there. `App` applies it in `shown`, so results, limits and exports include the generated balance. Today's Roth 401(k) balance is taken as all Roth.
 - The 415(c) total-additions check sums all 401(k) accounts, as if they were one employer's plan.
 
 **Known Simplifications (Spending & Income):**

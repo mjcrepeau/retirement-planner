@@ -776,6 +776,21 @@ function testReturnScenarioExports(): void {
       parsed.scenario.assumptions.optimisticReturnSpread === 0.015,
     'Scenario spreads survive the round trip'
   );
+  const rothPlan = buildScenario(
+    {
+      country: 'US',
+      profile: testProfile,
+      accounts: [{ ...testAccounts[0], type: 'roth_401k', employerContributionsRoth: true }],
+      incomeStreams: testIncomeStreams,
+      assumptions: testAssumptions,
+    },
+    FIXED_DATE
+  );
+  const rothParsed = parseScenario(JSON.stringify(rothPlan));
+  assert(
+    rothParsed.ok && rothParsed.scenario.accounts[0].employerContributionsRoth === true,
+    'The Roth employer contributions choice survives the round trip'
+  );
 }
 
 function testScenarioValidation(): void {

@@ -12,7 +12,6 @@ import {
   getTaxTreatment,
 } from '../types';
 import { NumberInput } from './NumberInput';
-import { SegmentedControl } from './SegmentedControl';
 import { EmployerContributionFields } from './EmployerContributionFields';
 import { formatCurrency } from '../utils/format';
 import {
@@ -177,6 +176,7 @@ export function AccountForm({ account, profile, onSave, onCancel }: AccountFormP
       contributionMode,
       contributionPercent,
       hsaCoverage,
+      employerContributionsRoth,
       ...rest
     } = formData;
     const saved: Omit<Account, 'id'> = { ...rest };
@@ -185,6 +185,9 @@ export function AccountForm({ account, profile, onSave, onCancel }: AccountFormP
     }
     if (formData.type === 'hsa' && hsaCoverage) {
       saved.hsaCoverage = hsaCoverage;
+    }
+    if (formData.type === 'roth_401k' && employerContributionsRoth) {
+      saved.employerContributionsRoth = true;
     }
     if (workplace) {
       if (contributionMode === 'salaryPercent') {
@@ -334,20 +337,12 @@ export function AccountForm({ account, profile, onSave, onCancel }: AccountFormP
       </div>
 
       <div>
-        <div className="flex items-end justify-between gap-3 mb-1.5">
-          <label className="field-label mb-0!" htmlFor="account-contribution">
-            Your contribution
-          </label>
-          {workplace && hasSalary && (
-            <SegmentedControl
-              options={CONTRIBUTION_MODES}
-              value={percentMode ? 'salaryPercent' : 'amount'}
-              onChange={setContributionMode}
-              label="Contribution entered as"
-              size="sm"
-            />
-          )}
-        </div>
+        <label className="field-label" htmlFor="account-contribution">
+          Your contribution
+        </label>
+        {/* The unit changes the plan, so it is a field (a select), not a
+            segmented control, which the design system keeps for views. */}
+        <div className={workplace && hasSalary ? 'grid grid-cols-[minmax(0,1fr)_auto] gap-2' : undefined}>
         {percentMode ? (
           <NumberInput
             id="account-contribution"
@@ -371,6 +366,19 @@ export function AccountForm({ account, profile, onSave, onCancel }: AccountFormP
             className="field"
           />
         )}
+        {workplace && hasSalary && (
+          <select
+            value={percentMode ? 'salaryPercent' : 'amount'}
+            onChange={(e) => setContributionMode(e.target.value as ContributionMode)}
+            aria-label="Contribution entered as"
+            className="field w-auto"
+          >
+            {CONTRIBUTION_MODES.map(mode => (
+              <option key={mode.id} value={mode.id}>{mode.label}</option>
+            ))}
+          </select>
+        )}
+        </div>
         {errors.annualContribution && (
           <p className="field-error">{errors.annualContribution}</p>
         )}
@@ -487,6 +495,25 @@ export function AccountForm({ account, profile, onSave, onCancel }: AccountFormP
                 {formData.employer && ' Your salary-based formula is kept, but has no effect without a salary.'}
               </p>
             </>
+          )}
+          {formData.type === 'roth_401k' && (
+            <div className="mt-3">
+              <label className="field-label" htmlFor="employer-tax-treatment">
+                Employer money goes in as
+                <Tooltip text="Most plans pay employer contributions pre-tax, into a separate traditional balance that is taxed when withdrawn, even when your own contributions are Roth. Some plans now offer Roth employer contributions instead." />
+              </label>
+              <select
+                id="employer-tax-treatment"
+                value={formData.employerContributionsRoth ? 'roth' : 'pretax'}
+                onChange={(e) =>
+                  setFormData(prev => ({ ...prev, employerContributionsRoth: e.target.value === 'roth' }))
+                }
+                className="field"
+              >
+                <option value="pretax">Pre-tax (most plans)</option>
+                <option value="roth">Roth (if your plan offers it)</option>
+              </select>
+            </div>
           )}
         </div>
       </Collapse>

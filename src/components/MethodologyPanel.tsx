@@ -322,7 +322,10 @@ export function MethodologyPanel({ profile, assumptions }: MethodologyPanelProps
             </p>
             <Formula>Match = min(contribution × match %, match limit)</Formula>
             <p className="mt-2.5">
-              Employer money goes into the same account as your contributions and is taxed like it.
+              Employer money goes into the same account as your contributions and is taxed like it, except on a
+              Roth 401(k): there it goes into a separate pre-tax balance (shown as “employer (pre-tax)”), taxed on
+              withdrawal and subject to required minimum withdrawals, as in most plans, unless you choose Roth
+              employer contributions.
             </p>
           </Subsection>
 

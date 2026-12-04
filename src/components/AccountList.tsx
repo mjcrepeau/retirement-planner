@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Collapse } from './Collapse';
 import { Account, Profile, YearlyAccountBalance, getAccountTypeLabel, getTaxTreatment } from '../types';
 import type { ContributionLimitIssue } from '../countries/usa/contributionLimits';
+import { employerSubAccountId } from '../utils/employerSubAccounts';
 import { AccountForm } from './AccountForm';
 import { CHART_COLORS } from '../utils/constants';
 import { getDefaultWithdrawalAge, birthYearFromAge } from '../utils/withdrawalDefaults';
@@ -40,7 +41,10 @@ function ContributionLine({
   firstYear?: YearlyAccountBalance;
 }) {
   const own = firstYear ? firstYear.contributions[account.id] ?? 0 : account.annualContribution;
-  const employer = firstYear?.employerContributions[account.id] ?? 0;
+  // A Roth 401(k)'s pre-tax employer money is recorded on its generated balance.
+  const employer =
+    (firstYear?.employerContributions[account.id] ?? 0) +
+    (firstYear?.employerContributions[employerSubAccountId(account.id)] ?? 0);
   const breakdown =
     employer > 0
       ? `${formatCurrency(own)} from you and ${formatCurrency(employer)} from your employer this year`
