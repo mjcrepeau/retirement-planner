@@ -2,6 +2,7 @@ import {
   Account,
   AccountType,
   Assumptions,
+  EmployerContribution,
   FilingStatus,
   IncomeStream,
   Profile,
@@ -11,7 +12,10 @@ import {
 import type { CountryCode } from '../../countries';
 
 export const SCENARIO_APP_ID = 'retirement-planner';
-export const SCENARIO_SCHEMA_VERSION = 1;
+// v2 added salary, percent-of-pay contributions, salary-based employer
+// contributions, HSA coverage and fixed (non-indexed) income streams. v1 files
+// still load: every v2 field is optional.
+export const SCENARIO_SCHEMA_VERSION = 2;
 
 export interface ScenarioFile {
   app: typeof SCENARIO_APP_ID;
@@ -87,6 +91,42 @@ function str(value: unknown, label: string): string {
   return value;
 }
 
+function optionalBool(value: unknown, label: string): boolean | undefined {
+  if (value === undefined || value === null) return undefined;
+  if (typeof value !== 'boolean') fail(`${label} must be true or false.`);
+  return value;
+}
+
+function oneOf<T extends string>(
+  value: unknown,
+  options: readonly T[],
+  label: string
+): T | undefined {
+  if (value === undefined || value === null) return undefined;
+  if (typeof value !== 'string' || !(options as readonly string[]).includes(value)) {
+    fail(`${label} must be one of: ${options.map(o => `"${o}"`).join(', ')}.`);
+  }
+  return value as T;
+}
+
+function parseEmployer(value: unknown, label: string): EmployerContribution | undefined {
+  if (value === undefined || value === null) return undefined;
+  if (!isRecord(value)) fail(`${label} is not valid.`);
+  if (!Array.isArray(value.matchTiers)) fail(`${label}.matchTiers must be a list.`);
+  return {
+    flatPercent: num(value.flatPercent, `${label}.flatPercent`),
+    matchTiers: value.matchTiers.map((tier: unknown, i: number) => {
+      const tierLabel = `${label}.matchTiers[${i}]`;
+      if (!isRecord(tier)) fail(`${tierLabel} is not valid.`);
+      return {
+        rate: num(tier.rate, `${tierLabel}.rate`),
+        upToPercent: num(tier.upToPercent, `${tierLabel}.upToPercent`),
+      };
+    }),
+    annualMatchCap: optionalNum(value.annualMatchCap, `${label}.annualMatchCap`),
+  };
+}
+
 function parseProfile(value: unknown, country: CountryCode): Profile {
   if (!isRecord(value)) fail('The file is missing its "profile" section.');
 
@@ -123,6 +163,8 @@ function parseProfile(value: unknown, country: CountryCode): Profile {
       value.secondaryBenefitAmount,
       'profile.secondaryBenefitAmount'
     ),
+    salary: optionalNum(value.salary, 'profile.salary'),
+    salaryGrowthRate: optionalNum(value.salaryGrowthRate, 'profile.salaryGrowthRate'),
   };
 }
 
@@ -154,6 +196,14 @@ function parseAccount(value: unknown, index: number): Account {
       `${label}.contributionGrowthRate`
     ),
     returnRate: num(value.returnRate, `${label}.returnRate`),
+    contributionMode: oneOf(
+      value.contributionMode,
+      ['amount', 'salaryPercent'] as const,
+      `${label}.contributionMode`
+    ),
+    contributionPercent: optionalNum(value.contributionPercent, `${label}.contributionPercent`),
+    employer: parseEmployer(value.employer, `${label}.employer`),
+    hsaCoverage: oneOf(value.hsaCoverage, ['self', 'family'] as const, `${label}.hsaCoverage`),
     employerMatchPercent: optionalNum(
       value.employerMatchPercent,
       `${label}.employerMatchPercent`
@@ -179,6 +229,7 @@ function parseIncomeStream(value: unknown, index: number): IncomeStream {
     startAge: num(value.startAge, `${label}.startAge`),
     endAge: optionalNum(value.endAge, `${label}.endAge`),
     taxTreatment: value.taxTreatment,
+    inflationAdjusted: optionalBool(value.inflationAdjusted, `${label}.inflationAdjusted`),
   };
 }
 

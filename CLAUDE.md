@@ -40,12 +40,12 @@ This is a React retirement planning calculator that projects portfolio growth an
 
 ### Key Types (`src/types/index.ts`)
 
-- `Account`: Investment account with balance, contributions, return rate, type (traditional_401k, roth_ira, etc.)
-- `Profile`: User info including ages, filing status, region. The `socialSecurity*` fields are Canada's CPP and `secondaryBenefit*` is OAS; US Social Security is an `IncomeStream`
-- `IncomeStream`: Social Security, pensions and other income, in today's dollars, with a tax treatment and start/end ages
+- `Account`: Investment account with balance, contributions, return rate, type (traditional_401k, roth_ira, etc.). Workplace accounts (401k, employer RRSP; `acceptsEmployerContributions`) can set `contributionMode: 'salaryPercent'` + `contributionPercent` and a salary-based `employer` formula (`flatPercent`, stacked `matchTiers`, optional `annualMatchCap`); both need `Profile.salary` and fall back to `annualContribution` / the older `employerMatchPercent` + `employerMatchLimit` without one. The form converts the older match to an equivalent tier once a salary exists (`convertLegacyMatch`). `hsaCoverage` picks the HSA limit
+- `Profile`: User info including ages, filing status, region, and optional `salary` / `salaryGrowthRate` (default `DEFAULT_SALARY_GROWTH`). The `socialSecurity*` fields are Canada's CPP and `secondaryBenefit*` is OAS; US Social Security is an `IncomeStream`
+- `IncomeStream`: Social Security, pensions and other income, in today's dollars, with a tax treatment and start/end ages. `inflationAdjusted: false` makes it a fixed nominal payment
 - `Account.costBasis`: taxable accounts' basis for capital gains
 - `Assumptions`: Economic parameters (inflation, withdrawal rate, retirement return)
-- `AccumulationResult` / `RetirementResult`: Yearly projections with balances, withdrawals, taxes
+- `AccumulationResult` / `RetirementResult`: Yearly projections with balances, withdrawals, taxes. Each accumulation row records the year's `contributions`, `employerContributions` and `salary` (zero in the retirement-age row), and each retirement row records `incomeByStream`; tables, charts and exports read these rather than recomputing employer money or splitting stream income
 
 ### Key Features
 
@@ -59,7 +59,7 @@ This is a React retirement planning calculator that projects portfolio growth an
 
 Three export paths share one foundation. `tables.ts` turns results into presentation-neutral `ExportTable` objects (columns + rows + metadata); `csv.ts` serializes them for spreadsheets and `PrintReport.tsx` renders the same objects as HTML. Add a column once and both outputs get it.
 
-- **Scenario JSON** (`scenario.ts`): saves/loads all five localStorage keys plus `schemaVersion`. Import validates every field, drops unknown ones, then writes storage and reloads — the same approach country switching uses, so providers re-initialize cleanly. Bump `SCENARIO_SCHEMA_VERSION` on any breaking shape change.
+- **Scenario JSON** (`scenario.ts`): saves/loads all five localStorage keys plus `schemaVersion` (2 since salary and employer formulas; v1 files still load). Import validates every field, drops unknown ones, then writes storage and reloads — the same approach country switching uses, so providers re-initialize cleanly. Bump `SCENARIO_SCHEMA_VERSION` on any breaking shape change.
 - **CSV**: one button per data-table view, exporting whatever view is active. Header row first (so spreadsheets auto-detect it), metadata after a trailing blank line, raw unformatted numbers, UTF-8 BOM, CRLF.
 - **Print report** (`PrintReport.tsx`): mounts off-screen at a fixed 720px (7.5in at 96dpi) because Recharts measures its container and cannot size an element with no layout. Charts must be passed `animate={false}` — Recharts reveals series by animating a clip path from zero width, so an animating chart prints blank. The report always uses the light palette: `.dark .print-report` re-declares the light tokens (it shares the `:root` block in `index.css`), so the page keeps its theme while the print dialog is open. Any new theme token belongs in that shared block.
 
@@ -76,6 +76,12 @@ Everything the engine outputs is nominal (future) dollars. `presentValue`/`infla
 **Known Simplifications (Tax Credits & Deductions):**
 - US: only the regular standard deduction; the additional 65+ standard deduction and the OBBBA $6,000 senior deduction (2025–2028) are not modeled.
 - Canada: only the basic personal amount credit, at its maximum (high-income phase-down ignored); the age amount and pension income amount credits are not modeled.
+
+**Contribution limits (US, `src/countries/usa/contributionLimits.ts`):** 2026 IRS limits indexed to the inflation assumption, checked per working year by `checkContributionLimits` and shown under Investment accounts. They are warnings only: contributions are projected as entered. Limits are per person and the planner models one person, so a couple's combined accounts can be flagged. Catch-up ages use the row's whole-year age.
+
+**Known Simplifications (Employer Contributions):**
+- Employer money goes into the account it is attached to and is taxed like it, so a match on a Roth 401(k) is treated as Roth (most plans make it pre-tax).
+- The 415(c) total-additions check sums all 401(k) accounts, as if they were one employer's plan.
 
 **Known Simplifications (Spending & Income):**
 - The spending target is pre-tax; withdrawals are not grossed up to cover taxes.

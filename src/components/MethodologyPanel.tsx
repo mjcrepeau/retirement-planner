@@ -284,22 +284,48 @@ export function MethodologyPanel({ profile, assumptions }: MethodologyPanelProps
         <div className="space-y-8">
           <Subsection title="Annual balance growth">
             <Formula>
-              New balance = (previous balance × (1 + return rate)) + contribution + employer match
+              New balance = (previous balance × (1 + return rate)) + your contribution + employer contribution
             </Formula>
             <p className="mt-2.5">
               Each year, your existing balance grows by the return rate, then contributions are added.
             </p>
           </Subsection>
 
-          <Subsection title={`Employer match (${isCanada ? 'RRSP' : '401(k)'} only)`}>
+          <Subsection title={`Employer contributions (${isCanada ? 'employer RRSP' : '401(k)'} only)`}>
+            <Formula>Employer contribution = salary × flat % + Σ tiers (match % × your contributions in the tier)</Formula>
+            <p className="mt-2.5">
+              With a salary entered, the employer formula has a flat share of pay, paid whether or not you
+              contribute, plus a match in tiers. Each tier matches its rate on the slice of your contributions
+              between the previous tier's limit and its own, measured as a share of pay: “100% up to 3%, then 50%
+              up to 5%” matches the first 3% of pay fully and the next 2% at half. An optional dollar cap limits
+              the match. Without a salary, the match is a share of your contribution up to a dollar limit:
+            </p>
             <Formula>Match = min(contribution × match %, match limit)</Formula>
-            <p className="mt-2.5">Employer matching is capped at the match limit you specify.</p>
+            <p className="mt-2.5">
+              Employer money goes into the same account as your contributions and is taxed like it.
+            </p>
           </Subsection>
 
           <Subsection title="Contribution growth">
             <Formula>Next year contribution = this year contribution × (1 + growth rate)</Formula>
-            <p className="mt-2.5">Contributions can increase annually to account for salary growth.</p>
+            <p className="mt-2.5">
+              A contribution entered in dollars grows at its own rate. One entered as a share of pay is that share
+              of each year's salary, which grows by your raise each year.
+            </p>
           </Subsection>
+
+          {!isCanada && (
+            <Subsection title="Contribution limits">
+              <p>
+                Each working year is checked against the {TAX_DATA_YEAR} IRS limits, which rise with inflation:
+                401(k) deferrals across all your 401(k)s, total 401(k) additions from you and your employer, IRA
+                contributions across all your IRAs, and HSA contributions for your coverage, with catch-ups from
+                age 50 (higher at 60–63 for 401(k)s) and from 55 for HSAs. Contributions over a limit are flagged
+                under Investment accounts but still projected as entered. Limits are per person, so a couple's
+                combined accounts can read as over the limit when each spouse is within their own.
+              </p>
+            </Subsection>
+          )}
         </div>
       </Section>
 
@@ -597,7 +623,10 @@ export function MethodologyPanel({ profile, assumptions }: MethodologyPanelProps
                 Configure Social Security, pensions, and other retirement income in the Income streams panel
               </li>
               <li>Each stream has a name, monthly benefit, start age, and tax treatment</li>
-              <li>Benefits are inflation-adjusted annually</li>
+              <li>
+                Benefits are inflation-adjusted annually, except streams marked as a fixed payment (many private
+                pensions and annuities), which pay the same nominal amount every year
+              </li>
               <li>
                 Social Security streams: 0–85% taxable via the IRS provisional-income phase-in (thresholds frozen by
                 law)

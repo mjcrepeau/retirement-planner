@@ -197,7 +197,7 @@ export function PrintReport({
           </div>
         </div>
 
-        <PrintTable table={buildAccountsTable(accounts, meta)} />
+        <PrintTable table={buildAccountsTable(accounts, meta, accumulation)} />
         {incomeStreams.length > 0 && (
           <PrintTable table={buildIncomeStreamsTable(incomeStreams, meta)} />
         )}

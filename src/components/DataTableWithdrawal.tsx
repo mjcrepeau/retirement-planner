@@ -425,18 +425,14 @@ export function DataTableWithdrawal({
               </thead>
               <tbody className={TBODY}>
                 {result.yearlyWithdrawals.map((yearData) => {
-                  const activeStreams = incomeStreams.filter(s => yearData.age >= s.startAge && (!s.endAge || yearData.age <= s.endAge));
-                  const totalMonthly = activeStreams.reduce((sum, s) => sum + s.monthlyAmount, 0);
-
                   return (
                     <tr key={yearData.age} className={ROW}>
                       <td className={TD_AGE}>{yearData.age}</td>
                       {incomeStreams.map(stream => {
-                        if (yearData.age < stream.startAge || (stream.endAge && yearData.age > stream.endAge) || totalMonthly === 0) {
+                        if (!(stream.id in yearData.incomeByStream)) {
                           return <td key={stream.id} className={`${TD} text-right text-ink-2`}>–</td>;
                         }
-                        const ratio = stream.monthlyAmount / totalMonthly;
-                        const amount = yearData.incomeStreamIncome * ratio;
+                        const amount = yearData.incomeByStream[stream.id];
                         return (
                           <td key={stream.id} className={`${TD} text-right`} style={{ color: getStreamColor(stream.taxTreatment) }}>
                             {formatCurrency(amount)}
@@ -461,12 +457,10 @@ export function DataTableWithdrawal({
                 <tr>
                   <td className={TF_LABEL}>Lifetime total</td>
                   {incomeStreams.map(stream => {
-                    const total = result.yearlyWithdrawals.reduce((sum, yearData) => {
-                      const activeStreams = incomeStreams.filter(s => yearData.age >= s.startAge && (!s.endAge || yearData.age <= s.endAge));
-                      const totalMonthly = activeStreams.reduce((s, st) => s + st.monthlyAmount, 0);
-                      if (yearData.age < stream.startAge || (stream.endAge && yearData.age > stream.endAge) || totalMonthly === 0) return sum;
-                      return sum + yearData.incomeStreamIncome * (stream.monthlyAmount / totalMonthly);
-                    }, 0);
+                    const total = result.yearlyWithdrawals.reduce(
+                      (sum, yearData) => sum + (yearData.incomeByStream[stream.id] ?? 0),
+                      0
+                    );
                     return (
                       <td key={stream.id} className={`${TF} text-right`} style={{ color: getStreamColor(stream.taxTreatment) }}>
                         {formatCurrency(total)}

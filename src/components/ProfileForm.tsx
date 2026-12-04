@@ -2,6 +2,7 @@ import { Profile, FilingStatus } from '../types';
 import { NumberInput } from './NumberInput';
 import { Tooltip } from './Tooltip';
 import { useCountry } from '../contexts/CountryContext';
+import { DEFAULT_SALARY_GROWTH } from '../utils/constants';
 
 interface ProfileFormProps {
   profile: Profile;
@@ -124,6 +125,43 @@ export function ProfileForm({ profile, onChange }: ProfileFormProps) {
             </select>
           </div>
         )}
+      </div>
+
+      <h4 className="text-ui font-semibold text-ink pt-3.5 border-t border-hair">
+        Earnings
+      </h4>
+
+      <div className="grid grid-cols-2 gap-3 items-end">
+        <div>
+          <label className="field-label">
+            Salary ($/yr)
+            <Tooltip text="Your gross pay this year. Optional: it lets workplace accounts take contributions as a share of pay and model your employer's contributions." />
+          </label>
+          <NumberInput
+            value={profile.salary ?? 0}
+            onChange={(val) => handleChange('salary', val)}
+            min={0}
+            defaultValue={0}
+            className="field"
+          />
+        </div>
+
+        <div>
+          <label className="field-label">
+            Raise per year (%)
+            <Tooltip text="How much your salary grows each year until retirement. Contributions set as a share of pay grow with it." />
+          </label>
+          <NumberInput
+            value={profile.salaryGrowthRate ?? DEFAULT_SALARY_GROWTH}
+            onChange={(val) => handleChange('salaryGrowthRate', val)}
+            min={0}
+            max={20}
+            isPercentage
+            decimals={1}
+            defaultValue={DEFAULT_SALARY_GROWTH}
+            className="field"
+          />
+        </div>
       </div>
 
       {country === 'CA' && (

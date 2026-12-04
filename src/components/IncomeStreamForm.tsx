@@ -35,6 +35,7 @@ export function IncomeStreamForm({ incomeStream, onSave, onCancel }: IncomeStrea
   });
 
   const [errors, setErrors] = useState<Record<string, string>>({});
+  const fixedPayment = formData.inflationAdjusted === false;
 
   const handleChange = (field: keyof Omit<IncomeStream, 'id'>, value: string | number) => {
     setFormData(prev => ({ ...prev, [field]: value }));
@@ -68,9 +69,12 @@ export function IncomeStreamForm({ incomeStream, onSave, onCancel }: IncomeStrea
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!validate()) return;
+    // Store only the exception, so streams stay inflation-adjusted by default.
+    const { inflationAdjusted, ...rest } = formData;
     onSave({
       id: incomeStream?.id || uuidv4(),
-      ...formData,
+      ...rest,
+      ...(inflationAdjusted === false ? { inflationAdjusted: false } : {}),
     });
   };
 
@@ -108,7 +112,9 @@ export function IncomeStreamForm({ incomeStream, onSave, onCancel }: IncomeStrea
             <p className="field-error">{errors.monthlyAmount}</p>
           ) : (
             <p className="field-hint">
-              In today's dollars. Adjusted for inflation automatically.
+              {fixedPayment
+                ? 'The payment as it will be paid. It stays the same every year.'
+                : "In today's dollars. Adjusted for inflation automatically."}
             </p>
           )}
         </div>
@@ -155,6 +161,26 @@ export function IncomeStreamForm({ incomeStream, onSave, onCancel }: IncomeStrea
           className="field"
         />
         {errors.endAge && <p className="field-error">{errors.endAge}</p>}
+      </div>
+
+      <div>
+        <label className="field-label" htmlFor="stream-inflation">
+          Cost-of-living increases
+        </label>
+        <select
+          id="stream-inflation"
+          value={fixedPayment ? 'fixed' : 'indexed'}
+          onChange={(e) =>
+            setFormData(prev => ({ ...prev, inflationAdjusted: e.target.value === 'indexed' }))
+          }
+          className="field"
+        >
+          <option value="indexed">Rises with inflation</option>
+          <option value="fixed">Fixed payment, no increases</option>
+        </select>
+        <p className="field-hint">
+          Social Security and CPP rise with inflation. Many private pensions and annuities pay a fixed amount.
+        </p>
       </div>
 
       <div>
