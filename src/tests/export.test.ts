@@ -714,6 +714,38 @@ function testScenarioSalaryFields(): void {
   );
 }
 
+function testScenarioSpendingFields(): void {
+  section('SCENARIO SPENDING FIELDS');
+
+  const assumptions: Assumptions = {
+    ...testAssumptions,
+    spendingMode: 'amount',
+    annualSpending: 85000,
+    spendingSteps: [{ fromAge: 75, annualSpending: 65000 }],
+  };
+  const scenario = buildScenario(
+    { country: 'US', profile: testProfile, accounts: testAccounts, incomeStreams: testIncomeStreams, assumptions },
+    FIXED_DATE
+  );
+  const result = parseScenario(JSON.stringify(scenario));
+  if (!result.ok) {
+    assert(false, `Spending fields parse cleanly (error: ${result.error})`);
+    return;
+  }
+  assertEqual(
+    JSON.stringify(result.scenario.assumptions),
+    JSON.stringify(assumptions),
+    'Spending mode, amount and steps survive the round trip'
+  );
+  const bad = (patch: Record<string, unknown>, description: string) => {
+    const parsed = parseScenario(JSON.stringify({ ...scenario, assumptions: { ...assumptions, ...patch } }));
+    assert(!parsed.ok, `${description} is rejected${parsed.ok ? '' : ` — "${parsed.error}"`}`);
+  };
+  bad({ spendingMode: 'vibes' }, 'An unknown spending mode');
+  bad({ spendingSteps: { fromAge: 75 } }, 'Spending steps that are not a list');
+  bad({ spendingSteps: [{ fromAge: 'seventy', annualSpending: 1 }] }, 'A step age that is not a number');
+}
+
 function testScenarioValidation(): void {
   section('SCENARIO VALIDATION');
 
@@ -913,6 +945,7 @@ function runAllTests(): void {
   testScenarioDropsUnknownFields();
   testScenarioValidation();
   testScenarioSalaryFields();
+  testScenarioSpendingFields();
   testScenarioCountrySwitch();
   testCountryDefaultPlan();
   testCompactCurrency();

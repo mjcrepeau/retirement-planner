@@ -13,9 +13,10 @@ import type { CountryCode } from '../../countries';
 
 export const SCENARIO_APP_ID = 'retirement-planner';
 // v2 added salary, percent-of-pay contributions, salary-based employer
-// contributions, HSA coverage and fixed (non-indexed) income streams. v1 files
-// still load: every v2 field is optional.
-export const SCENARIO_SCHEMA_VERSION = 2;
+// contributions, HSA coverage and fixed (non-indexed) income streams. v3 added
+// the spending mode, amount and age steps. Older files still load: every
+// field added since v1 is optional.
+export const SCENARIO_SCHEMA_VERSION = 3;
 
 export interface ScenarioFile {
   app: typeof SCENARIO_APP_ID;
@@ -233,6 +234,19 @@ function parseIncomeStream(value: unknown, index: number): IncomeStream {
   };
 }
 
+function parseSpendingSteps(value: unknown): Assumptions['spendingSteps'] {
+  if (value === undefined || value === null) return undefined;
+  if (!Array.isArray(value)) fail('assumptions.spendingSteps must be a list.');
+  return value.map((step: unknown, i: number) => {
+    const label = `assumptions.spendingSteps[${i}]`;
+    if (!isRecord(step)) fail(`${label} is not valid.`);
+    return {
+      fromAge: num(step.fromAge, `${label}.fromAge`),
+      annualSpending: num(step.annualSpending, `${label}.annualSpending`),
+    };
+  });
+}
+
 function parseAssumptions(value: unknown): Assumptions {
   if (!isRecord(value)) fail('The file is missing its "assumptions" section.');
   return {
@@ -242,6 +256,13 @@ function parseAssumptions(value: unknown): Assumptions {
       value.retirementReturnRate,
       'assumptions.retirementReturnRate'
     ),
+    spendingMode: oneOf(
+      value.spendingMode,
+      ['withdrawalRate', 'amount'] as const,
+      'assumptions.spendingMode'
+    ),
+    annualSpending: optionalNum(value.annualSpending, 'assumptions.annualSpending'),
+    spendingSteps: parseSpendingSteps(value.spendingSteps),
   };
 }
 

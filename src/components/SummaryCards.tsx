@@ -12,6 +12,7 @@ import { useCountry } from '../contexts/CountryContext';
 import { presentValue } from '../utils/export/realDollars';
 import { formatCompactCurrency, formatCurrency as formatCurrencyWithCode } from '../utils/format';
 import { birthYearFromAge } from '../utils/withdrawalDefaults';
+import { sortedSpendingSteps, spendingAtAge, spendsAmount } from '../utils/spending';
 import { RetirementTimeline, type TimelineEvent } from './RetirementTimeline';
 import { Collapse } from './Collapse';
 import { Callout } from './Callout';
@@ -24,6 +25,11 @@ interface SummaryCardsProps {
   incomeStreams: IncomeStream[];
   accumulationResult: AccumulationResult;
   retirementResult: RetirementResult;
+  /**
+   * Portfolio needed at retirement (nominal) for spending to last, in the
+   * "Amount I'll spend" mode; null otherwise.
+   */
+  requiredPortfolio?: number | null;
 }
 
 function formatPercent(value: number): string {
@@ -77,6 +83,7 @@ export function SummaryCards({
   incomeStreams,
   accumulationResult,
   retirementResult,
+  requiredPortfolio = null,
 }: SummaryCardsProps) {
   const { country, config: countryConfig } = useCountry();
   const isCanada = country === 'CA';
@@ -255,8 +262,56 @@ export function SummaryCards({
 
   const finalBalance = yearlyWithdrawals[yearlyWithdrawals.length - 1]?.totalRemainingBalance || 0;
 
+  // "Amount I'll spend" mode: the withdrawal figures become after-tax
+  // spending, and the headline is compared with the portfolio needed.
+  const amountMode = spendsAmount(assumptions);
+  const spendingToday = spendingAtAge(assumptions, profile.retirementAge);
+  const spendingSteps = sortedSpendingSteps(assumptions.spendingSteps);
+  const firstYear = yearlyWithdrawals[0];
+  const showNeeded = amountMode && requiredPortfolio !== null;
+  const neededReal = presentValue(requiredPortfolio ?? 0, yearsToRetirement, inflationRate);
+  const surplus = totalAtRetirement - (requiredPortfolio ?? 0);
+  // Within half a percent reads as on target rather than a surplus or gap.
+  const onTarget = Math.abs(surplus) <= 0.005 * Math.max(totalAtRetirement, 1);
+  const surplusClass = onTarget ? 'text-ink' : surplus > 0 ? 'text-good' : 'text-bad';
+  const surplusText = onTarget
+    ? 'on target'
+    : `${formatCurrency(Math.abs(surplus))} ${surplus > 0 ? 'surplus' : 'short'}`;
+  const spendingDetails = (
+    <>
+      <p>
+        {formatCurrency(spendingToday)} a year in today's dollars, after tax, rising with{' '}
+        {formatPercent(assumptions.inflationRate)} inflation to {formatCurrency(sustainableAnnualWithdrawal)} in
+        your first year of retirement.
+      </p>
+      {firstYear && firstYear.totalTax > 0 && (
+        <p>
+          To spend that, the first year withdraws {formatCurrency(firstYear.totalWithdrawal)} and pays{' '}
+          {formatCurrency(firstYear.totalTax)} in tax, with income streams and benefits covering the rest.
+        </p>
+      )}
+      {spendingSteps.length > 0 && (
+        <p>
+          Then{' '}
+          {spendingSteps
+            .map(step => `${formatCurrency(step.annualSpending)} from age ${step.fromAge}`)
+            .join(', ')}{' '}
+          (today's dollars).
+        </p>
+      )}
+    </>
+  );
+
   const tiles: Tile[] = [
-    {
+    amountMode ? {
+      id: 'monthly',
+      label: 'Monthly spending',
+      fullValue: formatCurrency(sustainableMonthlyWithdrawal),
+      value: formatCompactCurrency(sustainableMonthlyWithdrawal),
+      note: todayNote(sustainableMonthlyWithdrawal, sustainableMonthlyWithdrawalReal),
+      formula: `${formatCurrency(sustainableAnnualWithdrawal)} ÷ 12 = ${formatCurrency(sustainableMonthlyWithdrawal)}, after tax`,
+      details: spendingDetails,
+    } : {
       id: 'monthly',
       label: 'Monthly withdrawal',
       fullValue: formatCurrency(sustainableMonthlyWithdrawal),
@@ -277,7 +332,15 @@ export function SummaryCards({
         </>
       ),
     },
-    {
+    amountMode ? {
+      id: 'annual',
+      label: 'Annual spending',
+      fullValue: formatCurrency(sustainableAnnualWithdrawal),
+      value: formatCompactCurrency(sustainableAnnualWithdrawal),
+      note: todayNote(sustainableAnnualWithdrawal, sustainableAnnualWithdrawalReal),
+      formula: `${formatCurrency(spendingToday)} today × ${formatPercent(assumptions.inflationRate)} inflation over ${yearsToRetirement} years = ${formatCurrency(sustainableAnnualWithdrawal)}, after tax`,
+      details: spendingDetails,
+    } : {
       id: 'annual',
       label: 'Annual withdrawal',
       fullValue: formatCurrency(sustainableAnnualWithdrawal),
@@ -443,6 +506,16 @@ export function SummaryCards({
           )}
         </div>
 
+        {showNeeded && (
+          <p className="text-sm text-ink-2 mt-3">
+            Needed for your spending:{' '}
+            <span className="num font-semibold text-ink">{formatCurrency(requiredPortfolio ?? 0)}</span>
+            <span className="num"> ({formatCurrency(neededReal)} today)</span>
+            <span aria-hidden="true"> · </span>
+            <span className={`num font-semibold ${surplusClass}`}>{surplusText}</span>
+          </p>
+        )}
+
         {groups.length > 0 && (
           <div className="flex gap-[3px] h-1.5 mt-5 mb-2.5" aria-hidden="true">
             {groups.map(g => (
@@ -484,6 +557,14 @@ export function SummaryCards({
                 In today's dollars: {formatCurrency(totalAtRetirementReal)}, deflated at {formatPercent(inflationRate)}{' '}
                 inflation over {yearsToRetirement} years.
               </p>
+              {showNeeded && (
+                <p>
+                  Needed: the smallest portfolio, with the same mix of accounts, whose withdrawals cover your
+                  spending and the tax on them every year to age {profile.lifeExpectancy}, after income streams
+                  and benefits. It comes from rerunning the retirement simulation, so it includes taxes, required
+                  minimum withdrawals and when each account can be drawn.
+                </p>
+              )}
             </Derivation>
           </div>
         </Collapse>

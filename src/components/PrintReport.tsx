@@ -32,6 +32,7 @@ interface PrintReportProps {
   incomeStreams: IncomeStream[];
   accumulation: AccumulationResult;
   retirement: RetirementResult;
+  requiredPortfolio: number | null;
   country: CountryCode;
   generatedAt: Date;
 }
@@ -121,6 +122,7 @@ export function PrintReport({
   incomeStreams,
   accumulation,
   retirement,
+  requiredPortfolio,
   country,
   generatedAt,
 }: PrintReportProps) {
@@ -186,10 +188,25 @@ export function PrintReport({
           <div>
             <h3 className="text-sm font-semibold text-gray-800 mb-1">Assumptions</h3>
             <Field label="Inflation" value={percent(assumptions.inflationRate)} />
-            <Field
-              label="Safe withdrawal rate"
-              value={percent(assumptions.safeWithdrawalRate)}
-            />
+            {assumptions.spendingMode === 'amount' ? (
+              <Field
+                label="Spending (today’s $, after tax)"
+                value={[
+                  formatCell(assumptions.annualSpending ?? 0, 'currency', meta.currency),
+                  ...[...(assumptions.spendingSteps ?? [])]
+                    .sort((a, b) => a.fromAge - b.fromAge)
+                    .map(
+                      step =>
+                        `${formatCell(step.annualSpending, 'currency', meta.currency)} from ${step.fromAge}`
+                    ),
+                ].join(', ')}
+              />
+            ) : (
+              <Field
+                label="Safe withdrawal rate"
+                value={percent(assumptions.safeWithdrawalRate)}
+              />
+            )}
             <Field
               label="Retirement return"
               value={percent(assumptions.retirementReturnRate)}
@@ -212,6 +229,7 @@ export function PrintReport({
             incomeStreams={incomeStreams}
             accumulationResult={accumulation}
             retirementResult={retirement}
+            requiredPortfolio={requiredPortfolio}
           />
         </div>
         <div className="print-block mt-6">

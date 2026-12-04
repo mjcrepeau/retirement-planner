@@ -177,10 +177,27 @@ export interface Profile {
   salaryGrowthRate?: number; // as decimal
 }
 
+/**
+ * How retirement spending is set. 'withdrawalRate' (the default) spends the
+ * safe withdrawal rate times the portfolio at retirement, before tax.
+ * 'amount' spends `annualSpending` (today's dollars, after tax), changing at
+ * the ages in `spendingSteps`; withdrawals are grossed up to cover the tax.
+ */
+export type SpendingMode = 'withdrawalRate' | 'amount';
+
+/** From `fromAge` on, spending is `annualSpending` (today's dollars, after tax). */
+export interface SpendingStep {
+  fromAge: number;
+  annualSpending: number;
+}
+
 export interface Assumptions {
   inflationRate: number; // as decimal
   safeWithdrawalRate: number; // as decimal
   retirementReturnRate: number; // as decimal
+  spendingMode?: SpendingMode;
+  annualSpending?: number; // today's dollars, after tax; 'amount' mode only
+  spendingSteps?: SpendingStep[]; // 'amount' mode only
 }
 
 export interface YearlyAccountBalance {

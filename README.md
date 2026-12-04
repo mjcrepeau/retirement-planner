@@ -51,6 +51,7 @@ Model multiple sources of retirement income beyond portfolio withdrawals:
 ### Retirement Projections
 - **Accumulation Phase**: Project portfolio growth from now until retirement with compound interest and contributions
 - **Withdrawal Phase**: Simulate retirement spending with tax-optimized withdrawal strategies
+- **Retirement Spending**: Spend a percentage of the portfolio (the safe withdrawal rate), or enter the amount you'll spend each year after tax, with changes at the ages you choose (a paid-off mortgage, downsizing). With an amount, withdrawals cover the tax on them, and the Summary shows the portfolio needed beside the one projected, as a surplus or a shortfall
 - **Income Stream Integration**: Income streams reduce the amount needed from portfolio withdrawals
 - **Inflation Adjustment**: All projections account for inflation over time
 
@@ -281,7 +282,7 @@ For each year until retirement:
 ### Withdrawal Phase
 For each year of retirement:
 1. Calculate Required Minimum Distribution (from age 73 or 75 by birth year; RRIF minimums from 72)
-2. Determine target spending (safe withdrawal rate + inflation)
+2. Determine spending: the safe withdrawal rate × the portfolio (before tax), or your after-tax amount for that age, both grown with inflation
 3. Subtract income streams and government benefits from spending need
 4. Withdraw from accounts in tax-optimized order
 5. Apply investment returns to remaining balance

@@ -37,6 +37,7 @@ import { Modal } from './components/Modal';
 import { useRetained } from './hooks/useRetained';
 import { v4 as uuidv4 } from 'uuid';
 import { checkContributionLimits } from './countries/usa/contributionLimits';
+import { presentValue } from './utils/export/realDollars';
 
 /**
  * Normalize accounts loaded from localStorage to add withdrawal rules if missing
@@ -179,7 +180,7 @@ function AppContent() {
   const [isPrinting, setIsPrinting] = useState(false);
   const printGeneratedAt = useRef(new Date());
 
-  const { accumulation, retirement } = useRetirementCalc(accounts, profile, assumptions, countryConfig, incomeStreams);
+  const { accumulation, retirement, requiredPortfolio } = useRetirementCalc(accounts, profile, assumptions, countryConfig, incomeStreams);
 
   // IRS limits are US-only; Canadian contribution room depends on earned
   // income and carry-forward room the planner doesn't track.
@@ -500,7 +501,16 @@ function AppContent() {
             isOpen={expandedSection === 'assumptions'}
             onToggle={() => toggleSection('assumptions')}
           >
-            <AssumptionsForm assumptions={assumptions} onChange={setAssumptions} />
+            <AssumptionsForm
+              assumptions={assumptions}
+              onChange={setAssumptions}
+              retirementAge={profile.retirementAge}
+              currentSpendingToday={presentValue(
+                retirement.sustainableAnnualWithdrawal,
+                Math.max(0, profile.retirementAge - profile.currentAge),
+                assumptions.inflationRate
+              )}
+            />
           </SidebarSection>
         </aside>
 
@@ -531,6 +541,7 @@ function AppContent() {
                     incomeStreams={incomeStreams}
                     accumulationResult={accumulation}
                     retirementResult={retirement}
+                    requiredPortfolio={requiredPortfolio}
                   />
 
                   <Figure
@@ -614,6 +625,7 @@ function AppContent() {
         incomeStreams={incomeStreams}
         accumulation={accumulation}
         retirement={retirement}
+        requiredPortfolio={requiredPortfolio}
         country={country}
         generatedAt={printGeneratedAt.current}
       />

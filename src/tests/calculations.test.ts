@@ -25,6 +25,8 @@ import {
   matchPercentOfSalary,
 } from '../utils/employerContributions';
 import { checkContributionLimits } from '../countries/usa/contributionLimits';
+import { spendingAtAge } from '../utils/spending';
+import { calculateRequiredPortfolio } from '../utils/requiredPortfolio';
 import { getDefaultWithdrawalAge, getMaxWithdrawalAge } from '../utils/withdrawalDefaults';
 import { OAS_MAX_MONTHLY, OAS_CLAWBACK_THRESHOLD } from '../countries/canada/constants';
 import { calculateOASClawback, calculateCanadianRetirementBenefits } from '../countries/canada/benefits';
@@ -2863,6 +2865,123 @@ function testFixedIncomeStreams(): void {
 }
 
 
+function testSpendingAmountMode(): void {
+  section('SPENDING AMOUNT MODE (AFTER TAX)');
+
+  console.log('\n--- Spending steps ---');
+  const stepped: Assumptions = {
+    inflationRate: 0,
+    safeWithdrawalRate: 0.04,
+    retirementReturnRate: 0,
+    spendingMode: 'amount',
+    annualSpending: 80000,
+    spendingSteps: [
+      { fromAge: 80, annualSpending: 50000 },
+      { fromAge: 72, annualSpending: 62000 },
+    ],
+  };
+  assertApprox(spendingAtAge(stepped, 65), 80000, 0.01, 'Base amount before any step');
+  assertApprox(spendingAtAge(stepped, 72), 62000, 0.01, 'First step from its age');
+  assertApprox(spendingAtAge(stepped, 85), 50000, 0.01, 'Later step wins, whatever order entered');
+
+  const traditional: Account = {
+    id: 'trad',
+    name: 'Traditional',
+    type: 'traditional_401k',
+    balance: 2000000,
+    annualContribution: 0,
+    contributionGrowthRate: 0,
+    returnRate: 0,
+  };
+  const profile: Profile = {
+    country: 'US',
+    region: 'CA',
+    currentAge: 65,
+    retirementAge: 65,
+    lifeExpectancy: 85,
+    filingStatus: 'single',
+    stateTaxRate: 0.05,
+  };
+  const accum = calculateAccumulation([traditional], profile, usConfig);
+  const result = calculateWithdrawals([traditional], profile, stepped, accum, usConfig, []);
+
+  console.log('\n--- Withdrawals cover spending plus their own tax ---');
+  const y65 = result.yearlyWithdrawals.find(y => y.age === 65)!;
+  assertApprox(y65.targetSpending, 80000, 0.01, 'Target at 65 is the after-tax amount');
+  assert(y65.totalTax > 5000, `Traditional withdrawals are taxed (tax $${y65.totalTax.toFixed(0)})`);
+  assertApprox(y65.afterTaxIncome, 80000, 1, 'After-tax income equals the spending amount');
+  assertApprox(y65.totalWithdrawal, 80000 + y65.totalTax, 1, 'Withdrawal = spending + tax');
+  const y72 = result.yearlyWithdrawals.find(y => y.age === 72)!;
+  assertApprox(y72.afterTaxIncome, 62000, 1, 'Spending drops to $62,000 at 72');
+  assertApprox(
+    result.lifetimeTaxesPaid,
+    result.yearlyWithdrawals.reduce((sum, y) => sum + y.totalTax, 0),
+    1,
+    'Lifetime tax counts each year once, not every trial'
+  );
+
+  console.log('\n--- Inflation applies from today ---');
+  const later = { ...profile, currentAge: 55 };
+  const inflated = calculateWithdrawals(
+    [traditional],
+    later,
+    { ...stepped, inflationRate: 0.03, spendingSteps: [] },
+    calculateAccumulation([traditional], later, usConfig),
+    usConfig,
+    []
+  );
+  assertApprox(
+    inflated.yearlyWithdrawals[0].targetSpending,
+    80000 * Math.pow(1.03, 10),
+    0.01,
+    'Spending in today’s dollars is inflated to the retirement year'
+  );
+
+  console.log('\n--- Portfolio needed ---');
+  const required = calculateRequiredPortfolio([traditional], profile, stepped, accum, usConfig, []);
+  assert(required !== null && required > 0, 'A portfolio needed is found');
+  if (required !== null) {
+    const scaledAccount = { ...traditional, balance: required };
+    const atRequired = calculateWithdrawals(
+      [scaledAccount],
+      profile,
+      stepped,
+      calculateAccumulation([scaledAccount], profile, usConfig),
+      usConfig,
+      []
+    );
+    assert(atRequired.portfolioDepletionAge === null, 'The portfolio needed lasts to life expectancy');
+    const short = { ...traditional, balance: required * 0.99 };
+    const atShort = calculateWithdrawals(
+      [short],
+      profile,
+      stepped,
+      calculateAccumulation([short], profile, usConfig),
+      usConfig,
+      []
+    );
+    assert(atShort.portfolioDepletionAge !== null, '1% less runs out before life expectancy');
+    // With no return and no inflation the need is the sum of each year's
+    // spending plus its tax, so it must exceed the spending alone.
+    const spendingOnly = 80000 * 7 + 62000 * 8 + 50000 * 6;
+    assert(required > spendingOnly, 'The portfolio needed includes the tax on withdrawals');
+  }
+
+  const covered = calculateRequiredPortfolio(
+    [traditional],
+    profile,
+    { ...stepped, annualSpending: 20000, spendingSteps: [] },
+    accum,
+    usConfig,
+    [{ id: 'ss', name: 'Social Security', monthlyAmount: 3000, startAge: 65, taxTreatment: 'social_security' }]
+  );
+  assertApprox(covered ?? -1, 0, 0.01, 'Income that covers spending needs no portfolio');
+  assert(
+    calculateRequiredPortfolio([traditional], profile, { ...stepped, spendingMode: 'withdrawalRate' }, accum, usConfig, []) === null,
+    'No portfolio needed is computed in the withdrawal-rate mode'
+  );
+}
+
 function runAllTests(): void {
   console.log('\n' + '🧪 RETIREMENT CALCULATOR MATH TESTS '.padEnd(60, '='));
   console.log('Running comprehensive tests on all calculations...\n');
@@ -2892,6 +3011,7 @@ function runAllTests(): void {
   testEmployerContributions();
   testContributionLimits();
   testFixedIncomeStreams();
+  testSpendingAmountMode();
 
   console.log('\n' + '='.repeat(60));
   console.log('TEST SUMMARY');

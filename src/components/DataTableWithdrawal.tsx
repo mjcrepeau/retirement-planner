@@ -181,7 +181,9 @@ export function DataTableWithdrawal({
               <thead>
                 <tr>
                   <th className={TH_AGE}>Age</th>
-                  <th className={`${TH} text-right text-ink-2`}>Target spending</th>
+                  <th className={`${TH} text-right text-ink-2`}>
+                    {assumptions.spendingMode === 'amount' ? 'Spending (after tax)' : 'Target spending'}
+                  </th>
                   <th className={`${TH} text-right text-ink-2`}>Withdrawals</th>
                   <th className={`${TH} text-right`} style={{ color: CHART_COLORS.retirementIncome }}>Retirement income</th>
                   <th className={`${TH} text-right text-ink-2`}>Gross income</th>

@@ -13,6 +13,7 @@ import {
   getRMDStartAge,
 } from '../utils/constants';
 import { birthYearFromAge } from '../utils/withdrawalDefaults';
+import { sortedSpendingSteps, spendsAmount } from '../utils/spending';
 import {
   TAX_DATA_YEAR as CA_TAX_DATA_YEAR,
   FEDERAL_TAX_BRACKETS as CA_FEDERAL_BRACKETS,
@@ -245,7 +246,19 @@ export function MethodologyPanel({ profile, assumptions }: MethodologyPanelProps
             <h4 className="mb-1 type-heading">Economic</h4>
             <dl className="divide-y divide-hair">
               <Assumption label="Inflation rate" value={formatPercent(assumptions.inflationRate)} />
-              <Assumption label="Safe withdrawal rate" value={formatPercent(assumptions.safeWithdrawalRate)} />
+              {spendsAmount(assumptions) ? (
+                <Assumption
+                  label="Spending (today’s $, after tax)"
+                  value={[
+                    formatCurrency(assumptions.annualSpending ?? 0),
+                    ...sortedSpendingSteps(assumptions.spendingSteps).map(
+                      step => `${formatCurrency(step.annualSpending)} from ${step.fromAge}`
+                    ),
+                  ].join(', ')}
+                />
+              ) : (
+                <Assumption label="Safe withdrawal rate" value={formatPercent(assumptions.safeWithdrawalRate)} />
+              )}
               <Assumption label="Retirement return rate" value={formatPercent(assumptions.retirementReturnRate)} />
             </dl>
           </div>
@@ -395,11 +408,31 @@ export function MethodologyPanel({ profile, assumptions }: MethodologyPanelProps
         )}
 
         <div className="mt-8">
-          <Subsection title="Safe withdrawal rate">
+          <Subsection title="Retirement spending">
+            <p>There are two ways to set it, under Economic assumptions:</p>
+            <ul className={`${BULLETS} mt-2`}>
+              <li>
+                <span className="font-medium text-ink">% of portfolio:</span> the first year's spending is the
+                portfolio at retirement × the safe withdrawal rate, then it rises with inflation. It is a pre-tax
+                target: taxes come out of it.
+              </li>
+              <li>
+                <span className="font-medium text-ink">Amount I'll spend:</span> what you spend after tax, in
+                today's dollars, rising with inflation and changing at the ages you set. Each year's withdrawal
+                covers the spending plus the tax the withdrawal itself causes, found by repeating the year with
+                the tax added until it settles.
+              </li>
+            </ul>
             <Formula>
-              Annual withdrawal = portfolio at retirement × {formatPercent(assumptions.safeWithdrawalRate)}
+              {spendsAmount(assumptions)
+                ? 'Withdrawal = spending × inflation factor + tax on the withdrawal − income streams and benefits'
+                : `Annual withdrawal = portfolio at retirement × ${formatPercent(assumptions.safeWithdrawalRate)}`}
             </Formula>
-            <p className="mt-2.5">Initial withdrawal amount, adjusted for inflation each year.</p>
+            <p className="mt-2.5">
+              With an amount, the summary also shows the portfolio needed: the smallest portfolio, with the same
+              mix of accounts, that covers every year to life expectancy. It is found by rerunning the retirement
+              simulation at larger and smaller portfolios.
+            </p>
           </Subsection>
         </div>
       </Section>
@@ -707,8 +740,8 @@ export function MethodologyPanel({ profile, assumptions }: MethodologyPanelProps
           </li>
           <li>Investment returns are applied uniformly; actual returns vary year to year.</li>
           <li>
-            The spending target is treated as a pre-tax withdrawal goal. Taxes are paid out of the amount withdrawn, so
-            after-tax income can land below the target; withdrawals are not grossed up to cover taxes.
+            With spending set as a % of portfolio, the target is a pre-tax withdrawal goal: taxes are paid out of it,
+            so after-tax income lands below it. Set spending as an amount to have withdrawals cover the tax.
           </li>
           <li>
             Required minimum withdrawals (RMDs/RRIF minimums) that exceed the year's spending need are counted as
