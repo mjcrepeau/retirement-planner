@@ -506,7 +506,7 @@ export function AccountForm({ account, profile, onSave, onCancel }: AccountFormP
                 }
                 className="field"
               >
-                <option value="pretax">Pre-tax, in a separate balance (most plans)</option>
+                <option value="pretax">Pre-tax (most plans)</option>
                 <option value="roth">Roth (if your plan offers it)</option>
               </select>
             </div>
