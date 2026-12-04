@@ -14,7 +14,8 @@ import type { CountryCode } from '../../countries';
 export const SCENARIO_APP_ID = 'retirement-planner';
 // v2 added salary, percent-of-pay contributions, salary-based employer
 // contributions, HSA coverage and fixed (non-indexed) income streams. v3 added
-// the spending mode, amount and age steps. Older files still load: every
+// the spending mode, amount and age steps, and the return scenario spreads.
+// Older files still load: every
 // field added since v1 is optional.
 export const SCENARIO_SCHEMA_VERSION = 3;
 
@@ -263,6 +264,14 @@ function parseAssumptions(value: unknown): Assumptions {
     ),
     annualSpending: optionalNum(value.annualSpending, 'assumptions.annualSpending'),
     spendingSteps: parseSpendingSteps(value.spendingSteps),
+    conservativeReturnSpread: optionalNum(
+      value.conservativeReturnSpread,
+      'assumptions.conservativeReturnSpread'
+    ),
+    optimisticReturnSpread: optionalNum(
+      value.optimisticReturnSpread,
+      'assumptions.optimisticReturnSpread'
+    ),
   };
 }
 

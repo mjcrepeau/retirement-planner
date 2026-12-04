@@ -24,6 +24,7 @@ import { ChartComposition } from './ChartComposition';
 import { ChartDrawdown } from './ChartDrawdown';
 import { ChartIncome } from './ChartIncome';
 import { ChartTax } from './ChartTax';
+import { RETURN_SCENARIO_LABELS, describeAdjustment } from '../utils/returnScenarios';
 
 interface PrintReportProps {
   accounts: Account[];
@@ -211,6 +212,12 @@ export function PrintReport({
               label="Retirement return"
               value={percent(assumptions.retirementReturnRate)}
             />
+            {assumptions.appliedReturnScenario && (
+              <Field
+                label="Return scenario"
+                value={`${RETURN_SCENARIO_LABELS[assumptions.appliedReturnScenario.scenario]} (${describeAdjustment(assumptions.appliedReturnScenario.adjustment).toLowerCase()})`}
+              />
+            )}
           </div>
         </div>
 

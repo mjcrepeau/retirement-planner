@@ -54,6 +54,7 @@ Model multiple sources of retirement income beyond portfolio withdrawals:
 - **Retirement Spending**: Spend a percentage of the portfolio (the safe withdrawal rate), or enter the amount you'll spend each year after tax, with changes at the ages you choose (a paid-off mortgage, downsizing). With an amount, withdrawals cover the tax on them, and the Summary shows the portfolio needed beside the one projected, as a surplus or a shortfall
 - **Income Stream Integration**: Income streams reduce the amount needed from portfolio withdrawals
 - **Inflation Adjustment**: All projections account for inflation over time
+- **Return Scenarios**: Switch every result between Conservative, Expected and Optimistic returns (2 points lower or higher by default, adjustable under Economic assumptions). Exports and the print report say which scenario they show
 
 ### Tax-Optimized Withdrawals
 The withdrawal algorithm follows a tax-efficient strategy:

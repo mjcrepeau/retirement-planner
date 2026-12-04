@@ -36,6 +36,7 @@ This is a React retirement planning calculator that projects portfolio growth an
 
 - `App.tsx` holds state for accounts, profile, assumptions, and income streams (persisted to localStorage via `useLocalStorage`). The country lives in `CountryContext`, which also owns the switch-country confirmation dialog; the theme lives in `useDarkMode` (`darkMode` key)
 - `useRetirementCalc` hook orchestrates calculations, returning `AccumulationResult` and `RetirementResult`
+- Return scenarios (`src/utils/returnScenarios.ts`): `App` keeps a `returnScenario` view state (not saved) and computes results from `shown = applyReturnScenario(accounts, assumptions, scenario)`, which shifts every account return and the retirement return by `conservativeReturnSpread` / `optimisticReturnSpread` (default 2 points) and tags the copy with `appliedReturnScenario` so exports and the print report can say which scenario they show. Results, charts, tables and `PrintReport` take `shown`; the inputs panel and saved plans use the plan as entered
 - Chart components receive results and render visualizations using Recharts
 
 ### Key Types (`src/types/index.ts`)

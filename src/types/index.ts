@@ -198,6 +198,22 @@ export interface Assumptions {
   spendingMode?: SpendingMode;
   annualSpending?: number; // today's dollars, after tax; 'amount' mode only
   spendingSteps?: SpendingStep[]; // 'amount' mode only
+  // How many points lower (conservative) and higher (optimistic) every
+  // return is in the return scenarios, as positive decimals. Default 0.02.
+  conservativeReturnSpread?: number;
+  optimisticReturnSpread?: number;
+  // Set only on the adjusted copy the results are computed from (see
+  // applyReturnScenario), so exports can say which scenario they show.
+  // Never stored.
+  appliedReturnScenario?: AppliedReturnScenario;
+}
+
+export type ReturnScenario = 'conservative' | 'expected' | 'optimistic';
+
+export interface AppliedReturnScenario {
+  scenario: ReturnScenario;
+  /** Change applied to every return, as a decimal (−0.02 = 2 points lower). */
+  adjustment: number;
 }
 
 export interface YearlyAccountBalance {

@@ -3,6 +3,7 @@ import { NumberInput } from './NumberInput';
 import { Tooltip } from './Tooltip';
 import { SegmentedControl } from './SegmentedControl';
 import { Collapse } from './Collapse';
+import { DEFAULT_RETURN_SPREAD } from '../utils/returnScenarios';
 
 interface AssumptionsFormProps {
   assumptions: Assumptions;
@@ -99,6 +100,42 @@ export function AssumptionsForm({
             className="field"
           />
           <p className="field-hint">Conservative assumption: 5%</p>
+        </div>
+
+        <div>
+          <h4 className="text-ui font-semibold text-ink mb-2.5">
+            Return scenarios
+            <Tooltip text="The Returns switch above the results shifts every account's return and the retirement return by these amounts, to see the plan with weaker or stronger markets." />
+          </h4>
+          <div className="grid grid-cols-2 gap-3 items-end">
+            <div>
+              <label className="field-label">Conservative (− pts)</label>
+              <NumberInput
+                value={assumptions.conservativeReturnSpread ?? DEFAULT_RETURN_SPREAD}
+                onChange={(val) => handleChange('conservativeReturnSpread', val)}
+                min={0}
+                max={10}
+                isPercentage
+                decimals={1}
+                defaultValue={DEFAULT_RETURN_SPREAD}
+                className="field"
+              />
+            </div>
+            <div>
+              <label className="field-label">Optimistic (+ pts)</label>
+              <NumberInput
+                value={assumptions.optimisticReturnSpread ?? DEFAULT_RETURN_SPREAD}
+                onChange={(val) => handleChange('optimisticReturnSpread', val)}
+                min={0}
+                max={10}
+                isPercentage
+                decimals={1}
+                defaultValue={DEFAULT_RETURN_SPREAD}
+                className="field"
+              />
+            </div>
+          </div>
+          <p className="field-hint">Percentage points off every return.</p>
         </div>
 
         <div className="border-t border-hair pt-3.5">

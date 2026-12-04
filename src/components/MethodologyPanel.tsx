@@ -14,6 +14,7 @@ import {
 } from '../utils/constants';
 import { birthYearFromAge } from '../utils/withdrawalDefaults';
 import { sortedSpendingSteps, spendsAmount } from '../utils/spending';
+import { RETURN_SCENARIO_LABELS, describeAdjustment } from '../utils/returnScenarios';
 import {
   TAX_DATA_YEAR as CA_TAX_DATA_YEAR,
   FEDERAL_TAX_BRACKETS as CA_FEDERAL_BRACKETS,
@@ -260,6 +261,12 @@ export function MethodologyPanel({ profile, assumptions }: MethodologyPanelProps
                 <Assumption label="Safe withdrawal rate" value={formatPercent(assumptions.safeWithdrawalRate)} />
               )}
               <Assumption label="Retirement return rate" value={formatPercent(assumptions.retirementReturnRate)} />
+              {assumptions.appliedReturnScenario && (
+                <Assumption
+                  label="Return scenario"
+                  value={`${RETURN_SCENARIO_LABELS[assumptions.appliedReturnScenario.scenario]}: ${describeAdjustment(assumptions.appliedReturnScenario.adjustment).toLowerCase()}`}
+                />
+              )}
             </dl>
           </div>
           <div>

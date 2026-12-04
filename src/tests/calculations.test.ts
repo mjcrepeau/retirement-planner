@@ -27,6 +27,7 @@ import {
 import { checkContributionLimits } from '../countries/usa/contributionLimits';
 import { spendingAtAge } from '../utils/spending';
 import { calculateRequiredPortfolio } from '../utils/requiredPortfolio';
+import { applyReturnScenario, returnAdjustment } from '../utils/returnScenarios';
 import { getDefaultWithdrawalAge, getMaxWithdrawalAge } from '../utils/withdrawalDefaults';
 import { OAS_MAX_MONTHLY, OAS_CLAWBACK_THRESHOLD } from '../countries/canada/constants';
 import { calculateOASClawback, calculateCanadianRetirementBenefits } from '../countries/canada/benefits';
@@ -2982,6 +2983,56 @@ function testSpendingAmountMode(): void {
   );
 }
 
+function testReturnScenarios(): void {
+  section('RETURN SCENARIOS');
+
+  const assumptions: Assumptions = { inflationRate: 0.03, safeWithdrawalRate: 0.04, retirementReturnRate: 0.05 };
+  const accounts: Account[] = [
+    { id: 'a', name: 'A', type: 'traditional_401k', balance: 100000, annualContribution: 10000, contributionGrowthRate: 0, returnRate: 0.07 },
+    { id: 'b', name: 'B', type: 'roth_ira', balance: 50000, annualContribution: 0, contributionGrowthRate: 0, returnRate: 0.01 },
+  ];
+
+  assertApprox(returnAdjustment(assumptions, 'conservative'), -0.02, 1e-9, 'Conservative defaults to 2 points lower');
+  assertApprox(returnAdjustment(assumptions, 'optimistic'), 0.02, 1e-9, 'Optimistic defaults to 2 points higher');
+  assertApprox(
+    returnAdjustment({ ...assumptions, conservativeReturnSpread: 0.03 }, 'conservative'),
+    -0.03,
+    1e-9,
+    'Conservative uses the spread you set'
+  );
+
+  const expected = applyReturnScenario(accounts, assumptions, 'expected');
+  assert(expected.accounts === accounts && expected.assumptions === assumptions, 'Expected leaves the plan as entered');
+
+  const conservative = applyReturnScenario(accounts, assumptions, 'conservative');
+  assertApprox(conservative.accounts[0].returnRate, 0.05, 1e-9, 'Account return shifts down 2 points');
+  assertApprox(conservative.assumptions.retirementReturnRate, 0.03, 1e-9, 'Retirement return shifts down 2 points');
+  assertApprox(accounts[0].returnRate, 0.07, 1e-9, 'The plan itself is not changed');
+  assert(
+    conservative.assumptions.appliedReturnScenario?.scenario === 'conservative',
+    'The adjusted assumptions say which scenario they show'
+  );
+  assertApprox(
+    applyReturnScenario(accounts, { ...assumptions, conservativeReturnSpread: 2 }, 'conservative').accounts[1].returnRate,
+    -0.99,
+    1e-9,
+    'Returns never fall below -99%'
+  );
+
+  const profile: Profile = {
+    country: 'US', region: 'CA', currentAge: 40, retirementAge: 65, lifeExpectancy: 90,
+    filingStatus: 'single', stateTaxRate: 0,
+  };
+  const totalFor = (scenario: 'conservative' | 'expected' | 'optimistic') => {
+    const view = applyReturnScenario(accounts, assumptions, scenario);
+    return calculateAccumulation(view.accounts, profile, usConfig).totalAtRetirement;
+  };
+  const low = totalFor('conservative');
+  const mid = totalFor('expected');
+  const high = totalFor('optimistic');
+  assert(low < mid && mid < high, `Portfolio at retirement rises with returns (${low.toFixed(0)} < ${mid.toFixed(0)} < ${high.toFixed(0)})`);
+}
+
 function runAllTests(): void {
   console.log('\n' + '🧪 RETIREMENT CALCULATOR MATH TESTS '.padEnd(60, '='));
   console.log('Running comprehensive tests on all calculations...\n');
@@ -3012,6 +3063,7 @@ function runAllTests(): void {
   testContributionLimits();
   testFixedIncomeStreams();
   testSpendingAmountMode();
+  testReturnScenarios();
 
   console.log('\n' + '='.repeat(60));
   console.log('TEST SUMMARY');
