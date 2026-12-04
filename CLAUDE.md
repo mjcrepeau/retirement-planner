@@ -21,7 +21,7 @@ This is a React retirement planning calculator that projects portfolio growth an
 
 1. **Accumulation Phase** (`src/utils/projections.ts`): Projects account growth from current age to retirement using compound interest, annual contributions, contribution growth rates, and employer matching.
 
-2. **Withdrawal Phase** (`src/utils/withdrawals.ts`): Simulates retirement spending with a tax-optimized withdrawal strategy:
+2. **Withdrawal Phase** (`src/utils/withdrawals.ts`): Simulates retirement spending with a tax-optimized withdrawal strategy. Spending comes from `Assumptions.spendingMode` (`src/utils/spending.ts`): `'withdrawalRate'` (default) is portfolio × SWR, pre-tax, grown by inflation; `'amount'` is `annualSpending` in today's dollars, after tax, changed by `spendingSteps`. In the amount mode each year runs as a trial on copied balances (`simulateYear`) and is repeated with the tax added to the need until it settles, then committed. `calculateRequiredPortfolio` (`src/utils/requiredPortfolio.ts`) binary-searches a scale on the projected balances for the smallest portfolio with no spending shortfall to life expectancy; `useRetirementCalc` returns it as `requiredPortfolio`. Each year:
    - Takes Required Minimum Distributions (RMDs) from traditional accounts first. The start age comes from `getRMDStartAge(birthYear)`: US 73 if born before 1960, 75 otherwise (SECURE 2.0); Canada RRIF minimums from 72 (RRSP-family accounts convert at 71; no minimum is due in the conversion year, so the first minimum is at 72, using the CRA factor for age on January 1, i.e. age − 1). Birth year is estimated from current age (`birthYearFromAge`), so it can be off by one
    - Fills the tax bracket with additional traditional withdrawals, country-aware: US fills the standard deduction + 12% bracket, Canada fills to the top of the first (14%) federal bracket
    - Uses Roth accounts (tax-free)
@@ -36,6 +36,7 @@ This is a React retirement planning calculator that projects portfolio growth an
 
 - `App.tsx` holds state for accounts, profile, assumptions, and income streams (persisted to localStorage via `useLocalStorage`). The country lives in `CountryContext`, which also owns the switch-country confirmation dialog; the theme lives in `useDarkMode` (`darkMode` key)
 - `useRetirementCalc` hook orchestrates calculations, returning `AccumulationResult` and `RetirementResult`
+- Return scenarios (`src/utils/returnScenarios.ts`): `App` keeps a `returnScenario` view state (not saved) and computes results from `shown = applyReturnScenario(accounts, assumptions, scenario)`, which shifts every account return and the retirement return by `conservativeReturnSpread` / `optimisticReturnSpread` (default 2 points) and tags the copy with `appliedReturnScenario` so exports and the print report can say which scenario they show. Results, charts, tables and `PrintReport` take `shown`; the inputs panel and saved plans use the plan as entered
 - Chart components receive results and render visualizations using Recharts
 
 ### Key Types (`src/types/index.ts`)
@@ -44,7 +45,7 @@ This is a React retirement planning calculator that projects portfolio growth an
 - `Profile`: User info including ages, filing status, region, and optional `salary` / `salaryGrowthRate` (default `DEFAULT_SALARY_GROWTH`). The `socialSecurity*` fields are Canada's CPP and `secondaryBenefit*` is OAS; US Social Security is an `IncomeStream`
 - `IncomeStream`: Social Security, pensions and other income, in today's dollars, with a tax treatment and start/end ages. `inflationAdjusted: false` makes it a fixed nominal payment
 - `Account.costBasis`: taxable accounts' basis for capital gains
-- `Assumptions`: Economic parameters (inflation, withdrawal rate, retirement return)
+- `Assumptions`: Economic parameters (inflation, withdrawal rate, retirement return) and the spending mode (`spendingMode`, `annualSpending`, `spendingSteps`)
 - `AccumulationResult` / `RetirementResult`: Yearly projections with balances, withdrawals, taxes. Each accumulation row records the year's `contributions`, `employerContributions` and `salary` (zero in the retirement-age row), and each retirement row records `incomeByStream`; tables, charts and exports read these rather than recomputing employer money or splitting stream income
 
 ### Key Features
@@ -59,7 +60,7 @@ This is a React retirement planning calculator that projects portfolio growth an
 
 Three export paths share one foundation. `tables.ts` turns results into presentation-neutral `ExportTable` objects (columns + rows + metadata); `csv.ts` serializes them for spreadsheets and `PrintReport.tsx` renders the same objects as HTML. Add a column once and both outputs get it.
 
-- **Scenario JSON** (`scenario.ts`): saves/loads all five localStorage keys plus `schemaVersion` (2 since salary and employer formulas; v1 files still load). Import validates every field, drops unknown ones, then writes storage and reloads — the same approach country switching uses, so providers re-initialize cleanly. Bump `SCENARIO_SCHEMA_VERSION` on any breaking shape change.
+- **Scenario JSON** (`scenario.ts`): saves/loads all five localStorage keys plus `schemaVersion` (2 added salary and employer formulas, 3 the spending mode; older files still load). Import validates every field, drops unknown ones, then writes storage and reloads — the same approach country switching uses, so providers re-initialize cleanly. Bump `SCENARIO_SCHEMA_VERSION` on any breaking shape change.
 - **CSV**: one button per data-table view, exporting whatever view is active. Header row first (so spreadsheets auto-detect it), metadata after a trailing blank line, raw unformatted numbers, UTF-8 BOM, CRLF.
 - **Print report** (`PrintReport.tsx`): mounts off-screen at a fixed 720px (7.5in at 96dpi) because Recharts measures its container and cannot size an element with no layout. Charts must be passed `animate={false}` — Recharts reveals series by animating a clip path from zero width, so an animating chart prints blank. The report always uses the light palette: `.dark .print-report` re-declares the light tokens (it shares the `:root` block in `index.css`), so the page keeps its theme while the print dialog is open. Any new theme token belongs in that shared block.
 
@@ -84,7 +85,8 @@ Everything the engine outputs is nominal (future) dollars. `presentValue`/`infla
 - The 415(c) total-additions check sums all 401(k) accounts, as if they were one employer's plan.
 
 **Known Simplifications (Spending & Income):**
-- The spending target is pre-tax; withdrawals are not grossed up to cover taxes.
+- In the "% of portfolio" mode the spending target is pre-tax; withdrawals are not grossed up to cover taxes. The "amount" mode is after tax.
+- The portfolio needed keeps the projected mix of accounts; a different mix would need a different amount.
 - RMD/RRIF withdrawals in excess of the spending need are counted as income for that year rather than reinvested.
 
 ### Tailwind v4

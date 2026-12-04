@@ -246,6 +246,9 @@ export function buildWithdrawalTable(
   const factorFor = (age: number) => inflationFactor(age - currentAge, inflationRate);
   const regionalTaxLabel = meta.country === 'CA' ? 'Provincial Tax' : 'State Tax';
   const years = result.yearlyWithdrawals;
+  // An amount is after tax; a withdrawal-rate target is before tax.
+  const spendingLabel =
+    meta.assumptions.spendingMode === 'amount' ? 'Spending (After Tax)' : 'Target Spending';
 
   if (tableId === 'income') {
     const rows: ExportRow[] = years.map(yearData => {
@@ -292,8 +295,8 @@ export function buildWithdrawalTable(
       title: 'Retirement — Income & Spending',
       columns: [
         ...AGE_COLUMNS,
-        { key: 'targetSpending', label: 'Target Spending', type: 'currency' },
-        { key: 'targetSpendingReal', label: 'Target Spending (Real)', type: 'currency' },
+        { key: 'targetSpending', label: spendingLabel, type: 'currency' },
+        { key: 'targetSpendingReal', label: `${spendingLabel} (Real)`, type: 'currency' },
         { key: 'totalWithdrawal', label: 'Withdrawals', type: 'currency' },
         { key: 'retirementIncome', label: 'Retirement Income', type: 'currency' },
         { key: 'grossIncome', label: 'Gross Income', type: 'currency' },

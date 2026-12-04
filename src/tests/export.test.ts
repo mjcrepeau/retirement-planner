@@ -27,6 +27,7 @@ import {
 import type { ExportTable } from '../utils/export/types';
 import { formatCompactCurrency } from '../utils/format';
 import { getCountryDefaultPlan } from '../utils/defaultPlan';
+import { applyReturnScenario } from '../utils/returnScenarios';
 
 // Test utilities
 let passedTests = 0;
@@ -714,6 +715,69 @@ function testScenarioSalaryFields(): void {
   );
 }
 
+function testScenarioSpendingFields(): void {
+  section('SCENARIO SPENDING FIELDS');
+
+  const assumptions: Assumptions = {
+    ...testAssumptions,
+    spendingMode: 'amount',
+    annualSpending: 85000,
+    spendingSteps: [{ fromAge: 75, annualSpending: 65000 }],
+  };
+  const scenario = buildScenario(
+    { country: 'US', profile: testProfile, accounts: testAccounts, incomeStreams: testIncomeStreams, assumptions },
+    FIXED_DATE
+  );
+  const result = parseScenario(JSON.stringify(scenario));
+  if (!result.ok) {
+    assert(false, `Spending fields parse cleanly (error: ${result.error})`);
+    return;
+  }
+  assertEqual(
+    JSON.stringify(result.scenario.assumptions),
+    JSON.stringify(assumptions),
+    'Spending mode, amount and steps survive the round trip'
+  );
+  const bad = (patch: Record<string, unknown>, description: string) => {
+    const parsed = parseScenario(JSON.stringify({ ...scenario, assumptions: { ...assumptions, ...patch } }));
+    assert(!parsed.ok, `${description} is rejected${parsed.ok ? '' : ` — "${parsed.error}"`}`);
+  };
+  bad({ spendingMode: 'vibes' }, 'An unknown spending mode');
+  bad({ spendingSteps: { fromAge: 75 } }, 'Spending steps that are not a list');
+  bad({ spendingSteps: [{ fromAge: 'seventy', annualSpending: 1 }] }, 'A step age that is not a number');
+}
+
+function testReturnScenarioExports(): void {
+  section('RETURN SCENARIO IN EXPORTS');
+
+  const view = applyReturnScenario(testAccounts, testAssumptions, 'conservative');
+  const scenarioMeta = buildExportMeta(testProfile, view.assumptions, 'US', FIXED_DATE);
+  const scenarioAccumulation = calculateAccumulation(view.accounts, testProfile, usConfig);
+  const csv = toCsv(buildAccumulationTable('summary', view.accounts, scenarioAccumulation, scenarioMeta));
+  assert(csv.includes('# Return scenario'), 'CSV notes the return scenario it shows');
+  assert(csv.includes('3.00%'), 'CSV retirement return is the adjusted rate');
+  const plainCsv = toCsv(buildAccumulationTable('summary', testAccounts, accumulation, meta));
+  assert(!plainCsv.includes('# Return scenario'), 'Expected returns add no scenario line');
+
+  const saved = buildScenario(
+    {
+      country: 'US',
+      profile: testProfile,
+      accounts: testAccounts,
+      incomeStreams: testIncomeStreams,
+      assumptions: { ...testAssumptions, conservativeReturnSpread: 0.03, optimisticReturnSpread: 0.015 },
+    },
+    FIXED_DATE
+  );
+  const parsed = parseScenario(JSON.stringify(saved));
+  assert(
+    parsed.ok &&
+      parsed.scenario.assumptions.conservativeReturnSpread === 0.03 &&
+      parsed.scenario.assumptions.optimisticReturnSpread === 0.015,
+    'Scenario spreads survive the round trip'
+  );
+}
+
 function testScenarioValidation(): void {
   section('SCENARIO VALIDATION');
 
@@ -913,6 +977,8 @@ function runAllTests(): void {
   testScenarioDropsUnknownFields();
   testScenarioValidation();
   testScenarioSalaryFields();
+  testScenarioSpendingFields();
+  testReturnScenarioExports();
   testScenarioCountrySwitch();
   testCountryDefaultPlan();
   testCompactCurrency();

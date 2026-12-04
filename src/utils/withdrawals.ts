@@ -19,6 +19,7 @@ import type { CountryConfig } from '../countries';
 import { calculatePenalties, type AccountWithdrawal } from './penaltyCalculator';
 import { getDefaultWithdrawalAge, birthYearFromAge } from './withdrawalDefaults';
 import { calculateIncomeStreamBenefits } from './incomeStreams';
+import { spendingAtAge, spendsAmount } from './spending';
 
 interface AccountState {
   id: string;
@@ -123,9 +124,16 @@ export function calculateWithdrawals(
     };
   });
 
-  // Calculate initial target spending based on safe withdrawal rate
   const totalPortfolio = accumulationResult.totalAtRetirement;
-  let targetSpending = totalPortfolio * assumptions.safeWithdrawalRate;
+  // Spending is either the withdrawal rate times the portfolio (pre-tax,
+  // then grown with inflation) or an after-tax amount in today's dollars,
+  // set again each year from the spending steps.
+  const spendingIsAfterTax = spendsAmount(assumptions);
+  let targetSpending = spendingIsAfterTax
+    ? spendingAtAge(assumptions, profile.retirementAge) *
+      Math.pow(1 + assumptions.inflationRate, profile.retirementAge - profile.currentAge)
+    : totalPortfolio * assumptions.safeWithdrawalRate;
+  const firstYearSpending = targetSpending;
 
   // Taxable income from the previous simulated year, expressed in TODAY'S
   // dollars, used for benefit means-testing (e.g., OAS clawback). Deflating
@@ -168,6 +176,9 @@ export function calculateWithdrawals(
     // Common inflation factor for this year
     const yearsFromNow = age - profile.currentAge;
     const inflationMultiplier = Math.pow(1 + assumptions.inflationRate, yearsFromNow);
+    if (spendingIsAfterTax) {
+      targetSpending = spendingAtAge(assumptions, age) * inflationMultiplier;
+    }
 
     // Calculate government retirement benefits (Social Security, CPP/OAS, etc.)
     let governmentBenefits = 0;
@@ -232,21 +243,142 @@ export function calculateWithdrawals(
       inflatedStreamByTax.fully_taxable +
       inflatedStreamByTax.other_income;
 
-    // Tax-optimized withdrawal strategy
-    const withdrawals = performTaxOptimizedWithdrawal(
-      accountStates,
-      accounts,  // NEW: pass full accounts array
-      targetSpending,
-      rmdAmount,
-      totalRetirementIncome,
-      profile,
-      accountDepletionAges,
-      age,
-      birthYear,
-      countryConfig,
-      nonPortfolioTaxableIncome,
-      inflationMultiplier
-    );
+    // One trial of the year: withdraw for `spendingNeed`, then tax it. It
+    // works on copies of the balances so the "amount" spending mode can try
+    // again with the tax added to the need; the chosen trial is committed.
+    const simulateYear = (spendingNeed: number) => {
+      const states = accountStates.map(acc => ({ ...acc }));
+      const depletionAges = { ...accountDepletionAges };
+      // Tax-optimized withdrawal strategy
+      const withdrawals = performTaxOptimizedWithdrawal(
+        states,
+        accounts,  // NEW: pass full accounts array
+        spendingNeed,
+        rmdAmount,
+        totalRetirementIncome,
+        profile,
+        depletionAges,
+        age,
+        birthYear,
+        countryConfig,
+        nonPortfolioTaxableIncome,
+        inflationMultiplier
+      );
+
+      // Calculate early withdrawal penalties
+      const penalties = countryConfig
+        ? calculatePenalties(withdrawals.accountWithdrawals, age, countryConfig)
+        : [];
+      const totalPenalties = penalties.reduce((sum, p) => sum + p.amount, 0);
+
+      // Apply investment returns to remaining balances
+      states.forEach(acc => {
+        acc.balance *= (1 + assumptions.retirementReturnRate);
+      });
+
+      // Calculate taxes using country-specific logic
+      // Income streams: per-bucket tax rules
+      const pensionTaxable = inflatedStreamByTax.fully_taxable;
+      const otherIncomeTaxable = inflatedStreamByTax.other_income;
+      // tax_free: excluded from taxable income
+
+      const capitalGains = withdrawals.taxableGains;
+
+      // Exact taxable portion of benefit income, now that this year's
+      // withdrawals are known. (The bracket-fill step above used the flat
+      // 85% ESTIMATE via nonPortfolioTaxableIncome; the US provisional-income
+      // phase-in depends on other income, which wasn't known yet at that
+      // point.) US: 0% → 50% → 85% phase-in against frozen thresholds;
+      // Canada: CPP/OAS 100%, social_security streams at the 85% treaty rate.
+      const otherIncomeForBenefitTax = withdrawals.traditionalWithdrawal +
+        pensionTaxable + otherIncomeTaxable + capitalGains;
+      const benefitTaxable = countryConfig
+        ? countryConfig.getTaxableGovernmentBenefits(
+            governmentBenefitIncome,
+            inflatedStreamByTax.social_security,
+            otherIncomeForBenefitTax,
+            profile
+          )
+        : (governmentBenefitIncome + inflatedStreamByTax.social_security) * 0.85;
+
+      const ordinaryIncome = withdrawals.traditionalWithdrawal +
+        benefitTaxable + pensionTaxable + otherIncomeTaxable;
+
+      let federalTax: number;
+      let stateTax: number;
+      let yearTaxableIncome: number;
+
+      if (countryConfig) {
+        // Use the country's consolidated tax calculation, which handles
+        // capital gains stacking, inclusion rates, and regional tax rules.
+        // Brackets/deductions are indexed by the year's inflation multiplier.
+        const taxes = countryConfig.calculateYearlyTaxes(
+          ordinaryIncome,
+          capitalGains,
+          profile,
+          inflationMultiplier
+        );
+        federalTax = taxes.federalTax;
+        stateTax = taxes.regionalTax;
+        yearTaxableIncome = taxes.taxableIncome;
+      } else {
+        // Fallback to US logic
+        federalTax = calculateTotalFederalTax(
+          ordinaryIncome,
+          capitalGains,
+          profile.filingStatus || 'single',
+          inflationMultiplier
+        );
+        stateTax = calculateStateTax(
+          ordinaryIncome + capitalGains -
+            getStandardDeduction(profile.filingStatus || 'single') * inflationMultiplier,
+          profile.stateTaxRate || 0
+        );
+        yearTaxableIncome = ordinaryIncome + capitalGains;
+      }
+      const totalTax = federalTax + stateTax + totalPenalties;
+
+      return {
+        spendingNeed,
+        states,
+        depletionAges,
+        withdrawals,
+        penalties,
+        totalPenalties,
+        federalTax,
+        stateTax,
+        totalTax,
+        yearTaxableIncome,
+      };
+    };
+
+    // "% of portfolio" spending is a pre-tax target. A spending amount is
+    // what you spend after tax, so the withdrawal must also cover the tax it
+    // causes: add the tax to the need and rerun until it settles. Each pass
+    // only adds tax on the extra withdrawal (a marginal rate below 100%), so
+    // this converges in a few passes.
+    let trial = simulateYear(targetSpending);
+    if (spendingIsAfterTax) {
+      for (let pass = 0; pass < 25; pass++) {
+        const need = targetSpending + trial.totalTax;
+        if (Math.abs(need - trial.spendingNeed) < 0.5) break;
+        trial = simulateYear(need);
+      }
+    }
+
+    // Commit the chosen trial.
+    trial.states.forEach((state, index) => Object.assign(accountStates[index], state));
+    Object.assign(accountDepletionAges, trial.depletionAges);
+    const {
+      withdrawals,
+      penalties,
+      totalPenalties,
+      federalTax,
+      stateTax,
+      totalTax,
+      yearTaxableIncome,
+    } = trial;
+    lifetimeTaxesPaid += totalTax;
 
     // The year the portfolio first fails to cover target spending is the
     // depletion year (previously this was reported one year late, at the
@@ -254,80 +386,6 @@ export function calculateWithdrawals(
     if (withdrawals.shortfall > 0 && portfolioDepletionAge === null) {
       portfolioDepletionAge = age;
     }
-
-    // Calculate early withdrawal penalties
-    const penalties = countryConfig
-      ? calculatePenalties(withdrawals.accountWithdrawals, age, countryConfig)
-      : [];
-    const totalPenalties = penalties.reduce((sum, p) => sum + p.amount, 0);
-
-    // Apply investment returns to remaining balances
-    accountStates.forEach(acc => {
-      acc.balance *= (1 + assumptions.retirementReturnRate);
-    });
-
-    // Calculate taxes using country-specific logic
-    // Income streams: per-bucket tax rules
-    const pensionTaxable = inflatedStreamByTax.fully_taxable;
-    const otherIncomeTaxable = inflatedStreamByTax.other_income;
-    // tax_free: excluded from taxable income
-
-    const capitalGains = withdrawals.taxableGains;
-
-    // Exact taxable portion of benefit income, now that this year's
-    // withdrawals are known. (The bracket-fill step above used the flat
-    // 85% ESTIMATE via nonPortfolioTaxableIncome; the US provisional-income
-    // phase-in depends on other income, which wasn't known yet at that
-    // point.) US: 0% → 50% → 85% phase-in against frozen thresholds;
-    // Canada: CPP/OAS 100%, social_security streams at the 85% treaty rate.
-    const otherIncomeForBenefitTax = withdrawals.traditionalWithdrawal +
-      pensionTaxable + otherIncomeTaxable + capitalGains;
-    const benefitTaxable = countryConfig
-      ? countryConfig.getTaxableGovernmentBenefits(
-          governmentBenefitIncome,
-          inflatedStreamByTax.social_security,
-          otherIncomeForBenefitTax,
-          profile
-        )
-      : (governmentBenefitIncome + inflatedStreamByTax.social_security) * 0.85;
-
-    const ordinaryIncome = withdrawals.traditionalWithdrawal +
-      benefitTaxable + pensionTaxable + otherIncomeTaxable;
-
-    let federalTax: number;
-    let stateTax: number;
-    let yearTaxableIncome: number;
-
-    if (countryConfig) {
-      // Use the country's consolidated tax calculation, which handles
-      // capital gains stacking, inclusion rates, and regional tax rules.
-      // Brackets/deductions are indexed by the year's inflation multiplier.
-      const taxes = countryConfig.calculateYearlyTaxes(
-        ordinaryIncome,
-        capitalGains,
-        profile,
-        inflationMultiplier
-      );
-      federalTax = taxes.federalTax;
-      stateTax = taxes.regionalTax;
-      yearTaxableIncome = taxes.taxableIncome;
-    } else {
-      // Fallback to US logic
-      federalTax = calculateTotalFederalTax(
-        ordinaryIncome,
-        capitalGains,
-        profile.filingStatus || 'single',
-        inflationMultiplier
-      );
-      stateTax = calculateStateTax(
-        ordinaryIncome + capitalGains -
-          getStandardDeduction(profile.filingStatus || 'single') * inflationMultiplier,
-        profile.stateTaxRate || 0
-      );
-      yearTaxableIncome = ordinaryIncome + capitalGains;
-    }
-    const totalTax = federalTax + stateTax + totalPenalties;
-    lifetimeTaxesPaid += totalTax;
 
     const grossWithdrawal = withdrawals.total;
     const grossIncome = grossWithdrawal + governmentBenefitIncome + inflatedStreamIncome;
@@ -374,7 +432,10 @@ export function calculateWithdrawals(
   // Sustainable withdrawal amounts at retirement, in nominal (future) dollars.
   // Callers that present "today's dollars" must deflate by inflation over the
   // years to retirement — see SummaryCards.
-  const sustainableAnnualWithdrawal = totalPortfolio * assumptions.safeWithdrawalRate;
+  // In the amount mode this is the first year's spending, after tax.
+  const sustainableAnnualWithdrawal = spendingIsAfterTax
+    ? firstYearSpending
+    : totalPortfolio * assumptions.safeWithdrawalRate;
   const sustainableMonthlyWithdrawal = sustainableAnnualWithdrawal / 12;
 
   return {

@@ -1,19 +1,66 @@
-import { Assumptions } from '../types';
+import { Assumptions, SpendingMode, SpendingStep } from '../types';
 import { NumberInput } from './NumberInput';
 import { Tooltip } from './Tooltip';
+import { SegmentedControl } from './SegmentedControl';
+import { Collapse } from './Collapse';
+import { DEFAULT_RETURN_SPREAD } from '../utils/returnScenarios';
 
 interface AssumptionsFormProps {
   assumptions: Assumptions;
   onChange: (assumptions: Assumptions) => void;
+  /** First retirement age, so a new spending change starts after it. */
+  retirementAge: number;
+  /**
+   * What the plan spends in its first retirement year, in today's dollars:
+   * the starting amount when switching to "Amount I'll spend".
+   */
+  currentSpendingToday: number;
 }
 
+const SPENDING_MODES: { id: SpendingMode; label: string }[] = [
+  { id: 'withdrawalRate', label: '% of portfolio' },
+  { id: 'amount', label: 'Amount I’ll spend' },
+];
 
-export function AssumptionsForm({ assumptions, onChange }: AssumptionsFormProps) {
+const roundToThousand = (value: number) => Math.round(value / 1000) * 1000;
+
+export function AssumptionsForm({
+  assumptions,
+  onChange,
+  retirementAge,
+  currentSpendingToday,
+}: AssumptionsFormProps) {
   const handleChange = (field: keyof Assumptions, value: number) => {
     onChange({
       ...assumptions,
       [field]: value,
     });
+  };
+
+  const amountMode = assumptions.spendingMode === 'amount';
+  const steps = assumptions.spendingSteps ?? [];
+
+  const setMode = (mode: SpendingMode) => {
+    onChange({
+      ...assumptions,
+      spendingMode: mode,
+      // Switching to an amount starts from what the plan spends now.
+      annualSpending:
+        mode === 'amount' && assumptions.annualSpending === undefined
+          ? roundToThousand(currentSpendingToday)
+          : assumptions.annualSpending,
+    });
+  };
+
+  const setSteps = (next: SpendingStep[]) => onChange({ ...assumptions, spendingSteps: next });
+
+  const addStep = () => {
+    // A new change starts ten years after the last one (or retirement), at
+    // 80% of the spending before it: the usual shape of a step down.
+    const last = steps[steps.length - 1];
+    const fromAge = (last?.fromAge ?? retirementAge) + 10;
+    const before = last?.annualSpending ?? assumptions.annualSpending ?? 0;
+    setSteps([...steps, { fromAge, annualSpending: roundToThousand(before * 0.8) }]);
   };
 
   return (
@@ -39,24 +86,6 @@ export function AssumptionsForm({ assumptions, onChange }: AssumptionsFormProps)
 
         <div>
           <label className="field-label">
-            Safe withdrawal rate (%)
-            <Tooltip text="Percentage of portfolio to withdraw annually in retirement" />
-          </label>
-          <NumberInput
-            value={assumptions.safeWithdrawalRate}
-            onChange={(val) => handleChange('safeWithdrawalRate', val)}
-            min={1}
-            max={10}
-            isPercentage
-            decimals={1}
-            defaultValue={0.04}
-            className="field"
-          />
-          <p className="field-hint">Traditional rule: 4%</p>
-        </div>
-
-        <div>
-          <label className="field-label">
             Return in retirement (%)
             <Tooltip text="Expected annual return during retirement (typically more conservative)" />
           </label>
@@ -71,6 +100,156 @@ export function AssumptionsForm({ assumptions, onChange }: AssumptionsFormProps)
             className="field"
           />
           <p className="field-hint">Conservative assumption: 5%</p>
+        </div>
+
+        <div>
+          <h4 className="text-ui font-semibold text-ink mb-2.5">
+            Return scenarios
+            <Tooltip text="The Returns switch above the results shifts every account's return and the retirement return by these amounts, to see the plan with weaker or stronger markets." />
+          </h4>
+          <div className="grid grid-cols-2 gap-3 items-end">
+            <div>
+              <label className="field-label">Conservative (− pts)</label>
+              <NumberInput
+                value={assumptions.conservativeReturnSpread ?? DEFAULT_RETURN_SPREAD}
+                onChange={(val) => handleChange('conservativeReturnSpread', val)}
+                min={0}
+                max={10}
+                isPercentage
+                decimals={1}
+                defaultValue={DEFAULT_RETURN_SPREAD}
+                className="field"
+              />
+            </div>
+            <div>
+              <label className="field-label">Optimistic (+ pts)</label>
+              <NumberInput
+                value={assumptions.optimisticReturnSpread ?? DEFAULT_RETURN_SPREAD}
+                onChange={(val) => handleChange('optimisticReturnSpread', val)}
+                min={0}
+                max={10}
+                isPercentage
+                decimals={1}
+                defaultValue={DEFAULT_RETURN_SPREAD}
+                className="field"
+              />
+            </div>
+          </div>
+          <p className="field-hint">Percentage points off every return.</p>
+        </div>
+
+        <div className="border-t border-hair pt-3.5">
+          <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 mb-2.5">
+            <h4 className="text-ui font-semibold text-ink">Retirement spending</h4>
+            <SegmentedControl
+              options={SPENDING_MODES}
+              value={amountMode ? 'amount' : 'withdrawalRate'}
+              onChange={setMode}
+              label="Retirement spending set by"
+              size="sm"
+            />
+          </div>
+
+          {amountMode ? (
+            <div className="space-y-3">
+              <div>
+                <label className="field-label" htmlFor="annual-spending">
+                  Spending per year (today’s $)
+                  <Tooltip text="What you plan to spend each year after tax, in today's dollars. Withdrawals are increased to cover the tax on them." />
+                </label>
+                <NumberInput
+                  id="annual-spending"
+                  value={assumptions.annualSpending ?? 0}
+                  onChange={(val) => handleChange('annualSpending', val)}
+                  min={0}
+                  defaultValue={0}
+                  className="field"
+                />
+                <p className="field-hint">
+                  After tax, from retirement. Rises with inflation.
+                </p>
+              </div>
+
+              <div>
+                {steps.length > 0 && (
+                  <>
+                    <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)_1.75rem] gap-x-3 items-end">
+                      <span className="field-label">From age</span>
+                      <span className="field-label">Spend per year (today’s $)</span>
+                      <span aria-hidden="true" />
+                    </div>
+                    <ul className="space-y-2">
+                      {steps.map((step, index) => (
+                        <li
+                          key={index}
+                          className="grid grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)_1.75rem] gap-x-3 items-center"
+                        >
+                          <NumberInput
+                            value={step.fromAge}
+                            onChange={(val) =>
+                              setSteps(steps.map((s, i) => (i === index ? { ...s, fromAge: val } : s)))
+                            }
+                            min={18}
+                            max={120}
+                            defaultValue={step.fromAge}
+                            ariaLabel={`Spending change ${index + 1}: from age`}
+                            className="field"
+                          />
+                          <NumberInput
+                            value={step.annualSpending}
+                            onChange={(val) =>
+                              setSteps(steps.map((s, i) => (i === index ? { ...s, annualSpending: val } : s)))
+                            }
+                            min={0}
+                            defaultValue={0}
+                            ariaLabel={`Spending change ${index + 1}: spend per year`}
+                            className="field"
+                          />
+                          <button
+                            type="button"
+                            onClick={() => setSteps(steps.filter((_, i) => i !== index))}
+                            className="icon-btn w-7 h-7 hover:text-bad"
+                            title="Remove change"
+                            aria-label={`Remove spending change ${index + 1}`}
+                          >
+                            <svg className="w-[14px] h-[14px]" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+                              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.8} d="M6 18L18 6M6 6l12 12" />
+                            </svg>
+                          </button>
+                        </li>
+                      ))}
+                    </ul>
+                  </>
+                )}
+                <button type="button" onClick={addStep} className="btn btn-ghost mt-1 -ml-2">
+                  Add a spending change
+                </button>
+                <p className="field-hint">
+                  For a mortgage paid off, downsizing, or slowing down later in retirement.
+                </p>
+              </div>
+            </div>
+          ) : null}
+
+          <Collapse open={!amountMode}>
+            <div>
+              <label className="field-label">
+                Safe withdrawal rate (%)
+                <Tooltip text="Percentage of portfolio to withdraw annually in retirement" />
+              </label>
+              <NumberInput
+                value={assumptions.safeWithdrawalRate}
+                onChange={(val) => handleChange('safeWithdrawalRate', val)}
+                min={1}
+                max={10}
+                isPercentage
+                decimals={1}
+                defaultValue={0.04}
+                className="field"
+              />
+              <p className="field-hint">Traditional rule: 4%. Spending is this share of the portfolio at retirement, before tax.</p>
+            </div>
+          </Collapse>
         </div>
       </div>
     </div>

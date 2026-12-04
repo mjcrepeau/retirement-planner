@@ -177,10 +177,43 @@ export interface Profile {
   salaryGrowthRate?: number; // as decimal
 }
 
+/**
+ * How retirement spending is set. 'withdrawalRate' (the default) spends the
+ * safe withdrawal rate times the portfolio at retirement, before tax.
+ * 'amount' spends `annualSpending` (today's dollars, after tax), changing at
+ * the ages in `spendingSteps`; withdrawals are grossed up to cover the tax.
+ */
+export type SpendingMode = 'withdrawalRate' | 'amount';
+
+/** From `fromAge` on, spending is `annualSpending` (today's dollars, after tax). */
+export interface SpendingStep {
+  fromAge: number;
+  annualSpending: number;
+}
+
 export interface Assumptions {
   inflationRate: number; // as decimal
   safeWithdrawalRate: number; // as decimal
   retirementReturnRate: number; // as decimal
+  spendingMode?: SpendingMode;
+  annualSpending?: number; // today's dollars, after tax; 'amount' mode only
+  spendingSteps?: SpendingStep[]; // 'amount' mode only
+  // How many points lower (conservative) and higher (optimistic) every
+  // return is in the return scenarios, as positive decimals. Default 0.02.
+  conservativeReturnSpread?: number;
+  optimisticReturnSpread?: number;
+  // Set only on the adjusted copy the results are computed from (see
+  // applyReturnScenario), so exports can say which scenario they show.
+  // Never stored.
+  appliedReturnScenario?: AppliedReturnScenario;
+}
+
+export type ReturnScenario = 'conservative' | 'expected' | 'optimistic';
+
+export interface AppliedReturnScenario {
+  scenario: ReturnScenario;
+  /** Change applied to every return, as a decimal (−0.02 = 2 points lower). */
+  adjustment: number;
 }
 
 export interface YearlyAccountBalance {

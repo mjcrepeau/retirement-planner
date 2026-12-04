@@ -2,11 +2,17 @@ import { useMemo } from 'react';
 import { Account, Profile, Assumptions, AccumulationResult, RetirementResult, IncomeStream } from '../types';
 import { calculateAccumulation } from '../utils/projections';
 import { calculateWithdrawals } from '../utils/withdrawals';
+import { calculateRequiredPortfolio } from '../utils/requiredPortfolio';
 import type { CountryConfig } from '../countries';
 
 interface UseRetirementCalcResult {
   accumulation: AccumulationResult;
   retirement: RetirementResult;
+  /**
+   * Portfolio needed at retirement (nominal) for spending to last through
+   * life expectancy. Only in the "amount" spending mode; null otherwise.
+   */
+  requiredPortfolio: number | null;
 }
 
 export function useRetirementCalc(
@@ -43,5 +49,20 @@ export function useRetirementCalc(
     return calculateWithdrawals(accounts, profile, assumptions, accumulation, countryConfig, incomeStreams);
   }, [accounts, profile, assumptions, accumulation, countryConfig, incomeStreams]);
 
-  return { accumulation, retirement };
+  const requiredPortfolio = useMemo(
+    () =>
+      accounts.length === 0
+        ? null
+        : calculateRequiredPortfolio(
+            accounts,
+            profile,
+            assumptions,
+            accumulation,
+            countryConfig,
+            incomeStreams
+          ),
+    [accounts, profile, assumptions, accumulation, countryConfig, incomeStreams]
+  );
+
+  return { accumulation, retirement, requiredPortfolio };
 }

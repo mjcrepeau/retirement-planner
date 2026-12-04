@@ -1,4 +1,5 @@
 import type { ExportCell, ExportMeta, ExportTable } from './types';
+import { RETURN_SCENARIO_LABELS, describeAdjustment } from '../returnScenarios';
 
 const CRLF = '\r\n';
 
@@ -64,8 +65,24 @@ function metaRows(title: string, meta: ExportMeta): string[] {
       `(1 + inflation rate) ^ (age - current age)`,
     ]),
     row(['# Inflation rate', pct(assumptions.inflationRate)]),
-    row(['# Safe withdrawal rate', pct(assumptions.safeWithdrawalRate)]),
+    ...(assumptions.spendingMode === 'amount'
+      ? [
+          row(['# Spending', 'Amount per year in today\'s dollars, after tax']),
+          row(['# Spending per year', assumptions.annualSpending ?? 0]),
+          ...[...(assumptions.spendingSteps ?? [])]
+            .sort((a, b) => a.fromAge - b.fromAge)
+            .map(step => row([`# Spending from age ${step.fromAge}`, step.annualSpending])),
+        ]
+      : [row(['# Safe withdrawal rate', pct(assumptions.safeWithdrawalRate)])]),
     row(['# Retirement return rate', pct(assumptions.retirementReturnRate)]),
+    ...(assumptions.appliedReturnScenario
+      ? [
+          row([
+            '# Return scenario',
+            `${RETURN_SCENARIO_LABELS[assumptions.appliedReturnScenario.scenario]}: ${describeAdjustment(assumptions.appliedReturnScenario.adjustment).toLowerCase()} than entered (included in the rates above)`,
+          ]),
+        ]
+      : []),
     row(['# Current age', profile.currentAge]),
     row(['# Retirement age', profile.retirementAge]),
     row(['# Life expectancy', profile.lifeExpectancy]),

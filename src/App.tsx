@@ -37,6 +37,14 @@ import { Modal } from './components/Modal';
 import { useRetained } from './hooks/useRetained';
 import { v4 as uuidv4 } from 'uuid';
 import { checkContributionLimits } from './countries/usa/contributionLimits';
+import { presentValue } from './utils/export/realDollars';
+import {
+  RETURN_SCENARIO_LABELS,
+  applyReturnScenario,
+  describeAdjustment,
+  returnAdjustment,
+} from './utils/returnScenarios';
+import type { ReturnScenario } from './types';
 
 /**
  * Normalize accounts loaded from localStorage to add withdrawal rules if missing
@@ -179,7 +187,16 @@ function AppContent() {
   const [isPrinting, setIsPrinting] = useState(false);
   const printGeneratedAt = useRef(new Date());
 
-  const { accumulation, retirement } = useRetirementCalc(accounts, profile, assumptions, countryConfig, incomeStreams);
+  // Return scenario: a view of the plan with every return shifted, not part
+  // of the plan itself, so it isn't saved. Results and exports compute from
+  // `shown`; the inputs panel edits the plan as entered.
+  const [returnScenario, setReturnScenario] = useState<ReturnScenario>('expected');
+  const shown = useMemo(
+    () => applyReturnScenario(accounts, assumptions, returnScenario),
+    [accounts, assumptions, returnScenario]
+  );
+
+  const { accumulation, retirement, requiredPortfolio } = useRetirementCalc(shown.accounts, profile, shown.assumptions, countryConfig, incomeStreams);
 
   // IRS limits are US-only; Canadian contribution room depends on earned
   // income and carry-forward room the planner doesn't track.
@@ -500,7 +517,16 @@ function AppContent() {
             isOpen={expandedSection === 'assumptions'}
             onToggle={() => toggleSection('assumptions')}
           >
-            <AssumptionsForm assumptions={assumptions} onChange={setAssumptions} />
+            <AssumptionsForm
+              assumptions={assumptions}
+              onChange={setAssumptions}
+              retirementAge={profile.retirementAge}
+              currentSpendingToday={presentValue(
+                retirement.sustainableAnnualWithdrawal,
+                Math.max(0, profile.retirementAge - profile.currentAge),
+                assumptions.inflationRate
+              )}
+            />
           </SidebarSection>
         </aside>
 
@@ -522,22 +548,40 @@ function AppContent() {
             </div>
           ) : (
             <>
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-2 mb-8! no-print">
+                <span className="type-label">Returns</span>
+                <SegmentedControl
+                  options={(['conservative', 'expected', 'optimistic'] as const).map(id => ({
+                    id,
+                    label: RETURN_SCENARIO_LABELS[id],
+                  }))}
+                  value={returnScenario}
+                  onChange={setReturnScenario}
+                  label="Investment return scenario"
+                  size="sm"
+                />
+                <span className="text-caption text-ink-2" aria-live="polite">
+                  {describeAdjustment(returnAdjustment(assumptions, returnScenario))}
+                </span>
+              </div>
+
               {activeTab === 'summary' && (
                 <>
                   <SummaryCards
-                    accounts={accounts}
+                    accounts={shown.accounts}
                     profile={profile}
-                    assumptions={assumptions}
+                    assumptions={shown.assumptions}
                     incomeStreams={incomeStreams}
                     accumulationResult={accumulation}
                     retirementResult={retirement}
+                    requiredPortfolio={requiredPortfolio}
                   />
 
                   <Figure
                     title="Portfolio composition at retirement"
                     caption={`Balances at age ${profile.retirementAge} by tax treatment and by account.`}
                   >
-                    <ChartComposition accounts={accounts} result={accumulation} />
+                    <ChartComposition accounts={shown.accounts} result={accumulation} />
                   </Figure>
                 </>
               )}
@@ -548,18 +592,18 @@ function AppContent() {
                     title="Account growth"
                     caption={`Projected balance of each account from age ${profile.currentAge} to ${profile.retirementAge}, in the dollars of each year.`}
                   >
-                    <ChartAccumulation accounts={accounts} result={accumulation} />
+                    <ChartAccumulation accounts={shown.accounts} result={accumulation} />
                   </Figure>
 
                   <DataTableAccumulation
-                    accounts={accounts}
+                    accounts={shown.accounts}
                     result={accumulation}
                     profile={profile}
-                    assumptions={assumptions}
+                    assumptions={shown.assumptions}
                   />
 
                   <Figure title="Portfolio composition at retirement">
-                    <ChartComposition accounts={accounts} result={accumulation} />
+                    <ChartComposition accounts={shown.accounts} result={accumulation} />
                   </Figure>
                 </>
               )}
@@ -570,7 +614,7 @@ function AppContent() {
                     title="Portfolio drawdown"
                     caption={`Remaining balance of each account from age ${profile.retirementAge} to ${profile.lifeExpectancy}, after that year's withdrawals.`}
                   >
-                    <ChartDrawdown accounts={accounts} result={retirement} />
+                    <ChartDrawdown accounts={shown.accounts} result={retirement} />
                   </Figure>
 
                   <Figure
@@ -588,17 +632,17 @@ function AppContent() {
                   </Figure>
 
                   <DataTableWithdrawal
-                    accounts={accounts}
+                    accounts={shown.accounts}
                     result={retirement}
                     incomeStreams={incomeStreams}
                     profile={profile}
-                    assumptions={assumptions}
+                    assumptions={shown.assumptions}
                   />
                 </>
               )}
 
               {activeTab === 'methodology' && (
-                <MethodologyPanel profile={profile} assumptions={assumptions} />
+                <MethodologyPanel profile={profile} assumptions={shown.assumptions} />
               )}
             </>
           )}
@@ -608,12 +652,13 @@ function AppContent() {
 
     {isPrinting && accounts.length > 0 && (
       <PrintReport
-        accounts={accounts}
+        accounts={shown.accounts}
         profile={profile}
-        assumptions={assumptions}
+        assumptions={shown.assumptions}
         incomeStreams={incomeStreams}
         accumulation={accumulation}
         retirement={retirement}
+        requiredPortfolio={requiredPortfolio}
         country={country}
         generatedAt={printGeneratedAt.current}
       />
