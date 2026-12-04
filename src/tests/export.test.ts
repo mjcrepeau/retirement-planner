@@ -414,20 +414,17 @@ function testEmployerMatchColumns(): void {
   const labels = table.columns.map(column => column.label);
 
   assert(
-    labels.includes('Company 401(k) (Employer Match)'),
+    labels.includes('Company 401(k) (Employer)'),
     'Matching accounts get a dedicated employer match column'
   );
   assert(
-    !labels.includes('Roth IRA (Employer Match)'),
+    !labels.includes('Roth IRA (Employer)'),
     'Non-matching accounts get no match column'
   );
 
-  // Match is capped at the configured limit.
-  const lastRow = table.rows[table.rows.length - 1];
-  assert(
-    (lastRow['acc-401k:match'] as number) <= 3000,
-    'Employer match respects the configured dollar limit'
-  );
+  // Match is capped at the configured limit in every year.
+  const largestMatch = Math.max(...table.rows.map(row => row['acc-401k:employer'] as number));
+  assertApprox(largestMatch, 3000, 0.01, 'Employer match respects the configured dollar limit');
 
   // Canadian employer RRSPs match too — this used to be missed by the table.
   const caConfig = getCountryConfig('CA');
@@ -451,11 +448,11 @@ function testEmployerMatchColumns(): void {
   const caTable = buildAccumulationTable('contributions', caAccounts, caAccumulation, caMeta);
 
   assert(
-    caTable.columns.some(column => column.label === 'Employer RRSP (Employer Match)'),
+    caTable.columns.some(column => column.label === 'Employer RRSP (Employer)'),
     'Employer RRSP match is reported, matching the projection engine'
   );
   assertApprox(
-    caTable.rows[0]['acc-rrsp:match'] as number,
+    caTable.rows[0]['acc-rrsp:employer'] as number,
     3000,
     0.01,
     'Employer RRSP match is capped at the limit (50% of $15k > $3k)'
@@ -631,6 +628,89 @@ function testScenarioDropsUnknownFields(): void {
   assert(
     !('somethingElse' in result.scenario),
     'Unknown top-level fields are dropped'
+  );
+}
+
+function testScenarioSalaryFields(): void {
+  section('SCENARIO SALARY AND EMPLOYER FIELDS');
+
+  const profile: Profile = { ...testProfile, salary: 120000, salaryGrowthRate: 0.025 };
+  const accounts: Account[] = [
+    {
+      id: 'acc-401k',
+      name: 'Company 401(k)',
+      type: 'traditional_401k',
+      balance: 150000,
+      annualContribution: 0,
+      contributionGrowthRate: 0,
+      returnRate: 0.07,
+      contributionMode: 'salaryPercent',
+      contributionPercent: 0.06,
+      employer: {
+        flatPercent: 0.03,
+        matchTiers: [{ rate: 1, upToPercent: 0.06 }],
+        annualMatchCap: 5000,
+      },
+    },
+    {
+      id: 'acc-hsa',
+      name: 'HSA',
+      type: 'hsa',
+      balance: 5000,
+      annualContribution: 8000,
+      contributionGrowthRate: 0,
+      returnRate: 0.05,
+      hsaCoverage: 'family',
+    },
+  ];
+  const streams: IncomeStream[] = [
+    ...testIncomeStreams,
+    {
+      id: 'stream-pension',
+      name: 'Pension',
+      monthlyAmount: 1500,
+      startAge: 65,
+      taxTreatment: 'fully_taxable',
+      inflationAdjusted: false,
+    },
+  ];
+  const scenario = buildScenario(
+    { country: 'US', profile, accounts, incomeStreams: streams, assumptions: testAssumptions },
+    FIXED_DATE
+  );
+  const result = parseScenario(JSON.stringify(scenario));
+  if (!result.ok) {
+    assert(false, `Salary and employer fields parse cleanly (error: ${result.error})`);
+    return;
+  }
+  assertEqual(
+    JSON.stringify(result.scenario.accounts),
+    JSON.stringify(accounts),
+    'Percent-of-pay, employer formula and HSA coverage survive the round trip'
+  );
+  assertEqual(result.scenario.profile.salary, 120000, 'Salary survives the round trip');
+  assertEqual(result.scenario.profile.salaryGrowthRate, 0.025, 'Raise survives the round trip');
+  assertEqual(
+    result.scenario.incomeStreams[1].inflationAdjusted,
+    false,
+    'A fixed-payment stream stays fixed'
+  );
+
+  const withAccount = (patch: Record<string, unknown>) =>
+    JSON.stringify({ ...scenario, accounts: [{ ...accounts[0], ...patch }] });
+  const rejects = (text: string, description: string) => {
+    const parsed = parseScenario(text);
+    assert(!parsed.ok, `${description} is rejected${parsed.ok ? '' : ` — "${parsed.error}"`}`);
+  };
+  rejects(withAccount({ contributionMode: 'weekly' }), 'An unknown contribution mode');
+  rejects(withAccount({ employer: { flatPercent: 0.03, matchTiers: 'all of it' } }), 'Match tiers that are not a list');
+  rejects(
+    withAccount({ employer: { flatPercent: 0.03, matchTiers: [{ rate: '100%', upToPercent: 0.06 }] } }),
+    'A match rate that is not a number'
+  );
+  rejects(
+    JSON.stringify({ ...scenario, incomeStreams: [{ ...streams[1], inflationAdjusted: 'no' }] }),
+    'An inflation flag that is not true or false'
   );
 }
 
@@ -832,6 +912,7 @@ function runAllTests(): void {
   testScenarioRoundTrip();
   testScenarioDropsUnknownFields();
   testScenarioValidation();
+  testScenarioSalaryFields();
   testScenarioCountrySwitch();
   testCountryDefaultPlan();
   testCompactCurrency();

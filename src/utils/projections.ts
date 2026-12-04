@@ -3,38 +3,33 @@ import {
   Profile,
   AccumulationResult,
   YearlyAccountBalance,
-  is401k,
   getTaxTreatment,
 } from '../types';
 import type { CountryConfig } from '../countries';
+import { calculateEmployerContribution, usesSalaryPercent } from './employerContributions';
+import { DEFAULT_SALARY_GROWTH } from './constants';
 
-/**
- * Calculate employer match for accounts that support it (401k, employer RRSP).
- *
- * Exported so that the data tables and exports report the same match the
- * projection actually applied.
- */
-export function getEmployerMatch(account: Account, contribution: number): number {
-  const supportsMatch = is401k(account.type) || account.type === 'employer_rrsp';
-
-  if (!supportsMatch || !account.employerMatchPercent || !account.employerMatchLimit) {
-    return 0;
-  }
-
-  // Match is the lesser of:
-  // 1. The match percent times the contribution
-  // 2. The match limit
-  const matchAmount = contribution * account.employerMatchPercent;
-  return Math.min(matchAmount, account.employerMatchLimit);
+/** Projected salary for the year `yearIndex` years from now (0 = this year). */
+export function salaryForYear(profile: Profile, yearIndex: number): number {
+  const salary = profile.salary ?? 0;
+  if (salary <= 0) return 0;
+  return salary * Math.pow(1 + (profile.salaryGrowthRate ?? DEFAULT_SALARY_GROWTH), yearIndex);
 }
 
-/** True when this account type can receive an employer match at all. */
-export function supportsEmployerMatch(account: Account): boolean {
-  return (
-    (is401k(account.type) || account.type === 'employer_rrsp') &&
-    !!account.employerMatchPercent &&
-    !!account.employerMatchLimit
-  );
+/**
+ * Your own contribution to an account in the year `yearIndex` years from now:
+ * a share of that year's salary in percent-of-pay mode, otherwise the annual
+ * amount grown by the contribution growth rate.
+ */
+export function employeeContributionForYear(
+  account: Account,
+  salary: number,
+  yearIndex: number
+): number {
+  if (usesSalaryPercent(account, salary)) {
+    return Math.max(0, account.contributionPercent ?? 0) * salary;
+  }
+  return account.annualContribution * Math.pow(1 + account.contributionGrowthRate, yearIndex);
 }
 
 /**
@@ -45,19 +40,16 @@ export function calculateAccumulation(
   profile: Profile,
   countryConfig: CountryConfig
 ): AccumulationResult {
-  const yearsToRetirement = profile.retirementAge - profile.currentAge;
+  const yearsToRetirement = Math.max(0, profile.retirementAge - profile.currentAge);
   const currentYear = new Date().getFullYear();
 
-  // Initialize balances
   const balances: Record<string, number> = {};
-  const contributions: Record<string, number> = {};
   // Taxable accounts: track cost basis (starting basis + contributions) so
   // the withdrawal phase can compute the gains portion of withdrawals.
   const costBasis: Record<string, number> = {};
 
   accounts.forEach(account => {
     balances[account.id] = account.balance;
-    contributions[account.id] = account.annualContribution;
     if (getTaxTreatment(account.type) === 'taxable') {
       // Default: today's balance is all basis (no unrealized gains yet).
       costBasis[account.id] = Math.min(account.costBasis ?? account.balance, account.balance);
@@ -66,60 +58,44 @@ export function calculateAccumulation(
 
   const yearlyBalances: YearlyAccountBalance[] = [];
 
-  // Each row's contributions are the ones made during the year that starts at
-  // that age, so they show up in the next row's balance. Retirement age starts
-  // no working year, so its row records none; otherwise totals summed over
-  // the rows count one year more than the projection applied.
-  const rowContributions = (i: number): Record<string, number> =>
-    i < yearsToRetirement
-      ? { ...contributions }
-      : Object.fromEntries(accounts.map(account => [account.id, 0]));
-
-  // Record initial state (year 0)
-  yearlyBalances.push({
-    age: profile.currentAge,
-    year: currentYear,
-    balances: { ...balances },
-    totalBalance: Object.values(balances).reduce((sum, b) => sum + b, 0),
-    contributions: rowContributions(0),
-  });
-
-  // Project each year
-  for (let i = 1; i <= yearsToRetirement; i++) {
-    const age = profile.currentAge + i;
-    const year = currentYear + i;
+  // Row i is the start of the year i years from now. Its contributions are
+  // the ones made during that year, so they show up in the next row's
+  // balance. Retirement age starts no working year, so its row records none;
+  // otherwise totals summed over the rows would count one year too many.
+  for (let i = 0; i <= yearsToRetirement; i++) {
+    const working = i < yearsToRetirement;
+    const salary = working ? salaryForYear(profile, i) : 0;
+    const contributions: Record<string, number> = {};
+    const employerContributions: Record<string, number> = {};
 
     accounts.forEach(account => {
-      const currentBalance = balances[account.id];
-      const currentContribution = contributions[account.id];
-
-      // 1. Apply investment return to existing balance
-      const balanceAfterReturn = currentBalance * (1 + account.returnRate);
-
-      // 2. Add contribution (with employer match if applicable)
-      const employerMatch = getEmployerMatch(account, currentContribution);
-      const totalContribution = currentContribution + employerMatch;
-
-      // Update balance
-      balances[account.id] = balanceAfterReturn + totalContribution;
-
-      // Contributions to taxable accounts are after-tax money: add to basis
-      if (account.id in costBasis) {
-        costBasis[account.id] += totalContribution;
-      }
-
-      // 3. Grow contribution for next year
-      contributions[account.id] = currentContribution * (1 + account.contributionGrowthRate);
+      const own = working ? employeeContributionForYear(account, salary, i) : 0;
+      contributions[account.id] = own;
+      employerContributions[account.id] = working
+        ? calculateEmployerContribution(account, own, salary).total
+        : 0;
     });
 
-    const totalBalance = Object.values(balances).reduce((sum, b) => sum + b, 0);
-
     yearlyBalances.push({
-      age,
-      year,
+      age: profile.currentAge + i,
+      year: currentYear + i,
       balances: { ...balances },
-      totalBalance,
-      contributions: rowContributions(i),
+      totalBalance: Object.values(balances).reduce((sum, b) => sum + b, 0),
+      contributions,
+      employerContributions,
+      salary,
+    });
+
+    if (!working) break;
+
+    // The year's return on the starting balance, then its contributions.
+    accounts.forEach(account => {
+      const added = contributions[account.id] + employerContributions[account.id];
+      balances[account.id] = balances[account.id] * (1 + account.returnRate) + added;
+      // Contributions to taxable accounts are after-tax money: add to basis
+      if (account.id in costBasis) {
+        costBasis[account.id] += added;
+      }
     });
   }
 

@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Collapse } from './Collapse';
-import { Account, Profile, getAccountTypeLabel, getTaxTreatment } from '../types';
+import { Account, Profile, YearlyAccountBalance, getAccountTypeLabel, getTaxTreatment } from '../types';
+import type { ContributionLimitIssue } from '../countries/usa/contributionLimits';
 import { AccountForm } from './AccountForm';
 import { CHART_COLORS } from '../utils/constants';
 import { getDefaultWithdrawalAge, birthYearFromAge } from '../utils/withdrawalDefaults';
@@ -13,6 +14,10 @@ interface AccountListProps {
   onAdd: (account: Account) => void;
   onUpdate: (account: Account) => void;
   onDelete: (id: string) => void;
+  /** The projection's first year, for this year's contributions. */
+  firstYear?: YearlyAccountBalance;
+  /** Years in which contributions exceed IRS limits (US only). */
+  limitIssues?: ContributionLimitIssue[];
 }
 
 function formatCurrency(value: number): string {
@@ -23,12 +28,46 @@ function formatCurrency(value: number): string {
   }).format(value);
 }
 
+/**
+ * This year's contribution as the projection computes it (percent-of-pay
+ * included), with employer money added and broken out for screen readers.
+ */
+function ContributionLine({
+  account,
+  firstYear,
+}: {
+  account: Account;
+  firstYear?: YearlyAccountBalance;
+}) {
+  const own = firstYear ? firstYear.contributions[account.id] ?? 0 : account.annualContribution;
+  const employer = firstYear?.employerContributions[account.id] ?? 0;
+  const breakdown =
+    employer > 0
+      ? `${formatCurrency(own)} from you and ${formatCurrency(employer)} from your employer this year`
+      : undefined;
+  return (
+    <div className="num text-caption text-ink-2" title={breakdown}>
+      +{formatCurrency(own + employer)}/yr
+      {breakdown && <span className="sr-only"> ({breakdown})</span>}
+    </div>
+  );
+}
+
 function getTaxTreatmentColor(type: Account['type']): string {
   const treatment = getTaxTreatment(type);
   return CHART_COLORS[treatment];
 }
 
-export function AccountList({ accounts, profile, countryConfig, onAdd, onUpdate, onDelete }: AccountListProps) {
+export function AccountList({
+  accounts,
+  profile,
+  countryConfig,
+  onAdd,
+  onUpdate,
+  onDelete,
+  firstYear,
+  limitIssues = [],
+}: AccountListProps) {
   const [showForm, setShowForm] = useState(false);
   const [editingAccount, setEditingAccount] = useState<Account | undefined>();
 
@@ -100,7 +139,7 @@ export function AccountList({ accounts, profile, countryConfig, onAdd, onUpdate,
               </div>
               <div className="text-right">
                 <div className="num text-sm font-medium text-ink">{formatCurrency(account.balance)}</div>
-                <div className="num text-caption text-ink-2">+{formatCurrency(account.annualContribution)}/yr</div>
+                <ContributionLine account={account} firstYear={firstYear} />
               </div>
               <div className="flex -mr-1.5">
                 <button
@@ -134,6 +173,15 @@ export function AccountList({ accounts, profile, countryConfig, onAdd, onUpdate,
             </li>
           )}
         </ul>
+      )}
+
+      {limitIssues.length > 0 && (
+        <div className="mt-3 border-l-2 border-warn pl-3 space-y-1.5">
+          <h4 className="text-ui font-semibold text-warn">Over the IRS limit</h4>
+          {limitIssues.map(issue => (
+            <p key={issue.kind} className="text-caption text-ink">{issue.message}</p>
+          ))}
+        </div>
       )}
 
       <Collapse open={!showForm}>

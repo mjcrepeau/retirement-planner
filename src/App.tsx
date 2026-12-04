@@ -1,4 +1,4 @@
-import { useState, useCallback, useEffect, useRef } from 'react';
+import { useState, useCallback, useEffect, useMemo, useRef } from 'react';
 import { Account, Profile, Assumptions, IncomeStream } from './types';
 import { DEFAULT_PROFILE, DEFAULT_ASSUMPTIONS, DEFAULT_INCOME_STREAMS } from './utils/constants';
 import { createDefaultAccounts, getCountryDefaultPlan } from './utils/defaultPlan';
@@ -36,6 +36,7 @@ import { Figure } from './components/Figure';
 import { Modal } from './components/Modal';
 import { useRetained } from './hooks/useRetained';
 import { v4 as uuidv4 } from 'uuid';
+import { checkContributionLimits } from './countries/usa/contributionLimits';
 
 /**
  * Normalize accounts loaded from localStorage to add withdrawal rules if missing
@@ -179,6 +180,16 @@ function AppContent() {
   const printGeneratedAt = useRef(new Date());
 
   const { accumulation, retirement } = useRetirementCalc(accounts, profile, assumptions, countryConfig, incomeStreams);
+
+  // IRS limits are US-only; Canadian contribution room depends on earned
+  // income and carry-forward room the planner doesn't track.
+  const limitIssues = useMemo(
+    () =>
+      country === 'US'
+        ? checkContributionLimits(accounts, accumulation, assumptions.inflationRate)
+        : [],
+    [country, accounts, accumulation, assumptions.inflationRate]
+  );
 
   const handleAddAccount = (account: Account) => {
     setAccounts(prev => [...prev, account]);
@@ -455,6 +466,8 @@ function AppContent() {
               onAdd={handleAddAccount}
               onUpdate={handleUpdateAccount}
               onDelete={handleDeleteAccount}
+              firstYear={accumulation.yearlyBalances[0]}
+              limitIssues={limitIssues}
             />
           </SidebarSection>
 

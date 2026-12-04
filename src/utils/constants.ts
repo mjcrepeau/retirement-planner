@@ -47,6 +47,9 @@ export const DEFAULT_PROFILE = {
   stateTaxRate: 0.05,
 };
 
+/** Raise per year assumed when a salary is entered without one. */
+export const DEFAULT_SALARY_GROWTH = 0.03;
+
 export const DEFAULT_ASSUMPTIONS = {
   inflationRate: 0.03,
   safeWithdrawalRate: 0.04,

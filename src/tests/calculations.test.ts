@@ -19,6 +19,12 @@ import { calculateTaxableSocialSecurity } from '../countries/usa/taxes';
 import { getRMDDivisor } from '../utils/constants';
 import { Account, Profile, Assumptions, IncomeStream } from '../types';
 import { getCountryConfig } from '../countries';
+import {
+  calculateEmployerContribution,
+  convertLegacyMatch,
+  matchPercentOfSalary,
+} from '../utils/employerContributions';
+import { checkContributionLimits } from '../countries/usa/contributionLimits';
 import { getDefaultWithdrawalAge, getMaxWithdrawalAge } from '../utils/withdrawalDefaults';
 import { OAS_MAX_MONTHLY, OAS_CLAWBACK_THRESHOLD } from '../countries/canada/constants';
 import { calculateOASClawback, calculateCanadianRetirementBenefits } from '../countries/canada/benefits';
@@ -2578,6 +2584,285 @@ function testIncomeStreamWithdrawals(): void {
 // RUN ALL TESTS
 // =============================================================================
 
+// =============================================================================
+// SALARY AND EMPLOYER CONTRIBUTIONS
+// =============================================================================
+
+function testEmployerContributions(): void {
+  section('SALARY AND EMPLOYER CONTRIBUTIONS');
+
+  const base: Account = {
+    id: '401k',
+    name: '401(k)',
+    type: 'traditional_401k',
+    balance: 0,
+    annualContribution: 6000,
+    contributionGrowthRate: 0,
+    returnRate: 0,
+  };
+
+  console.log('\n--- Flat contribution plus a single match tier ---');
+  // "3% regardless, plus 100% of what you put in up to 6% of pay":
+  // contributing 6% of $100k gets 9% ($9,000) from the employer.
+  const flatPlusMatch: Account = {
+    ...base,
+    employer: { flatPercent: 0.03, matchTiers: [{ rate: 1, upToPercent: 0.06 }] },
+  };
+  const at6 = calculateEmployerContribution(flatPlusMatch, 6000, 100000);
+  assertApprox(at6.flat, 3000, 0.01, 'Flat 3% of $100k = $3,000');
+  assertApprox(at6.match, 6000, 0.01, '100% match on 6% of pay = $6,000');
+  assertApprox(at6.total, 9000, 0.01, 'Employer adds 9% in all');
+  assertApprox(
+    calculateEmployerContribution(flatPlusMatch, 0, 100000).total,
+    3000,
+    0.01,
+    'Contributing nothing still gets the flat 3%'
+  );
+  assertApprox(
+    calculateEmployerContribution(flatPlusMatch, 10000, 100000).total,
+    9000,
+    0.01,
+    'Contributing past 6% adds no more match'
+  );
+
+  console.log('\n--- Stacked tiers ---');
+  // 100% of the first 3%, then 50% of the next 2%.
+  const tiers = [
+    { rate: 1, upToPercent: 0.03 },
+    { rate: 0.5, upToPercent: 0.05 },
+  ];
+  assertApprox(matchPercentOfSalary(tiers, 0.02), 0.02, 1e-9, '2% of pay: 2% matched');
+  assertApprox(matchPercentOfSalary(tiers, 0.04), 0.035, 1e-9, '4% of pay: 3% + half of 1%');
+  assertApprox(matchPercentOfSalary(tiers, 0.1), 0.04, 1e-9, '10% of pay: tops out at 4%');
+  assertApprox(
+    matchPercentOfSalary([...tiers].reverse(), 0.04),
+    0.035,
+    1e-9,
+    'Tier order as entered does not matter'
+  );
+
+  console.log('\n--- Match cap and missing salary ---');
+  const capped: Account = {
+    ...base,
+    employer: { flatPercent: 0.03, matchTiers: [{ rate: 1, upToPercent: 0.06 }], annualMatchCap: 2000 },
+  };
+  const cappedResult = calculateEmployerContribution(capped, 6000, 100000);
+  assertApprox(cappedResult.match, 2000, 0.01, 'Match is held to the $2,000 cap');
+  assertApprox(cappedResult.flat, 3000, 0.01, 'The cap does not touch the flat contribution');
+  assertApprox(
+    calculateEmployerContribution(flatPlusMatch, 6000, 0).total,
+    0,
+    0.01,
+    'A salary-based formula adds nothing without a salary'
+  );
+  assertApprox(
+    calculateEmployerContribution({ ...flatPlusMatch, type: 'roth_ira' }, 6000, 100000).total,
+    0,
+    0.01,
+    'Accounts outside workplace plans get no employer money'
+  );
+
+  console.log('\n--- Converting the older contribution-based match ---');
+  const legacy: Account = { ...base, employerMatchPercent: 0.5, employerMatchLimit: 3000 };
+  const converted = convertLegacyMatch(legacy, 100000);
+  assert(
+    !!converted && converted.matchTiers.length === 1 && converted.matchTiers[0].upToPercent === 0.06,
+    '50% up to $3,000 at $100k becomes 50% on pay up to 6%'
+  );
+  for (const contribution of [2000, 6000, 9000]) {
+    assertApprox(
+      calculateEmployerContribution({ ...base, employer: converted }, contribution, 100000).total,
+      calculateEmployerContribution(legacy, contribution, 100000).total,
+      0.01,
+      `Converted formula matches the old one at $${contribution}`
+    );
+  }
+
+  console.log('\n--- Percent-of-pay contributions grow with salary ---');
+  const profile: Profile = {
+    country: 'US',
+    region: 'CA',
+    currentAge: 40,
+    retirementAge: 43,
+    lifeExpectancy: 90,
+    filingStatus: 'single',
+    stateTaxRate: 0,
+    salary: 100000,
+    salaryGrowthRate: 0.03,
+  };
+  const percentAccount: Account = {
+    ...flatPlusMatch,
+    contributionMode: 'salaryPercent',
+    contributionPercent: 0.06,
+  };
+  const accum = calculateAccumulation([percentAccount], profile, usConfig);
+  const rows = accum.yearlyBalances;
+  assertApprox(rows[0].salary, 100000, 0.01, 'Year 0 salary is the salary entered');
+  assertApprox(rows[1].salary, 103000, 0.01, 'Year 1 salary includes a 3% raise');
+  assertApprox(rows[1].contributions['401k'], 6180, 0.01, 'Year 1 contribution is 6% of the raised salary');
+  assertApprox(rows[1].employerContributions['401k'], 9270, 0.01, 'Year 1 employer contribution is 9%');
+  assertApprox(rows[3].contributions['401k'], 0, 0.01, 'No contribution in the retirement-age row');
+  assertApprox(rows[3].employerContributions['401k'], 0, 0.01, 'No employer money in the retirement-age row');
+  // No return: the balance is exactly the money put in over three years.
+  assertApprox(
+    accum.totalAtRetirement,
+    (6000 + 9000) * (1 + 1.03 + 1.03 * 1.03),
+    0.01,
+    'Balance = three years of your 6% plus the employer 9%'
+  );
+
+  const noSalary = calculateAccumulation([percentAccount], { ...profile, salary: undefined }, usConfig);
+  assertApprox(
+    noSalary.yearlyBalances[0].contributions['401k'],
+    6000,
+    0.01,
+    'Without a salary a percent-of-pay account falls back to its dollar amount'
+  );
+}
+
+function testContributionLimits(): void {
+  section('CONTRIBUTION LIMITS (US)');
+
+  const profile: Profile = {
+    country: 'US',
+    region: 'CA',
+    currentAge: 45,
+    retirementAge: 65,
+    lifeExpectancy: 90,
+    filingStatus: 'single',
+    stateTaxRate: 0,
+  };
+  const account = (id: string, type: Account['type'], contribution: number, extra: Partial<Account> = {}): Account => ({
+    id,
+    name: id,
+    type,
+    balance: 0,
+    annualContribution: contribution,
+    contributionGrowthRate: 0,
+    returnRate: 0,
+    ...extra,
+  });
+  const check = (accounts: Account[], p: Profile = profile, inflation = 0) =>
+    checkContributionLimits(accounts, calculateAccumulation(accounts, p, usConfig), inflation);
+
+  assert(check([account('a', 'traditional_401k', 24500)]).length === 0, '$24,500 to a 401(k) is within the limit');
+  const over = check([account('a', 'traditional_401k', 20000), account('b', 'roth_401k', 10000)]);
+  assert(
+    over.length === 1 && over[0].kind === 'elective' && over[0].firstAge === 45,
+    'Traditional and Roth 401(k)s share one limit: $30,000 is over this year'
+  );
+
+  // $30,000 a year from age 45 is over until the age-50 catch-up ($32,500).
+  const catchUp = check([account('a', 'traditional_401k', 30000)], { ...profile, currentAge: 49 });
+  assert(catchUp.length === 1 && catchUp[0].firstAge === 49, 'Over at 49, before catch-up');
+  assert(
+    check([account('a', 'traditional_401k', 30000)], { ...profile, currentAge: 50 }).length === 0,
+    'Within the limit from 50 with the catch-up'
+  );
+  // $35,000 fits the 60–63 catch-up ($35,750) but not age 64's ($32,500).
+  const superCatchUp = check([account('a', 'traditional_401k', 35000)], { ...profile, currentAge: 60 });
+  assert(
+    superCatchUp.length === 1 && superCatchUp[0].firstAge === 64,
+    'The higher 60–63 catch-up covers $35,000 until 64'
+  );
+
+  const employerHeavy = check([
+    account('a', 'traditional_401k', 24500, {
+      employer: { flatPercent: 0.25, matchTiers: [{ rate: 1, upToPercent: 0.1 }] },
+    }),
+  ], { ...profile, salary: 200000, salaryGrowthRate: 0 });
+  assert(
+    employerHeavy.some(issue => issue.kind === 'annualAdditions') &&
+      !employerHeavy.some(issue => issue.kind === 'elective'),
+    'Employer money counts toward the $72,000 total limit, not your own $24,500'
+  );
+
+  assert(
+    check([account('a', 'roth_ira', 7000), account('b', 'traditional_ira', 1000)]).length === 1,
+    'IRAs share one limit: $8,000 across two is over $7,500'
+  );
+  assert(
+    check([account('a', 'roth_ira', 8000)], { ...profile, currentAge: 50 }).length === 0,
+    'IRA catch-up allows $8,600 from 50'
+  );
+  assert(check([account('a', 'hsa', 6000)]).length === 1, '$6,000 is over the self-only HSA limit');
+  assert(
+    check([account('a', 'hsa', 6000, { hsaCoverage: 'family' })]).length === 0,
+    '$6,000 is within the family HSA limit'
+  );
+
+  // Limits rise with inflation, so a contribution growing at inflation stays within it.
+  const indexed = check(
+    [account('a', 'traditional_401k', 24500, { contributionGrowthRate: 0.03 })],
+    { ...profile, currentAge: 30 },
+    0.03
+  );
+  assert(indexed.length === 0, 'Contributions growing with inflation stay within indexed limits');
+  const outgrows = check(
+    [account('a', 'traditional_401k', 24500, { contributionGrowthRate: 0.05 })],
+    { ...profile, currentAge: 30 },
+    0.03
+  );
+  assert(outgrows.length === 1 && outgrows[0].firstAge === 31, 'Contributions growing faster than the limit go over');
+}
+
+function testFixedIncomeStreams(): void {
+  section('FIXED (NON-INDEXED) INCOME STREAMS');
+
+  const streams: IncomeStream[] = [
+    { id: 'ss', name: 'Social Security', monthlyAmount: 2000, startAge: 65, taxTreatment: 'social_security' },
+    {
+      id: 'pension',
+      name: 'Pension',
+      monthlyAmount: 1000,
+      startAge: 65,
+      taxTreatment: 'fully_taxable',
+      inflationAdjusted: false,
+    },
+  ];
+  const result = calculateIncomeStreamBenefits(streams, 70, 1.5);
+  assertApprox(result.byStream['ss'], 36000, 0.01, 'Indexed stream scales with the price level');
+  assertApprox(result.byStream['pension'], 12000, 0.01, 'Fixed stream pays its stated amount');
+  assertApprox(result.totalIncome, 48000, 0.01, 'Total is the sum of both');
+
+  const account: Account = {
+    id: 'trad',
+    name: 'Traditional',
+    type: 'traditional_401k',
+    balance: 1000000,
+    annualContribution: 0,
+    contributionGrowthRate: 0,
+    returnRate: 0,
+  };
+  const profile: Profile = {
+    country: 'US',
+    region: 'CA',
+    currentAge: 65,
+    retirementAge: 65,
+    lifeExpectancy: 70,
+    filingStatus: 'single',
+    stateTaxRate: 0,
+  };
+  const assumptions: Assumptions = { inflationRate: 0.03, safeWithdrawalRate: 0.04, retirementReturnRate: 0 };
+  const accum = calculateAccumulation([account], profile, usConfig);
+  const withdrawals = calculateWithdrawals([account], profile, assumptions, accum, usConfig, streams);
+  const year70 = withdrawals.yearlyWithdrawals.find(y => y.age === 70)!;
+  assertApprox(year70.incomeByStream['pension'], 12000, 0.01, 'Engine keeps the pension at $12,000 at 70');
+  assertApprox(
+    year70.incomeByStream['ss'],
+    24000 * Math.pow(1.03, 5),
+    0.01,
+    'Engine grows Social Security with inflation'
+  );
+  assertApprox(
+    year70.incomeStreamIncome,
+    year70.incomeByStream['pension'] + year70.incomeByStream['ss'],
+    0.01,
+    'Per-stream income adds up to the year total'
+  );
+}
+
+
 function runAllTests(): void {
   console.log('\n' + '🧪 RETIREMENT CALCULATOR MATH TESTS '.padEnd(60, '='));
   console.log('Running comprehensive tests on all calculations...\n');
@@ -2604,6 +2889,9 @@ function runAllTests(): void {
   testEarlyWithdrawalPenalties();
   testIncomeStreamCalculator();
   testIncomeStreamWithdrawals();
+  testEmployerContributions();
+  testContributionLimits();
+  testFixedIncomeStreams();
 
   console.log('\n' + '='.repeat(60));
   console.log('TEST SUMMARY');

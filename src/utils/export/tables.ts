@@ -5,11 +5,11 @@ import {
   IncomeStream,
   Profile,
   RetirementResult,
+  YearlyWithdrawal,
   getAccountTypeLabel,
   getIncomeTaxTreatmentLabel,
 } from '../../types';
 import type { CountryCode } from '../../countries';
-import { getEmployerMatch, supportsEmployerMatch } from '../projections';
 import { inflationFactor } from './realDollars';
 import type { ExportColumn, ExportMeta, ExportRow, ExportTable } from './types';
 
@@ -79,16 +79,13 @@ export function buildAccumulationTable(
     const rows: ExportRow[] = result.yearlyBalances.map((yearData, index) => {
       const previousBalance =
         index > 0 ? result.yearlyBalances[index - 1].totalBalance : yearData.totalBalance;
-      const contributions = Object.values(yearData.contributions).reduce(
-        (sum, value) => sum + value,
-        0
-      );
-      const match = accounts.reduce(
+      const totalContributions = accounts.reduce(
         (sum, account) =>
-          sum + getEmployerMatch(account, yearData.contributions[account.id] || 0),
+          sum +
+          (yearData.contributions[account.id] || 0) +
+          (yearData.employerContributions[account.id] || 0),
         0
       );
-      const totalContributions = contributions + match;
       const factor = factorFor(yearData.age);
 
       return {
@@ -152,7 +149,10 @@ export function buildAccumulationTable(
     };
   }
 
-  // Contributions: employer match gets its own column so the CSV stays numeric.
+  // Contributions: employer money gets its own column so the CSV stays numeric.
+  const hasEmployer = (account: Account) =>
+    result.yearlyBalances.some(yearData => (yearData.employerContributions[account.id] || 0) > 0);
+
   const columns: ExportColumn[] = [
     ...AGE_COLUMNS,
     ...accounts.flatMap<ExportColumn>(account => {
@@ -161,12 +161,12 @@ export function buildAccumulationTable(
         label: account.name,
         type: 'currency',
       };
-      return supportsEmployerMatch(account)
+      return hasEmployer(account)
         ? [
             own,
             {
-              key: `${account.id}:match`,
-              label: `${account.name} (Employer Match)`,
+              key: `${account.id}:employer`,
+              label: `${account.name} (Employer)`,
               type: 'currency',
             },
           ]
@@ -185,12 +185,12 @@ export function buildAccumulationTable(
     let total = 0;
     accounts.forEach(account => {
       const contribution = yearData.contributions[account.id] || 0;
-      const match = getEmployerMatch(account, contribution);
+      const employer = yearData.employerContributions[account.id] || 0;
       row[account.id] = contribution;
-      if (supportsEmployerMatch(account)) {
-        row[`${account.id}:match`] = match;
+      if (hasEmployer(account)) {
+        row[`${account.id}:employer`] = employer;
       }
-      total += contribution + match;
+      total += contribution + employer;
     });
     row.total = total;
     return row;
@@ -203,16 +203,15 @@ export function buildAccumulationTable(
       (sum, yearData) => sum + (yearData.contributions[account.id] || 0),
       0
     );
-    const match = result.yearlyBalances.reduce(
-      (sum, yearData) =>
-        sum + getEmployerMatch(account, yearData.contributions[account.id] || 0),
+    const employer = result.yearlyBalances.reduce(
+      (sum, yearData) => sum + (yearData.employerContributions[account.id] || 0),
       0
     );
     footer[account.id] = contributions;
-    if (supportsEmployerMatch(account)) {
-      footer[`${account.id}:match`] = match;
+    if (hasEmployer(account)) {
+      footer[`${account.id}:employer`] = employer;
     }
-    lifetimeTotal += contributions + match;
+    lifetimeTotal += contributions + employer;
   });
   footer.total = lifetimeTotal;
 
@@ -230,26 +229,9 @@ export function buildAccumulationTable(
 // Retirement phase
 // ---------------------------------------------------------------------------
 
-/**
- * Allocate a year's total income-stream income back to individual streams,
- * pro-rata by monthly amount. Mirrors the on-screen table: the engine returns
- * only a combined figure per year.
- */
-function streamShare(
-  stream: IncomeStream,
-  age: number,
-  totalStreamIncome: number,
-  incomeStreams: IncomeStream[]
-): number | null {
-  const isActive = age >= stream.startAge && (!stream.endAge || age <= stream.endAge);
-  if (!isActive) return null;
-
-  const activeMonthly = incomeStreams
-    .filter(other => age >= other.startAge && (!other.endAge || age <= other.endAge))
-    .reduce((sum, other) => sum + other.monthlyAmount, 0);
-
-  if (activeMonthly === 0) return null;
-  return totalStreamIncome * (stream.monthlyAmount / activeMonthly);
+/** A stream's nominal income in a year, or null when it isn't paying. */
+function streamIncome(stream: IncomeStream, yearData: YearlyWithdrawal): number | null {
+  return stream.id in yearData.incomeByStream ? yearData.incomeByStream[stream.id] : null;
 }
 
 export function buildWithdrawalTable(
@@ -473,12 +455,7 @@ export function buildWithdrawalTable(
       inflationFactor: factorFor(yearData.age),
     };
     incomeStreams.forEach(stream => {
-      row[stream.id] = streamShare(
-        stream,
-        yearData.age,
-        yearData.incomeStreamIncome,
-        incomeStreams
-      );
+      row[stream.id] = streamIncome(stream, yearData);
     });
     if (hasGovernmentBenefits) {
       row.governmentBenefits = yearData.governmentBenefitIncome;
@@ -489,9 +466,7 @@ export function buildWithdrawalTable(
   const footer: ExportRow = { age: 'Lifetime Total', year: null, inflationFactor: null };
   incomeStreams.forEach(stream => {
     footer[stream.id] = years.reduce(
-      (sum, yearData) =>
-        sum +
-        (streamShare(stream, yearData.age, yearData.incomeStreamIncome, incomeStreams) ?? 0),
+      (sum, yearData) => sum + (streamIncome(stream, yearData) ?? 0),
       0
     );
   });
@@ -520,19 +495,34 @@ export function buildWithdrawalTable(
 // Plan inputs (print report only)
 // ---------------------------------------------------------------------------
 
-export function buildAccountsTable(accounts: Account[], meta: ExportMeta): ExportTable {
-  const rows: ExportRow[] = accounts.map(account => ({
-    name: account.name,
-    type: getAccountTypeLabel(account.type),
-    balance: account.balance,
-    annualContribution: account.annualContribution,
-    contributionGrowthRate: account.contributionGrowthRate,
-    returnRate: account.returnRate,
-    employerMatch: supportsEmployerMatch(account)
-      ? getEmployerMatch(account, account.annualContribution)
-      : null,
-    withdrawalStartAge: account.withdrawalRules?.startAge ?? null,
-  }));
+/**
+ * Plan inputs for the print report. Contribution figures are this year's, as
+ * the projection computes them (so percent-of-pay contributions and
+ * salary-based employer contributions show in dollars too).
+ */
+export function buildAccountsTable(
+  accounts: Account[],
+  meta: ExportMeta,
+  accumulation?: AccumulationResult
+): ExportTable {
+  const firstYear = accumulation?.yearlyBalances[0];
+  const rows: ExportRow[] = accounts.map(account => {
+    const percentOfPay =
+      account.contributionMode === 'salaryPercent' && (firstYear?.salary ?? 0) > 0;
+    return {
+      name: account.name,
+      type: getAccountTypeLabel(account.type),
+      balance: account.balance,
+      annualContribution: firstYear
+        ? firstYear.contributions[account.id] ?? 0
+        : account.annualContribution,
+      contributionPercent: percentOfPay ? account.contributionPercent ?? 0 : null,
+      employerContribution: firstYear?.employerContributions[account.id] || null,
+      contributionGrowthRate: percentOfPay ? null : account.contributionGrowthRate,
+      returnRate: account.returnRate,
+      withdrawalStartAge: account.withdrawalRules?.startAge ?? null,
+    };
+  });
 
   return {
     id: 'accounts',
@@ -541,8 +531,9 @@ export function buildAccountsTable(accounts: Account[], meta: ExportMeta): Expor
       { key: 'name', label: 'Account', type: 'text' },
       { key: 'type', label: 'Type', type: 'text' },
       { key: 'balance', label: 'Current Balance', type: 'currency' },
-      { key: 'annualContribution', label: 'Annual Contribution', type: 'currency' },
-      { key: 'employerMatch', label: 'Employer Match', type: 'currency' },
+      { key: 'annualContribution', label: 'Contribution This Year', type: 'currency' },
+      { key: 'contributionPercent', label: 'Contribution (% of Pay)', type: 'percent' },
+      { key: 'employerContribution', label: 'Employer This Year', type: 'currency' },
       { key: 'contributionGrowthRate', label: 'Contribution Growth', type: 'percent' },
       { key: 'returnRate', label: 'Return Rate', type: 'percent' },
       { key: 'withdrawalStartAge', label: 'Withdrawals From Age', type: 'number' },
@@ -563,11 +554,12 @@ export function buildIncomeStreamsTable(
     startAge: stream.startAge,
     endAge: stream.endAge ?? null,
     taxTreatment: getIncomeTaxTreatmentLabel(stream.taxTreatment),
+    inflationAdjusted: stream.inflationAdjusted === false ? 'No (fixed payment)' : 'Yes',
   }));
 
   return {
     id: 'income-streams',
-    title: 'Income Streams (in today’s dollars)',
+    title: 'Income Streams (today’s dollars; fixed payments as paid)',
     columns: [
       { key: 'name', label: 'Stream', type: 'text' },
       { key: 'monthlyAmount', label: 'Monthly', type: 'currency' },
@@ -575,6 +567,7 @@ export function buildIncomeStreamsTable(
       { key: 'startAge', label: 'Start Age', type: 'number' },
       { key: 'endAge', label: 'End Age', type: 'number' },
       { key: 'taxTreatment', label: 'Tax Treatment', type: 'text' },
+      { key: 'inflationAdjusted', label: 'Rises With Inflation', type: 'text' },
     ],
     rows,
     meta,

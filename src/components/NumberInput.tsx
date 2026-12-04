@@ -17,6 +17,8 @@ interface NumberInputProps {
   /** Marks the field as failing validation (red outline, aria-invalid). */
   invalid?: boolean;
   id?: string;
+  /** Accessible name, for inputs whose visible label is shared (a table header). */
+  ariaLabel?: string;
 }
 
 export function NumberInput({
@@ -32,6 +34,7 @@ export function NumberInput({
   defaultValue = 0,
   invalid = false,
   id,
+  ariaLabel,
 }: NumberInputProps) {
   // The resting display: grouped thousands ("150,000") so large balances
   // read at a glance. While the field is focused the raw digits are shown,
@@ -108,6 +111,7 @@ export function NumberInput({
   return (
     <input
       id={id}
+      aria-label={ariaLabel}
       type="text"
       inputMode="decimal"
       aria-invalid={invalid || undefined}

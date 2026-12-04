@@ -1,7 +1,6 @@
 import { useState } from 'react';
 import { Account, AccumulationResult, Assumptions, Profile, getTaxTreatment } from '../types';
 import { useCountry } from '../contexts/CountryContext';
-import { getEmployerMatch, supportsEmployerMatch } from '../utils/projections';
 import { buildAccumulationTable, buildExportMeta } from '../utils/export';
 import { CsvDownloadButton } from './CsvDownloadButton';
 import { Figure } from './Figure';
@@ -68,6 +67,8 @@ export function DataTableAccumulation({
 
   const [isExpanded, setIsExpanded] = useState(false);
   const [viewMode, setViewMode] = useState<ViewMode>('summary');
+  const hasEmployer = (account: Account) =>
+    result.yearlyBalances.some(year => (year.employerContributions[account.id] || 0) > 0);
 
   if (!result.yearlyBalances.length) return null;
 
@@ -149,10 +150,13 @@ export function DataTableAccumulation({
               <tbody className={TBODY}>
                 {result.yearlyBalances.map((yearData, index) => {
                   const prevBalance = index > 0 ? result.yearlyBalances[index - 1].totalBalance : yearData.totalBalance;
-                  const totalContrib = Object.values(yearData.contributions).reduce((sum, c) => sum + c, 0);
-                  const totalMatch = accounts.reduce((sum, acc) => {
-                    return sum + getEmployerMatch(acc, yearData.contributions[acc.id] || 0);
-                  }, 0);
+                  const totalContrib = accounts.reduce(
+                    (sum, acc) =>
+                      sum +
+                      (yearData.contributions[acc.id] || 0) +
+                      (yearData.employerContributions[acc.id] || 0),
+                    0
+                  );
                   const growth = yearData.totalBalance - prevBalance;
 
                   return (
@@ -164,7 +168,7 @@ export function DataTableAccumulation({
                         {index === 0 ? '–' : (growth >= 0 ? '+' : '') + formatCurrency(growth)}
                       </td>
                       <td className={`${TD} text-right text-ink-2`}>
-                        {formatCurrency(totalContrib + totalMatch)}
+                        {formatCurrency(totalContrib)}
                       </td>
                     </tr>
                   );
@@ -212,7 +216,7 @@ export function DataTableAccumulation({
                   {accounts.map(acc => (
                     <th key={acc.id} className={`${TH} text-right ${getColorClass(acc.type)}`}>
                       {acc.name}
-                      {supportsEmployerMatch(acc) ? ' (+match)' : ''}
+                      {hasEmployer(acc) ? ' (+employer)' : ''}
                     </th>
                   ))}
                   <th className={`${TH} text-right text-ink-2`}>Total</th>
@@ -226,7 +230,7 @@ export function DataTableAccumulation({
                       <td className={TD_AGE}>{yearData.age}</td>
                       {accounts.map(acc => {
                         const contrib = yearData.contributions[acc.id] || 0;
-                        const match = getEmployerMatch(acc, contrib);
+                        const match = yearData.employerContributions[acc.id] || 0;
                         totalContrib += contrib + match;
                         return (
                           <td key={acc.id} className={`${TD} text-right text-ink-2`}>
@@ -252,7 +256,7 @@ export function DataTableAccumulation({
                   {accounts.map(acc => {
                     const lifetimeContrib = result.yearlyBalances.reduce((sum, year) => {
                       const contrib = year.contributions[acc.id] || 0;
-                      const match = getEmployerMatch(acc, contrib);
+                      const match = year.employerContributions[acc.id] || 0;
                       return sum + contrib + match;
                     }, 0);
                     return (
@@ -266,7 +270,7 @@ export function DataTableAccumulation({
                       result.yearlyBalances.reduce((sum, year) => {
                         return sum + accounts.reduce((accSum, acc) => {
                           const contrib = year.contributions[acc.id] || 0;
-                          const match = getEmployerMatch(acc, contrib);
+                          const match = year.employerContributions[acc.id] || 0;
                           return accSum + contrib + match;
                         }, 0);
                       }, 0)

@@ -1,0 +1,156 @@
+import type { Account, AccountType, AccumulationResult, HsaCoverage } from '../../types';
+import { formatCurrency } from '../../utils/format';
+import { TAX_DATA_YEAR } from './constants';
+
+/**
+ * IRS contribution limits for TAX_DATA_YEAR (2026: IRS Notice 2025-67 for
+ * 401(k)/IRA, Rev. Proc. 2025-19 for HSA). Future years are indexed by the
+ * assumed inflation rate, as the IRS indexes them (it also rounds them down
+ * to $500 or $100 steps, which this ignores). The HSA catch-up is fixed in
+ * law and is not indexed.
+ */
+export const CONTRIBUTION_LIMITS = {
+  /** 401(k) employee deferrals, traditional and Roth combined. */
+  elective: 24_500,
+  /** Catch-up on deferrals from age 50. */
+  catchUp50: 8_000,
+  /** SECURE 2.0's higher catch-up at ages 60–63 (replaces the age-50 one). */
+  catchUp60to63: 11_250,
+  /** Section 415(c): everything going into the plan, you and your employer. */
+  annualAdditions: 72_000,
+  /** IRA contributions, traditional and Roth combined. */
+  ira: 7_500,
+  iraCatchUp50: 1_100,
+  hsaSelf: 4_400,
+  hsaFamily: 8_750,
+  hsaCatchUp55: 1_000,
+} as const;
+
+export type LimitKind = 'elective' | 'annualAdditions' | 'ira' | 'hsa';
+
+const GROUPS: Record<LimitKind, AccountType[]> = {
+  elective: ['traditional_401k', 'roth_401k'],
+  annualAdditions: ['traditional_401k', 'roth_401k'],
+  ira: ['traditional_ira', 'roth_ira'],
+  hsa: ['hsa'],
+};
+
+const DESCRIPTIONS: Record<LimitKind, string> = {
+  elective: 'Your 401(k) contributions',
+  annualAdditions: 'Total 401(k) contributions, yours plus your employer’s,',
+  ira: 'Your IRA contributions',
+  hsa: 'Your HSA contributions',
+};
+
+function deferralCatchUp(age: number): number {
+  if (age >= 60 && age <= 63) return CONTRIBUTION_LIMITS.catchUp60to63;
+  if (age >= 50) return CONTRIBUTION_LIMITS.catchUp50;
+  return 0;
+}
+
+/**
+ * The limit of one kind at an age, in today's dollars. Ages are whole years:
+ * catch-ups start in the year of the row whose age reaches the threshold.
+ */
+export function limitAtAge(kind: LimitKind, age: number, hsaCoverage: HsaCoverage = 'self'): number {
+  const L = CONTRIBUTION_LIMITS;
+  switch (kind) {
+    case 'elective':
+      return L.elective + deferralCatchUp(age);
+    case 'annualAdditions':
+      // Catch-up contributions sit on top of the 415(c) limit.
+      return L.annualAdditions + deferralCatchUp(age);
+    case 'ira':
+      return L.ira + (age >= 50 ? L.iraCatchUp50 : 0);
+    case 'hsa':
+      return hsaCoverage === 'family' ? L.hsaFamily : L.hsaSelf;
+  }
+}
+
+/** The HSA catch-up, which is not indexed, so it is kept apart. */
+function hsaCatchUp(age: number): number {
+  return age >= 55 ? CONTRIBUTION_LIMITS.hsaCatchUp55 : 0;
+}
+
+export interface ContributionLimitIssue {
+  kind: LimitKind;
+  accountIds: string[];
+  /** First age at which contributions exceed the limit. */
+  firstAge: number;
+  /** Contributions and limit at that age, in today's dollars. */
+  amount: number;
+  limit: number;
+  message: string;
+}
+
+/**
+ * Check every working year of the projection against the IRS limits and
+ * report, per limit, the first year contributions exceed it. Limits are per
+ * person and shared across accounts of a kind, so each check totals every
+ * account it covers. The planner models one person: a couple's separate
+ * limits would read as one person over the limit.
+ */
+export function checkContributionLimits(
+  accounts: Account[],
+  accumulation: AccumulationResult,
+  inflationRate: number
+): ContributionLimitIssue[] {
+  const issues: ContributionLimitIssue[] = [];
+  const years = accumulation.yearlyBalances;
+  if (years.length === 0) return issues;
+  const startAge = years[0].age;
+
+  (Object.keys(GROUPS) as LimitKind[]).forEach(kind => {
+    const covered = accounts.filter(account => GROUPS[kind].includes(account.type));
+    if (covered.length === 0) return;
+    const coverage: HsaCoverage = covered.some(a => a.hsaCoverage === 'family') ? 'family' : 'self';
+
+    for (const year of years) {
+      const factor = Math.pow(1 + inflationRate, year.age - startAge);
+      const nominal = covered.reduce(
+        (sum, account) =>
+          sum +
+          (year.contributions[account.id] || 0) +
+          (kind === 'annualAdditions' ? year.employerContributions[account.id] || 0 : 0),
+        0
+      );
+      if (nominal <= 0) continue;
+      const nominalLimit =
+        limitAtAge(kind, year.age, coverage) * factor + (kind === 'hsa' ? hsaCatchUp(year.age) : 0);
+      // A dollar of slack keeps contributions set exactly at the limit quiet.
+      if (nominal > nominalLimit + 1) {
+        const amount = nominal / factor;
+        const limit = nominalLimit / factor;
+        const when = year.age === startAge ? 'this year' : `from age ${year.age}`;
+        issues.push({
+          kind,
+          accountIds: covered.map(a => a.id),
+          firstAge: year.age,
+          amount,
+          limit,
+          message: `${DESCRIPTIONS[kind]} (${formatCurrency(amount)}) exceed the ${formatCurrency(limit)} IRS limit ${when}, in today’s dollars.`,
+        });
+        break;
+      }
+    }
+  });
+
+  return issues;
+}
+
+/** A one-line summary of the limits that apply to an account type, for hints. */
+export function describeLimits(type: AccountType, hsaCoverage: HsaCoverage = 'self'): string | null {
+  const L = CONTRIBUTION_LIMITS;
+  const fmt = formatCurrency;
+  if (type === 'traditional_401k' || type === 'roth_401k') {
+    return `${TAX_DATA_YEAR} limit: ${fmt(L.elective)} of your own (plus ${fmt(L.catchUp50)} from 50, ${fmt(L.catchUp60to63)} at 60–63), shared with any other 401(k). Yours plus your employer’s: ${fmt(L.annualAdditions)}.`;
+  }
+  if (type === 'traditional_ira' || type === 'roth_ira') {
+    return `${TAX_DATA_YEAR} limit: ${fmt(L.ira)} across all IRAs (plus ${fmt(L.iraCatchUp50)} from 50).`;
+  }
+  if (type === 'hsa') {
+    const base = hsaCoverage === 'family' ? L.hsaFamily : L.hsaSelf;
+    return `${TAX_DATA_YEAR} limit: ${fmt(base)} for ${hsaCoverage === 'family' ? 'family' : 'self-only'} coverage (plus ${fmt(L.hsaCatchUp55)} from 55).`;
+  }
+  return null;
+}

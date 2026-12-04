@@ -192,15 +192,15 @@ export function calculateWithdrawals(
     const governmentBenefitIncome = governmentBenefits;
 
     // Calculate user-defined income stream benefits
-    const streamResult = calculateIncomeStreamBenefits(incomeStreams || [], age);
-    // Apply inflation adjustment (stream amounts are in today's dollars)
-    const inflatedStreamIncome = streamResult.totalIncome * inflationMultiplier;
-    const inflatedStreamByTax = {
-      social_security: streamResult.byTaxTreatment.social_security * inflationMultiplier,
-      fully_taxable: streamResult.byTaxTreatment.fully_taxable * inflationMultiplier,
-      other_income: streamResult.byTaxTreatment.other_income * inflationMultiplier,
-      tax_free: streamResult.byTaxTreatment.tax_free * inflationMultiplier,
-    };
+    // Nominal amounts: inflation-adjusted streams are scaled from today's
+    // dollars, fixed ones pay their stated amount.
+    const streamResult = calculateIncomeStreamBenefits(
+      incomeStreams || [],
+      age,
+      inflationMultiplier
+    );
+    const inflatedStreamIncome = streamResult.totalIncome;
+    const inflatedStreamByTax = streamResult.byTaxTreatment;
 
     const totalRetirementIncome = governmentBenefitIncome + inflatedStreamIncome;
 
@@ -347,6 +347,7 @@ export function calculateWithdrawals(
       totalWithdrawal: grossWithdrawal,
       governmentBenefitIncome,
       incomeStreamIncome: inflatedStreamIncome,
+      incomeByStream: streamResult.byStream,
       grossIncome,
       federalTax,
       stateTax,

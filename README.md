@@ -29,7 +29,9 @@ Switching countries asks for confirmation, then resets accounts, profile, and in
 
 ### Portfolio Management
 - **Multiple Account Types**: Support for US and Canadian retirement account types
-- **Employer Matching**: Configure employer match percentage and limits for 401(k) (traditional and Roth) and Employer RRSP accounts
+- **Salary**: Optionally enter your salary and yearly raise; workplace accounts can then take contributions as a share of pay
+- **Employer Contributions**: Model how your employer actually pays in for 401(k) (traditional and Roth) and Employer RRSP accounts: a flat share of pay, a match in stacked tiers ("100% of the first 3%, then 50% of the next 2%"), and an optional dollar cap. Without a salary, a simpler match (a share of your contribution up to a dollar limit) is available
+- **Contribution Limits (US)**: Each account shows its IRS limit, and contributions over the 401(k), total-additions, IRA, or HSA limit in any year are flagged, with age 50+, 60–63 and HSA 55+ catch-ups and limits indexed to inflation
 - **Individual Returns**: Set expected return rates per account for the accumulation phase (retirement uses a single retirement return rate)
 - **Cost Basis**: Enter a taxable account's cost basis so withdrawals are taxed only on the gains
 - **Contribution Growth**: Model salary increases affecting future contributions
@@ -44,7 +46,7 @@ Model multiple sources of retirement income beyond portfolio withdrawals:
   - *Other Income* — 100% taxable as ordinary income
   - *Tax-Free* — excluded from taxable income (e.g., VA disability)
 - **Start & End Ages**: Configure when each stream begins and optionally when it ends
-- **Inflation Adjusted**: Amounts are stored in today's dollars and automatically adjusted for inflation
+- **Inflation Adjusted or Fixed**: Amounts are in today's dollars and rise with inflation, or mark a stream as a fixed payment (many private pensions and annuities) to keep it at the same nominal amount
 
 ### Retirement Projections
 - **Accumulation Phase**: Project portfolio growth from now until retirement with compound interest and contributions
@@ -273,8 +275,8 @@ src/
 ### Accumulation Phase
 For each year until retirement:
 1. Apply investment returns to existing balance
-2. Add annual contribution (with employer match if applicable)
-3. Grow contribution amount by contribution growth rate
+2. Add your contribution (a dollar amount, or a share of that year's salary) and any employer contribution
+3. Grow a dollar contribution by its growth rate, and the salary by the yearly raise
 
 ### Withdrawal Phase
 For each year of retirement:
@@ -289,7 +291,7 @@ For each year of retirement:
 - Investment returns are applied annually
 - Contributions are made at year-end
 - RMDs follow the IRS Uniform Lifetime Table
-- Income streams and government benefits grow with inflation
+- Income streams and government benefits grow with inflation, except income streams marked as fixed payments
 - Investment returns are per account while saving; in retirement every account earns the single retirement return rate
 - Tax brackets, deductions, and basic personal amounts are 2026 values, indexed to the assumed inflation rate in future years
 - CPP and OAS are modeled as 100% taxable income; US Social Security follows the provisional-income phase-in (0–85% taxable)

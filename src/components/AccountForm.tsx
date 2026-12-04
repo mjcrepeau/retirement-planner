@@ -1,7 +1,26 @@
 import { useState } from 'react';
 import { Collapse } from './Collapse';
-import { Account, AccountType, Profile, getAccountTypeLabel, is401k, getTaxTreatment } from '../types';
+import {
+  Account,
+  AccountType,
+  ContributionMode,
+  EmployerContribution,
+  HsaCoverage,
+  Profile,
+  getAccountTypeLabel,
+  is401k,
+  getTaxTreatment,
+} from '../types';
 import { NumberInput } from './NumberInput';
+import { SegmentedControl } from './SegmentedControl';
+import { EmployerContributionFields } from './EmployerContributionFields';
+import { formatCurrency } from '../utils/format';
+import {
+  acceptsEmployerContributions,
+  convertLegacyMatch,
+  normalizeTiers,
+} from '../utils/employerContributions';
+import { describeLimits } from '../countries/usa/contributionLimits';
 import { Tooltip } from './Tooltip';
 import { v4 as uuidv4 } from 'uuid';
 import { useCountry } from '../contexts/CountryContext';
@@ -15,6 +34,16 @@ interface AccountFormProps {
   onCancel: () => void;
 }
 
+const CONTRIBUTION_MODES: { id: ContributionMode; label: string }[] = [
+  { id: 'amount', label: '$ per year' },
+  { id: 'salaryPercent', label: '% of pay' },
+];
+
+const EMPTY_EMPLOYER: EmployerContribution = { flatPercent: 0, matchTiers: [] };
+
+/** Round to the nearest half percent, the precision people quote pay in. */
+const roundPercent = (value: number) => Math.round(value * 200) / 200;
+
 const defaultAccount: Omit<Account, 'id'> = {
   name: '',
   type: 'traditional_401k',
@@ -26,13 +55,30 @@ const defaultAccount: Omit<Account, 'id'> = {
 
 
 export function AccountForm({ account, profile, onSave, onCancel }: AccountFormProps) {
-  const { config: countryConfig } = useCountry();
+  const { config: countryConfig, country } = useCountry();
+  const currency = country === 'CA' ? 'CAD' : 'USD';
+  const salary = profile.salary ?? 0;
+  const hasSalary = salary > 0;
+
+  // An account saved with the older match ("50% of my contribution, up to
+  // $3,000") is shown as the equivalent salary-based formula once a salary is
+  // entered, and saved in that form.
+  const [convertedLegacy] = useState(
+    () =>
+      hasSalary &&
+      !!account &&
+      !account.employer &&
+      convertLegacyMatch(account, salary) !== undefined
+  );
 
   // Initialize form data from account prop (component is re-mounted with key when account changes)
   const [formData, setFormData] = useState<Omit<Account, 'id'>>(() => {
     if (account) {
       const { id: _id, ...rest } = account;
       void _id; // Explicitly mark as intentionally unused
+      if (hasSalary && !rest.employer) {
+        return { ...rest, employer: convertLegacyMatch(rest, salary) ?? EMPTY_EMPLOYER };
+      }
       return rest;
     }
     // Use first account type from country config as default
@@ -98,6 +144,13 @@ export function AccountForm({ account, profile, onSave, onCancel }: AccountFormP
       newErrors.annualContribution = 'Contribution cannot be negative';
     }
 
+    if (formData.employer && hasSalary) {
+      const bounds = normalizeTiers(formData.employer.matchTiers).map(t => t.upToPercent);
+      if (new Set(bounds).size !== bounds.length) {
+        newErrors.employer = 'Two match tiers end at the same share of pay';
+      }
+    }
+
     if (formData.costBasis !== undefined) {
       if (formData.costBasis < 0) {
         newErrors.costBasis = 'Cost basis cannot be negative';
@@ -115,13 +168,42 @@ export function AccountForm({ account, profile, onSave, onCancel }: AccountFormP
 
     if (!validate()) return;
 
-    // Cost basis only applies to taxable accounts; drop it if the account
-    // type was switched to something else.
-    const { costBasis, ...rest } = formData;
-    const saved: Omit<Account, 'id'> =
-      getTaxTreatment(formData.type) === 'taxable' && costBasis !== undefined
-        ? { ...rest, costBasis }
-        : rest;
+    // Drop fields that don't apply to the account type it ended up as.
+    const {
+      costBasis,
+      employer,
+      employerMatchPercent,
+      employerMatchLimit,
+      contributionMode,
+      contributionPercent,
+      hsaCoverage,
+      ...rest
+    } = formData;
+    const saved: Omit<Account, 'id'> = { ...rest };
+    if (getTaxTreatment(formData.type) === 'taxable' && costBasis !== undefined) {
+      saved.costBasis = costBasis;
+    }
+    if (formData.type === 'hsa' && hsaCoverage) {
+      saved.hsaCoverage = hsaCoverage;
+    }
+    if (workplace) {
+      if (contributionMode === 'salaryPercent') {
+        saved.contributionMode = contributionMode;
+        saved.contributionPercent = contributionPercent ?? 0;
+      }
+      if (hasSalary) {
+        // The salary-based formula replaces the older match fields.
+        const tiers = normalizeTiers(employer?.matchTiers ?? []);
+        if (employer && (employer.flatPercent > 0 || tiers.length > 0)) {
+          saved.employer = { ...employer, matchTiers: tiers };
+        }
+      } else {
+        // No salary: keep the older match, and any formula entered earlier.
+        if (employer) saved.employer = employer;
+        if (employerMatchPercent) saved.employerMatchPercent = employerMatchPercent;
+        if (employerMatchLimit) saved.employerMatchLimit = employerMatchLimit;
+      }
+    }
 
     onSave({
       id: account?.id || uuidv4(),
@@ -134,8 +216,36 @@ export function AccountForm({ account, profile, onSave, onCancel }: AccountFormP
     (config) => config.type as AccountType
   );
 
-  // Show employer match fields for 401k or employer RRSP
-  const showEmployerMatchFields = is401k(formData.type) || formData.type === 'employer_rrsp';
+  // Workplace plans (401k, employer RRSP) take employer money and can be set
+  // as a share of pay.
+  const workplace = acceptsEmployerContributions(formData);
+  const percentMode = workplace && hasSalary && formData.contributionMode === 'salaryPercent';
+  const thisYearContribution = percentMode
+    ? (formData.contributionPercent ?? 0) * salary
+    : formData.annualContribution;
+  const employeePercent = hasSalary ? thisYearContribution / salary : 0;
+  const limitHint = country === 'US' ? describeLimits(formData.type, formData.hsaCoverage) : null;
+
+  const setContributionMode = (mode: ContributionMode) => {
+    setFormData(prev => {
+      if (mode === 'salaryPercent') {
+        return {
+          ...prev,
+          contributionMode: mode,
+          contributionPercent:
+            prev.contributionPercent ?? roundPercent(prev.annualContribution / salary),
+        };
+      }
+      return {
+        ...prev,
+        contributionMode: mode,
+        annualContribution:
+          prev.contributionMode === 'salaryPercent'
+            ? Math.round((prev.contributionPercent ?? 0) * salary)
+            : prev.annualContribution,
+      };
+    });
+  };
 
   return (
     <form onSubmit={handleSubmit} className="space-y-3.5">
@@ -205,11 +315,54 @@ export function AccountForm({ account, profile, onSave, onCancel }: AccountFormP
           </div>
         )}
 
-        <div>
-          <label className="field-label">
-            Annual contribution ($)
+        {formData.type === 'hsa' && country === 'US' && (
+          <div>
+            <label className="field-label">
+              HSA coverage
+              <Tooltip text="Your health plan's coverage sets the HSA limit: self-only or family." />
+            </label>
+            <select
+              value={formData.hsaCoverage ?? 'self'}
+              onChange={(e) => handleChange('hsaCoverage', e.target.value as HsaCoverage)}
+              className="field"
+            >
+              <option value="self">Self-only</option>
+              <option value="family">Family</option>
+            </select>
+          </div>
+        )}
+      </div>
+
+      <div>
+        <div className="flex items-end justify-between gap-3 mb-1.5">
+          <label className="field-label mb-0!" htmlFor="account-contribution">
+            Your contribution
           </label>
+          {workplace && hasSalary && (
+            <SegmentedControl
+              options={CONTRIBUTION_MODES}
+              value={percentMode ? 'salaryPercent' : 'amount'}
+              onChange={setContributionMode}
+              label="Contribution entered as"
+              size="sm"
+            />
+          )}
+        </div>
+        {percentMode ? (
           <NumberInput
+            id="account-contribution"
+            value={formData.contributionPercent ?? 0}
+            onChange={(val) => handleChange('contributionPercent', val)}
+            min={0}
+            max={100}
+            isPercentage
+            decimals={1}
+            defaultValue={0}
+            className="field"
+          />
+        ) : (
+          <NumberInput
+            id="account-contribution"
             value={formData.annualContribution}
             onChange={(val) => handleChange('annualContribution', val)}
             min={0}
@@ -217,29 +370,37 @@ export function AccountForm({ account, profile, onSave, onCancel }: AccountFormP
             invalid={!!errors.annualContribution}
             className="field"
           />
-          {errors.annualContribution && (
-            <p className="field-error">{errors.annualContribution}</p>
-          )}
-        </div>
+        )}
+        {errors.annualContribution && (
+          <p className="field-error">{errors.annualContribution}</p>
+        )}
+        {percentMode && (
+          <p className="field-hint num">
+            {formatCurrency(thisYearContribution, currency)} this year; rises with your raises.
+          </p>
+        )}
+        {limitHint && <p className="field-hint">{limitHint}</p>}
       </div>
 
       <div className="grid grid-cols-2 gap-3 items-end">
-        <div>
-          <label className="field-label">
-            Contribution growth (%)
-            <Tooltip text="Annual increase in contributions (e.g., salary raises)" />
-          </label>
-          <NumberInput
-            value={formData.contributionGrowthRate}
-            onChange={(val) => handleChange('contributionGrowthRate', val)}
-            min={0}
-            max={20}
-            isPercentage
-            decimals={1}
-            defaultValue={0.03}
-            className="field"
-          />
-        </div>
+        {!percentMode && (
+          <div>
+            <label className="field-label">
+              Contribution growth (%)
+              <Tooltip text="Annual increase in contributions (e.g., salary raises)" />
+            </label>
+            <NumberInput
+              value={formData.contributionGrowthRate}
+              onChange={(val) => handleChange('contributionGrowthRate', val)}
+              min={0}
+              max={20}
+              isPercentage
+              decimals={1}
+              defaultValue={0.03}
+              className="field"
+            />
+          </div>
+        )}
 
         <div>
           <label className="field-label">
@@ -258,43 +419,75 @@ export function AccountForm({ account, profile, onSave, onCancel }: AccountFormP
         </div>
       </div>
 
-      <Collapse open={showEmployerMatchFields} className="mb-0!">
+      <Collapse open={workplace} className="mb-0!">
         <div className="border-t border-hair pt-3.5 mb-3.5">
           <h4 className="text-ui font-semibold text-ink mb-2.5">
-            {is401k(formData.type) ? '401(k) employer match' : 'Employer match'}
+            {is401k(formData.type) ? '401(k) employer contributions' : 'Employer contributions'}
           </h4>
-          <div className="grid grid-cols-2 gap-3 items-end">
-            <div>
-              <label className="field-label">
-                Match rate (%)
-                <Tooltip text="What percent of your contribution does employer match?" />
-              </label>
-              <NumberInput
-                value={formData.employerMatchPercent || 0}
-                onChange={(val) => handleChange('employerMatchPercent', val)}
-                min={0}
-                max={200}
-                isPercentage
-                decimals={0}
-                defaultValue={0}
-                className="field"
+          {hasSalary ? (
+            <>
+              {convertedLegacy && (
+                <p className="field-hint mt-0! mb-3">
+                  Converted from your earlier match ({Math.round((account?.employerMatchPercent ?? 0) * 100)}% of your contribution, up to {formatCurrency(account?.employerMatchLimit ?? 0, currency)}). Saving keeps it in this form.
+                </p>
+              )}
+              <EmployerContributionFields
+                employer={formData.employer ?? EMPTY_EMPLOYER}
+                onChange={(employer) => {
+                  setFormData(prev => ({ ...prev, employer }));
+                  if (errors.employer) {
+                    setErrors(({ employer: _removed, ...rest }) => {
+                      void _removed;
+                      return rest;
+                    });
+                  }
+                }}
+                salary={salary}
+                employeePercent={employeePercent}
+                currency={currency}
               />
-            </div>
+              {errors.employer && <p className="field-error">{errors.employer}</p>}
+            </>
+          ) : (
+            <>
+              <div className="grid grid-cols-2 gap-3 items-end">
+                <div>
+                  <label className="field-label">
+                    Match rate (%)
+                    <Tooltip text="What percent of your contribution does employer match?" />
+                  </label>
+                  <NumberInput
+                    value={formData.employerMatchPercent || 0}
+                    onChange={(val) => handleChange('employerMatchPercent', val)}
+                    min={0}
+                    max={200}
+                    isPercentage
+                    decimals={0}
+                    defaultValue={0}
+                    className="field"
+                  />
+                </div>
 
-            <div>
-              <label className="field-label">
-                Match limit ($)
-                <Tooltip text="Maximum annual employer match in dollars" />
-              </label>
-              <NumberInput
-                value={formData.employerMatchLimit || 0}
-                onChange={(val) => handleChange('employerMatchLimit', val)}
-                min={0}
-                defaultValue={0}
-                className="field"
-              />
-            </div>
-          </div>
+                <div>
+                  <label className="field-label">
+                    Match limit ($)
+                    <Tooltip text="Maximum annual employer match in dollars" />
+                  </label>
+                  <NumberInput
+                    value={formData.employerMatchLimit || 0}
+                    onChange={(val) => handleChange('employerMatchLimit', val)}
+                    min={0}
+                    defaultValue={0}
+                    className="field"
+                  />
+                </div>
+              </div>
+              <p className="field-hint">
+                Enter your salary under Personal profile to set a flat employer contribution or a match based on a share of pay.
+                {formData.employer && ' Your salary-based formula is kept, but has no effect without a salary.'}
+              </p>
+            </>
+          )}
         </div>
       </Collapse>
 

@@ -82,10 +82,15 @@ export function isIncomeTaxTreatment(value: unknown): value is IncomeTaxTreatmen
 export interface IncomeStream {
   id: string;
   name: string;
-  monthlyAmount: number;      // in today's dollars
+  // In today's dollars when the stream rises with inflation; otherwise the
+  // fixed payment it will pay, which never changes.
+  monthlyAmount: number;
   startAge: number;
   endAge?: number;            // optional: last age income is received
   taxTreatment: IncomeTaxTreatment;
+  // Defaults to true. False for pensions and annuities with no cost-of-living
+  // adjustment: the payment stays at monthlyAmount in nominal dollars.
+  inflationAdjusted?: boolean;
 }
 
 export interface AccountWithdrawalRules {
@@ -98,6 +103,32 @@ export interface EarlyWithdrawalPenalty {
   accountName: string; // For display purposes
 }
 
+/**
+ * One step of an employer's matching formula: the employer adds `rate` of
+ * what you contribute, on your contributions up to `upToPercent` of salary.
+ * Tiers stack in order, each covering the slice above the previous tier's
+ * `upToPercent` ("100% of the first 3%, then 50% of the next 2%" is
+ * [{rate: 1, upToPercent: 0.03}, {rate: 0.5, upToPercent: 0.05}]).
+ */
+export interface MatchTier {
+  rate: number;        // as decimal, 1 = 100%
+  upToPercent: number; // of salary, as decimal; cumulative upper bound
+}
+
+/** Salary-based employer contributions. Requires `Profile.salary`. */
+export interface EmployerContribution {
+  // Paid whether or not you contribute (a non-elective or "safe harbor"
+  // contribution), as a decimal share of salary.
+  flatPercent: number;
+  matchTiers: MatchTier[];
+  // Optional ceiling on the match portion, in dollars per year. Not indexed.
+  annualMatchCap?: number;
+}
+
+export type ContributionMode = 'amount' | 'salaryPercent';
+
+export type HsaCoverage = 'self' | 'family';
+
 export interface Account {
   id: string;
   name: string;
@@ -106,8 +137,20 @@ export interface Account {
   annualContribution: number;
   contributionGrowthRate: number; // as decimal, e.g., 0.03
   returnRate: number; // as decimal
-  employerMatchPercent?: number; // 401k only, as decimal
-  employerMatchLimit?: number; // 401k only, dollar amount
+  // 'salaryPercent' sets your contribution as a share of salary
+  // (contributionPercent), so it rises with raises and ignores
+  // annualContribution/contributionGrowthRate. Needs Profile.salary.
+  contributionMode?: ContributionMode;
+  contributionPercent?: number; // as decimal of salary
+  // Salary-based employer contributions (401k and employer RRSP). When set,
+  // it replaces the older employerMatchPercent/employerMatchLimit pair.
+  employer?: EmployerContribution;
+  // Older contribution-based match, still used when `employer` is unset
+  // (e.g. no salary entered): the employer adds employerMatchPercent of your
+  // contribution, up to employerMatchLimit dollars a year.
+  employerMatchPercent?: number; // as decimal
+  employerMatchLimit?: number; // dollar amount
+  hsaCoverage?: HsaCoverage; // HSA only: which annual limit applies
   withdrawalRules?: AccountWithdrawalRules;  // Optional for backwards compatibility
   // Taxable accounts only: amount originally invested (for capital gains).
   // Defaults to the full current balance when unset. Contributions made
@@ -127,6 +170,11 @@ export interface Profile {
   socialSecurityStartAge?: number; // Canada CPP start age; US uses income streams
   secondaryBenefitStartAge?: number; // OAS for CA
   secondaryBenefitAmount?: number; // OAS amount for CA
+  // This year's gross salary in today's dollars, and its yearly raise.
+  // Drives salary-based employer contributions and percent-of-pay
+  // contributions; ignored when unset or 0.
+  salary?: number;
+  salaryGrowthRate?: number; // as decimal
 }
 
 export interface Assumptions {
@@ -140,9 +188,15 @@ export interface YearlyAccountBalance {
   year: number;
   balances: Record<string, number>; // accountId -> balance
   totalBalance: number;
-  // accountId -> contribution made during the year starting at this age (it
-  // lands in the next row's balance); 0 in the retirement-age row.
+  // accountId -> your contribution made during the year starting at this age
+  // (it lands in the next row's balance); 0 in the retirement-age row.
   contributions: Record<string, number>;
+  // accountId -> the employer's contribution for the same year (flat plus
+  // match); 0 for accounts without one and in the retirement-age row.
+  employerContributions: Record<string, number>;
+  // Projected salary for the year starting at this age (0 when no salary is
+  // entered or in the retirement-age row).
+  salary: number;
 }
 
 export interface AccumulationResult {
@@ -165,6 +219,7 @@ export interface YearlyWithdrawal {
   totalWithdrawal: number;
   governmentBenefitIncome: number;  // was socialSecurityIncome — Canada CPP/OAS only
   incomeStreamIncome: number;       // user-defined income streams (SS, pensions, etc.)
+  incomeByStream: Record<string, number>; // streamId -> nominal income this year
   grossIncome: number;
   federalTax: number;
   stateTax: number;
