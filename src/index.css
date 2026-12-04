@@ -239,14 +239,27 @@ body {
 /* The page light lives on its own fixed layer rather than as a fixed body
    background: browsers (Safari especially) repaint a fixed background on every
    scroll and it lags the content, while a fixed layer is composited once and
-   stays put. */
+   stays put.
+
+   On iOS the layer runs under the status bar and the toolbar (viewport-fit=
+   cover in index.html) and is as tall as the largest viewport, so the light
+   carries on behind Safari's bars instead of stopping at their edges. Its own
+   fill is transparent (the paper colour shows through from html): iOS Safari
+   paints the background colour of a fixed layer that touches the screen edges
+   into the bar areas, which would put flat bands of paper above and below the
+   light. */
 body::before {
   content: "";
   position: fixed;
-  inset: 0;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 100vh;
+  height: 100lvh;
   z-index: -1;
   pointer-events: none;
   @apply bg-page;
+  background-color: transparent;
   background-attachment: scroll;
 }
 
@@ -268,6 +281,14 @@ body::before {
     100% 100%,
     200px 200px;
   background-attachment: fixed;
+}
+
+/* Horizontal padding that also clears the notch and rounded corners when an
+   iPhone is in landscape (the page runs edge to edge with viewport-fit=cover).
+   px-safe-3 / px-safe-6 match px-3 / px-6 wherever there is no inset. */
+@utility px-safe-* {
+  padding-left: max(--spacing(--value(integer)), env(safe-area-inset-left));
+  padding-right: max(--spacing(--value(integer)), env(safe-area-inset-right));
 }
 
 #root {
