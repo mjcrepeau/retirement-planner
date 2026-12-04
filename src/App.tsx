@@ -302,31 +302,20 @@ function AppContent() {
   }, []);
 
   // Mount the report, let Recharts measure and draw it, then open the print
-  // dialog. Dark mode is stripped for the duration so the report prints on
-  // white instead of burning a page of dark backgrounds.
+  // dialog. The report carries its own light palette (see `.print-report` in
+  // index.css), so the page behind the dialog keeps its theme.
   useEffect(() => {
     if (!isPrinting) return;
-
-    const root = document.documentElement;
-    const wasDark = root.classList.contains('dark');
-    const restoreDarkMode = () => {
-      if (wasDark) root.classList.add('dark');
-    };
-    if (wasDark) root.classList.remove('dark');
 
     const timer = window.setTimeout(() => {
       try {
         window.print();
       } finally {
-        restoreDarkMode();
         setIsPrinting(false);
       }
     }, 400);
 
-    return () => {
-      window.clearTimeout(timer);
-      restoreDarkMode();
-    };
+    return () => window.clearTimeout(timer);
   }, [isPrinting]);
 
   const exportActions = {

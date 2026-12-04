@@ -165,7 +165,13 @@ export function PrintReport({
             <Field label="Current age" value={String(profile.currentAge)} />
             <Field label="Retirement age" value={String(profile.retirementAge)} />
             <Field label="Life expectancy" value={String(profile.lifeExpectancy)} />
-            <Field label={country === 'CA' ? 'Province' : 'State'} value={profile.region} />
+            {/* US state tax is a flat rate the user enters; `region` is an
+                unused default there, so print the rate the engine applies. */}
+            {country === 'CA' ? (
+              <Field label="Province" value={profile.region} />
+            ) : (
+              <Field label="State tax rate" value={percent(profile.stateTaxRate ?? 0)} />
+            )}
             {profile.filingStatus && (
               <Field
                 label="Filing status"

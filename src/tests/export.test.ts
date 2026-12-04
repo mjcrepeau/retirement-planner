@@ -392,6 +392,19 @@ function testFooterTotals(): void {
     1,
     'Contributions footer equals the sum of the yearly totals'
   );
+
+  // With no investment return, the balance grows only by what is contributed,
+  // so the lifetime total must equal the growth in balance — not one year more.
+  const flatAccounts = testAccounts.map(account => ({ ...account, returnRate: 0 }));
+  const flatAccumulation = calculateAccumulation(flatAccounts, testProfile, usConfig);
+  const flatTable = buildAccumulationTable('contributions', flatAccounts, flatAccumulation, meta);
+  const startingBalance = flatAccounts.reduce((sum, account) => sum + account.balance, 0);
+  assertApprox(
+    flatTable.footer!.total as number,
+    flatAccumulation.totalAtRetirement - startingBalance,
+    1,
+    'Lifetime contributions (with match) equal the balance they added'
+  );
 }
 
 function testEmployerMatchColumns(): void {

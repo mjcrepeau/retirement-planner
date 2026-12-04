@@ -140,7 +140,9 @@ export interface YearlyAccountBalance {
   year: number;
   balances: Record<string, number>; // accountId -> balance
   totalBalance: number;
-  contributions: Record<string, number>; // accountId -> contribution that year
+  // accountId -> contribution made during the year starting at this age (it
+  // lands in the next row's balance); 0 in the retirement-age row.
+  contributions: Record<string, number>;
 }
 
 export interface AccumulationResult {

@@ -102,7 +102,11 @@
   --color-warn: var(--warn);
 }
 
-:root {
+/* The print report always uses the light palette, so it re-declares these
+   tokens inside `.dark` rather than switching the whole page out of dark
+   mode while the print dialog is open. */
+:root,
+.dark .print-report {
   color-scheme: light;
 
   --paper: #efeeea;
@@ -772,8 +776,9 @@ body::before {
    print dialog opens — it cannot measure an element with no layout. A negative
    `left` keeps it out of sight without creating a horizontal scrollbar.
 
-   Dark mode is turned off by removing the `.dark` class while printing (see
-   App.tsx), so these rules only ever deal with the light palette.
+   The report re-declares the light tokens even in dark mode (see `:root`
+   above), so these rules only ever deal with the light palette and the page
+   behind the print dialog keeps its theme.
 --------------------------------------------------------------------------- */
 .print-report {
   position: absolute;
