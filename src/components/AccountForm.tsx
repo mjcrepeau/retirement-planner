@@ -12,7 +12,6 @@ import {
   getTaxTreatment,
 } from '../types';
 import { NumberInput } from './NumberInput';
-import { SegmentedControl } from './SegmentedControl';
 import { EmployerContributionFields } from './EmployerContributionFields';
 import { formatCurrency } from '../utils/format';
 import {
@@ -338,20 +337,12 @@ export function AccountForm({ account, profile, onSave, onCancel }: AccountFormP
       </div>
 
       <div>
-        <div className="flex items-end justify-between gap-3 mb-1.5">
-          <label className="field-label mb-0!" htmlFor="account-contribution">
-            Your contribution
-          </label>
-          {workplace && hasSalary && (
-            <SegmentedControl
-              options={CONTRIBUTION_MODES}
-              value={percentMode ? 'salaryPercent' : 'amount'}
-              onChange={setContributionMode}
-              label="Contribution entered as"
-              size="sm"
-            />
-          )}
-        </div>
+        <label className="field-label" htmlFor="account-contribution">
+          Your contribution
+        </label>
+        {/* The unit changes the plan, so it is a field (a select), not a
+            segmented control, which the design system keeps for views. */}
+        <div className={workplace && hasSalary ? 'grid grid-cols-[minmax(0,1fr)_auto] gap-2' : undefined}>
         {percentMode ? (
           <NumberInput
             id="account-contribution"
@@ -375,6 +366,19 @@ export function AccountForm({ account, profile, onSave, onCancel }: AccountFormP
             className="field"
           />
         )}
+        {workplace && hasSalary && (
+          <select
+            value={percentMode ? 'salaryPercent' : 'amount'}
+            onChange={(e) => setContributionMode(e.target.value as ContributionMode)}
+            aria-label="Contribution entered as"
+            className="field w-auto"
+          >
+            {CONTRIBUTION_MODES.map(mode => (
+              <option key={mode.id} value={mode.id}>{mode.label}</option>
+            ))}
+          </select>
+        )}
+        </div>
         {errors.annualContribution && (
           <p className="field-error">{errors.annualContribution}</p>
         )}

@@ -1,7 +1,6 @@
 import { Assumptions, SpendingMode, SpendingStep } from '../types';
 import { NumberInput } from './NumberInput';
 import { Tooltip } from './Tooltip';
-import { SegmentedControl } from './SegmentedControl';
 import { Collapse } from './Collapse';
 import { DEFAULT_RETURN_SPREAD } from '../utils/returnScenarios';
 
@@ -18,8 +17,8 @@ interface AssumptionsFormProps {
 }
 
 const SPENDING_MODES: { id: SpendingMode; label: string }[] = [
-  { id: 'withdrawalRate', label: '% of portfolio' },
-  { id: 'amount', label: 'Amount I’ll spend' },
+  { id: 'withdrawalRate', label: 'A % of the portfolio (withdrawal rate)' },
+  { id: 'amount', label: 'An amount I’ll spend, after tax' },
 ];
 
 const roundToThousand = (value: number) => Math.round(value / 1000) * 1000;
@@ -139,15 +138,21 @@ export function AssumptionsForm({
         </div>
 
         <div className="border-t border-hair pt-3.5">
-          <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 mb-2.5">
-            <h4 className="text-ui font-semibold text-ink">Retirement spending</h4>
-            <SegmentedControl
-              options={SPENDING_MODES}
+          <h4 className="text-ui font-semibold text-ink mb-2.5">Retirement spending</h4>
+          <div className="mb-3">
+            <label className="field-label" htmlFor="spending-mode">
+              Spend each year
+            </label>
+            <select
+              id="spending-mode"
               value={amountMode ? 'amount' : 'withdrawalRate'}
-              onChange={setMode}
-              label="Retirement spending set by"
-              size="sm"
-            />
+              onChange={(e) => setMode(e.target.value as SpendingMode)}
+              className="field"
+            >
+              {SPENDING_MODES.map(mode => (
+                <option key={mode.id} value={mode.id}>{mode.label}</option>
+              ))}
+            </select>
           </div>
 
           {amountMode ? (
