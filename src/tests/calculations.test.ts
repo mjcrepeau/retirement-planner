@@ -28,6 +28,7 @@ import { checkContributionLimits } from '../countries/usa/contributionLimits';
 import { spendingAtAge } from '../utils/spending';
 import { calculateRequiredPortfolio } from '../utils/requiredPortfolio';
 import { applyReturnScenario, returnAdjustment } from '../utils/returnScenarios';
+import { employerSubAccountId, withEmployerSubAccounts } from '../utils/employerSubAccounts';
 import { getDefaultWithdrawalAge, getMaxWithdrawalAge } from '../utils/withdrawalDefaults';
 import { OAS_MAX_MONTHLY, OAS_CLAWBACK_THRESHOLD } from '../countries/canada/constants';
 import { calculateOASClawback, calculateCanadianRetirementBenefits } from '../countries/canada/benefits';
@@ -3033,6 +3034,85 @@ function testReturnScenarios(): void {
   assert(low < mid && mid < high, `Portfolio at retirement rises with returns (${low.toFixed(0)} < ${mid.toFixed(0)} < ${high.toFixed(0)})`);
 }
 
+function testRoth401kEmployerMoney(): void {
+  section('ROTH 401(K) EMPLOYER MONEY');
+
+  const roth: Account = {
+    id: 'roth401k',
+    name: 'Roth 401(k)',
+    type: 'roth_401k',
+    balance: 50000,
+    annualContribution: 0,
+    contributionGrowthRate: 0,
+    returnRate: 0,
+    contributionMode: 'salaryPercent',
+    contributionPercent: 0.06,
+    employer: { flatPercent: 0.03, matchTiers: [{ rate: 1, upToPercent: 0.06 }] },
+    withdrawalRules: { startAge: 60 },
+  };
+  const subId = employerSubAccountId('roth401k');
+
+  const expanded = withEmployerSubAccounts([roth]);
+  assert(expanded.length === 2 && expanded[1].id === subId, 'A Roth 401(k) with employer money gets a pre-tax balance');
+  assert(expanded[1].type === 'traditional_401k' && expanded[1].balance === 0, 'The employer balance is traditional and starts empty');
+  assert(expanded[1].withdrawalRules?.startAge === 60, 'It shares the Roth account’s withdrawal age');
+  assert(withEmployerSubAccounts([{ ...roth, employerContributionsRoth: true }]).length === 1, 'Roth employer contributions add no balance');
+  assert(withEmployerSubAccounts([{ ...roth, type: 'traditional_401k' }]).length === 1, 'Traditional 401(k)s are unchanged');
+  assert(withEmployerSubAccounts([{ ...roth, employer: undefined }]).length === 1, 'No employer money, no extra balance');
+
+  const profile: Profile = {
+    country: 'US', region: 'CA', currentAge: 60, retirementAge: 62, lifeExpectancy: 80,
+    filingStatus: 'single', stateTaxRate: 0, salary: 100000, salaryGrowthRate: 0,
+  };
+  const accum = calculateAccumulation(expanded, profile, usConfig);
+  const year0 = accum.yearlyBalances[0];
+  assertApprox(year0.contributions['roth401k'], 6000, 0.01, 'Your 6% goes to the Roth account');
+  assertApprox(year0.employerContributions['roth401k'], 0, 0.01, 'No employer money in the Roth account');
+  assertApprox(year0.employerContributions[subId], 9000, 0.01, 'The employer’s 9% goes to the pre-tax balance');
+  assertApprox(accum.finalBalances[subId], 18000, 0.01, 'Two years of employer money build the pre-tax balance');
+  assertApprox(accum.finalBalances['roth401k'], 62000, 0.01, 'The Roth balance grows only by your contributions');
+
+  const limits = checkContributionLimits(
+    expanded.map(a => (a.id === 'roth401k' ? { ...a, contributionPercent: 0.24 } : a)),
+    calculateAccumulation(
+      expanded.map(a => (a.id === 'roth401k' ? { ...a, contributionPercent: 0.24 } : a)),
+      { ...profile, salary: 300000 },
+      usConfig
+    ),
+    0
+  );
+  assert(
+    limits.some(issue => issue.kind === 'annualAdditions'),
+    'Employer money in the pre-tax balance counts toward the 415(c) total'
+  );
+
+  // A longer career so the employer balance is large enough to be taxed
+  // above the standard deduction once withdrawn.
+  const career: Profile = { ...profile, currentAge: 40, salary: 200000 };
+  const assumptions: Assumptions = { inflationRate: 0, safeWithdrawalRate: 0.04, retirementReturnRate: 0 };
+  const pretaxRun = calculateWithdrawals(
+    expanded,
+    career,
+    assumptions,
+    calculateAccumulation(expanded, career, usConfig),
+    usConfig,
+    []
+  );
+  const rothOnly = [{ ...roth, employerContributionsRoth: true }];
+  const rothRun = calculateWithdrawals(
+    rothOnly,
+    career,
+    assumptions,
+    calculateAccumulation(rothOnly, career, usConfig),
+    usConfig,
+    []
+  );
+  assert(
+    pretaxRun.lifetimeTaxesPaid > rothRun.lifetimeTaxesPaid,
+    'Pre-tax employer money is taxed when withdrawn; Roth employer money is not'
+  );
+}
+
 function runAllTests(): void {
   console.log('\n' + '🧪 RETIREMENT CALCULATOR MATH TESTS '.padEnd(60, '='));
   console.log('Running comprehensive tests on all calculations...\n');
@@ -3064,6 +3144,7 @@ function runAllTests(): void {
   testFixedIncomeStreams();
   testSpendingAmountMode();
   testReturnScenarios();
+  testRoth401kEmployerMoney();
 
   console.log('\n' + '='.repeat(60));
   console.log('TEST SUMMARY');

@@ -151,6 +151,13 @@ export interface Account {
   employerMatchPercent?: number; // as decimal
   employerMatchLimit?: number; // dollar amount
   hsaCoverage?: HsaCoverage; // HSA only: which annual limit applies
+  // Roth 401(k) only: true when the plan pays employer contributions as Roth.
+  // By default they go into a separate pre-tax balance, as in most plans.
+  employerContributionsRoth?: boolean;
+  // Set only on the generated pre-tax balance that holds a Roth 401(k)'s
+  // employer money (see withEmployerSubAccounts): the parent account's id.
+  // Never stored.
+  employerFundsFor?: string;
   withdrawalRules?: AccountWithdrawalRules;  // Optional for backwards compatibility
   // Taxable accounts only: amount originally invested (for capital gains).
   // Defaults to the full current balance when unset. Contributions made

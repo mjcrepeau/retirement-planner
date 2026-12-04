@@ -75,6 +75,14 @@ export function calculateAccumulation(
         ? calculateEmployerContribution(account, own, salary).total
         : 0;
     });
+    // A Roth 401(k)'s pre-tax employer money lands in its generated balance
+    // (withEmployerSubAccounts) rather than in the Roth account itself.
+    accounts.forEach(account => {
+      const parentId = account.employerFundsFor;
+      if (!parentId || !(parentId in employerContributions)) return;
+      employerContributions[account.id] = employerContributions[parentId];
+      employerContributions[parentId] = 0;
+    });
 
     yearlyBalances.push({
       age: profile.currentAge + i,

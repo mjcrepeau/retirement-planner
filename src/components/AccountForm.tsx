@@ -177,6 +177,7 @@ export function AccountForm({ account, profile, onSave, onCancel }: AccountFormP
       contributionMode,
       contributionPercent,
       hsaCoverage,
+      employerContributionsRoth,
       ...rest
     } = formData;
     const saved: Omit<Account, 'id'> = { ...rest };
@@ -185,6 +186,9 @@ export function AccountForm({ account, profile, onSave, onCancel }: AccountFormP
     }
     if (formData.type === 'hsa' && hsaCoverage) {
       saved.hsaCoverage = hsaCoverage;
+    }
+    if (formData.type === 'roth_401k' && employerContributionsRoth) {
+      saved.employerContributionsRoth = true;
     }
     if (workplace) {
       if (contributionMode === 'salaryPercent') {
@@ -487,6 +491,25 @@ export function AccountForm({ account, profile, onSave, onCancel }: AccountFormP
                 {formData.employer && ' Your salary-based formula is kept, but has no effect without a salary.'}
               </p>
             </>
+          )}
+          {formData.type === 'roth_401k' && (
+            <div className="mt-3">
+              <label className="field-label" htmlFor="employer-tax-treatment">
+                Employer money goes in as
+                <Tooltip text="Most plans pay employer contributions pre-tax, into a separate traditional balance that is taxed when withdrawn, even when your own contributions are Roth. Some plans now offer Roth employer contributions instead." />
+              </label>
+              <select
+                id="employer-tax-treatment"
+                value={formData.employerContributionsRoth ? 'roth' : 'pretax'}
+                onChange={(e) =>
+                  setFormData(prev => ({ ...prev, employerContributionsRoth: e.target.value === 'roth' }))
+                }
+                className="field"
+              >
+                <option value="pretax">Pre-tax, in a separate balance (most plans)</option>
+                <option value="roth">Roth (if your plan offers it)</option>
+              </select>
+            </div>
           )}
         </div>
       </Collapse>

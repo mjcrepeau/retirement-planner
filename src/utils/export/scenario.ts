@@ -15,9 +15,9 @@ export const SCENARIO_APP_ID = 'retirement-planner';
 // v2 added salary, percent-of-pay contributions, salary-based employer
 // contributions, HSA coverage and fixed (non-indexed) income streams. v3 added
 // the spending mode, amount and age steps, and the return scenario spreads.
-// Older files still load: every
-// field added since v1 is optional.
-export const SCENARIO_SCHEMA_VERSION = 3;
+// v4 added Roth employer contributions on Roth 401(k)s. Older files still
+// load: every field added since v1 is optional.
+export const SCENARIO_SCHEMA_VERSION = 4;
 
 export interface ScenarioFile {
   app: typeof SCENARIO_APP_ID;
@@ -206,6 +206,10 @@ function parseAccount(value: unknown, index: number): Account {
     contributionPercent: optionalNum(value.contributionPercent, `${label}.contributionPercent`),
     employer: parseEmployer(value.employer, `${label}.employer`),
     hsaCoverage: oneOf(value.hsaCoverage, ['self', 'family'] as const, `${label}.hsaCoverage`),
+    employerContributionsRoth: optionalBool(
+      value.employerContributionsRoth,
+      `${label}.employerContributionsRoth`
+    ),
     employerMatchPercent: optionalNum(
       value.employerMatchPercent,
       `${label}.employerMatchPercent`
