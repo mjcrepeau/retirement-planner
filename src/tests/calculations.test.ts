@@ -76,50 +76,50 @@ function testTaxCalculations(): void {
 
   console.log('\n--- Federal Income Tax (Married Filing Jointly) ---');
 
-  // Standard deduction is $32,200 for MFJ in 2026
-  // So taxable income = gross - 32200
+  // Standard deduction is $33,200 for MFJ in 2027
+  // So taxable income = gross - 33200
 
   // Test 1: Income fully covered by standard deduction
   const tax1 = calculateFederalIncomeTax(0, 'married_filing_jointly');
   assertApprox(tax1, 0, 0.01, 'Zero taxable income = $0 tax');
 
   // Test 2: Income in 10% bracket only
-  // 10% bracket: $0 - $24,800
+  // 10% bracket: $0 - $25,600
   // Tax on $20,000 = $20,000 * 0.10 = $2,000
   const tax2 = calculateFederalIncomeTax(20000, 'married_filing_jointly');
   assertApprox(tax2, 2000, 0.01, '$20k taxable income = $2,000 tax (10% bracket)');
 
   // Test 3: Income spanning 10% and 12% brackets
-  // 10% on first $24,800 = $2,480
-  // 12% on next $25,200 = $3,024
-  // Total = $5,504
+  // 10% on first $25,600 = $2,560
+  // 12% on next $24,400 = $2,928
+  // Total = $5,488
   const tax3 = calculateFederalIncomeTax(50000, 'married_filing_jointly');
-  assertApprox(tax3, 5504, 0.01, '$50k taxable income = $5,504 tax (10% + 12% brackets)');
+  assertApprox(tax3, 5488, 0.01, '$50k taxable income = $5,488 tax (10% + 12% brackets)');
 
-  // Test 4: Income in 12% bracket (top of 12% bracket is now $100,800)
-  // 10% on $24,800 = $2,480
-  // 12% on $75,200 ($100,000 - $24,800) = $9,024
-  // Total = $11,504
+  // Test 4: Income in 12% bracket (top of 12% bracket is now $104,050)
+  // 10% on $25,600 = $2,560
+  // 12% on $74,400 ($100,000 - $25,600) = $8,928
+  // Total = $11,488
   const tax4 = calculateFederalIncomeTax(100000, 'married_filing_jointly');
-  assertApprox(tax4, 11504, 0.01, '$100k taxable income = $11,504 tax');
+  assertApprox(tax4, 11488, 0.01, '$100k taxable income = $11,488 tax');
 
   console.log('\n--- Federal Income Tax (Single) ---');
 
-  // Single 10% bracket: $0 - $12,400
-  // Single 12% bracket: $12,400 - $50,400
+  // Single 10% bracket: $0 - $12,800
+  // Single 12% bracket: $12,800 - $52,025
   const tax5 = calculateFederalIncomeTax(30000, 'single');
-  // 10% on $12,400 = $1,240
-  // 12% on $17,600 = $2,112
-  // Total = $3,352
-  assertApprox(tax5, 3352, 0.01, '$30k taxable income (single) = $3,352 tax');
+  // 10% on $12,800 = $1,280
+  // 12% on $17,200 = $2,064
+  // Total = $3,344
+  assertApprox(tax5, 3344, 0.01, '$30k taxable income (single) = $3,344 tax');
 
   console.log('\n--- Standard Deduction ---');
 
   const stdMFJ = getStandardDeduction('married_filing_jointly');
-  assertApprox(stdMFJ, 32200, 0.01, 'MFJ standard deduction = $32,200');
+  assertApprox(stdMFJ, 33200, 0.01, 'MFJ standard deduction = $33,200');
 
   const stdSingle = getStandardDeduction('single');
-  assertApprox(stdSingle, 16100, 0.01, 'Single standard deduction = $16,100');
+  assertApprox(stdSingle, 16600, 0.01, 'Single standard deduction = $16,600');
 
   console.log('\n--- State Tax ---');
 
@@ -131,16 +131,16 @@ function testTaxCalculations(): void {
 
   console.log('\n--- Capital Gains Tax (MFJ) ---');
 
-  // 0% up to $98,900
-  // 15% from $98,900 to $613,700
+  // 0% up to $102,100
+  // 15% from $102,100 to $633,600
   const cgTax1 = calculateCapitalGainsTax(50000, 0, 'married_filing_jointly');
   assertApprox(cgTax1, 0, 0.01, '$50k capital gains with $0 other income = $0 (0% bracket)');
 
   const cgTax2 = calculateCapitalGainsTax(50000, 100000, 'married_filing_jointly');
-  // With $100k ordinary income, taxable = $67,800 after standard deduction
-  // Room in 0% bracket ($98,900): $31,100 of gains at 0%
-  // Remaining $18,900 at 15% = $2,835.00
-  assertApprox(cgTax2, 2835.00, 0.01, '$50k cap gains with $100k income (partial 0% bracket)');
+  // With $100k ordinary income, taxable = $66,800 after standard deduction
+  // Room in 0% bracket ($102,100): $35,300 of gains at 0%
+  // Remaining $14,700 at 15% = $2,205.00
+  assertApprox(cgTax2, 2205.00, 0.01, '$50k cap gains with $100k income (partial 0% bracket)');
 }
 
 // =============================================================================
@@ -707,47 +707,47 @@ function testCapitalGainsEdgeCases(): void {
 
   console.log('\n--- Capital gains with income below 0% bracket ---');
 
-  // MFJ: 0% rate up to $98,900
-  // With standard deduction of $32,200, ordinary income of $29,200 is below the
+  // MFJ: 0% rate up to $102,100
+  // With standard deduction of $33,200, ordinary income of $29,200 is below the
   // deduction, so taxable ordinary income = $0
   // All $50k of gains should be at 0%
   const cgTax1 = calculateCapitalGainsTax(50000, 29200, 'married_filing_jointly');
   assertApprox(cgTax1, 0, 0.01, '$50k gains with income below std deduction should be 0%');
 
-  // Income at $50,000 means taxable = $17,800
-  // Room in 0% bracket = $98,900 - $17,800 = $81,100
+  // Income at $50,000 means taxable = $16,800
+  // Room in 0% bracket = $102,100 - $16,800 = $85,300
   // $50k gains all at 0%
   const cgTax2 = calculateCapitalGainsTax(50000, 50000, 'married_filing_jointly');
   assertApprox(cgTax2, 0, 0.01, '$50k gains with $50k income (all gains in 0% bracket)');
 
   console.log('\n--- Capital gains spanning multiple brackets ---');
 
-  // Income of $120,000 (taxable = $87,800)
-  // Room in 0% bracket = $98,900 - $87,800 = $11,100
-  // $100k gains: $11,100 at 0%, $88,900 at 15%
-  // Expected: $88,900 * 0.15 = $13,335.00
+  // Income of $120,000 (taxable = $86,800)
+  // Room in 0% bracket = $102,100 - $86,800 = $15,300
+  // $100k gains: $15,300 at 0%, $84,700 at 15%
+  // Expected: $84,700 * 0.15 = $12,705.00
   const cgTax3 = calculateCapitalGainsTax(100000, 120000, 'married_filing_jointly');
-  assertApprox(cgTax3, 13335.00, 0.01, '$100k gains with $120k income (spanning 0%/15%)');
+  assertApprox(cgTax3, 12705.00, 0.01, '$100k gains with $120k income (spanning 0%/15%)');
 
   console.log('\n--- Capital gains at high income (20% bracket) ---');
 
-  // Income of $600,000 (taxable = $567,800)
-  // This is in the 15% bracket ($98,900 to $613,700)
-  // Room in 15% = $613,700 - $567,800 = $45,900
-  // $50k gains: $45,900 at 15%, $4,100 at 20%
-  // Expected: $45,900 * 0.15 + $4,100 * 0.20 = $6,885 + $820 = $7,705.00
-  const cgTax4 = calculateCapitalGainsTax(50000, 600000, 'married_filing_jointly');
-  assertApprox(cgTax4, 7705.00, 0.01, '$50k gains with $600k income (spanning 15%/20%)');
+  // Income of $620,000 (taxable = $586,800)
+  // This is in the 15% bracket ($102,100 to $633,600)
+  // Room in 15% = $633,600 - $586,800 = $46,800
+  // $50k gains: $46,800 at 15%, $3,200 at 20%
+  // Expected: $46,800 * 0.15 + $3,200 * 0.20 = $7,020 + $640 = $7,660.00
+  const cgTax4 = calculateCapitalGainsTax(50000, 620000, 'married_filing_jointly');
+  assertApprox(cgTax4, 7660.00, 0.01, '$50k gains with $620k income (spanning 15%/20%)');
 
   console.log('\n--- Single filer capital gains ---');
 
-  // Single: 0% up to $49,450, 15% to $545,500, 20% above
-  // Income $50k, taxable = $33,900
-  // Room in 0% = $49,450 - $33,900 = $15,550
-  // $30k gains: $15,550 at 0%, $14,450 at 15%
-  // Expected: $14,450 * 0.15 = $2,167.50
+  // Single: 0% up to $51,050, 15% to $563,200, 20% above
+  // Income $50k, taxable = $33,400
+  // Room in 0% = $51,050 - $33,400 = $17,650
+  // $30k gains: $17,650 at 0%, $12,350 at 15%
+  // Expected: $12,350 * 0.15 = $1,852.50
   const cgTax5 = calculateCapitalGainsTax(30000, 50000, 'single');
-  assertApprox(cgTax5, 2167.50, 0.01, '$30k gains with $50k income (single filer)');
+  assertApprox(cgTax5, 1852.50, 0.01, '$30k gains with $50k income (single filer)');
 
   console.log('\n--- Zero capital gains ---');
 
@@ -756,9 +756,9 @@ function testCapitalGainsEdgeCases(): void {
 
   console.log('\n--- Edge case: income exactly at bracket boundary ---');
 
-  // Income exactly at $98,900 + $32,200 = $131,100 (right at 0% cap gains max)
+  // Income exactly at $102,100 + $33,200 = $135,300 (right at 0% cap gains max)
   // Any gains would be at 15%
-  const cgTax7 = calculateCapitalGainsTax(10000, 131100, 'married_filing_jointly');
+  const cgTax7 = calculateCapitalGainsTax(10000, 135300, 'married_filing_jointly');
   assertApprox(cgTax7, 1500, 0.01, '$10k gains at exactly 0% bracket cap = $1,500 (15%)');
 }
 
@@ -804,9 +804,9 @@ function testWithdrawalStrategyDetails(): void {
 
   // Target spending is $20k (4% of $500k)
   // But the strategy should fill the 12% bracket
-  // Standard deduction: $32,200
-  // 12% bracket max: $100,800
-  // Total optimal: $32,200 + $100,800 = $133,000
+  // Standard deduction: $33,200
+  // 12% bracket max: $104,050
+  // Total optimal: $33,200 + $104,050 = $137,250
   // Since we only need $20k, withdrawal should be $20k (need-based, not bracket-filling beyond need)
   assertApprox(year1.totalWithdrawal, 20000, 1, 'Withdrawal matches target spending');
 
@@ -997,23 +997,23 @@ function testCostBasisTracking(): void {
   assertApprox(fullBasisTax, 0, 0.01, 'Full-basis withdrawal has no gains and no tax');
 
   // Exact check: a basis of 0 means 100% gains (not an "unknown" 50%).
-  // Single, $100k withdrawal, all gains: taxable = $100,000 - $16,100 =
-  // $83,900; ($83,900 - $49,450) @ 15% = $5,167.50
+  // Single, $100k withdrawal, all gains: taxable = $100,000 - $16,600 =
+  // $83,400; ($83,400 - $51,050) @ 15% = $4,852.50
   const singleProfile: Profile = { ...profile, filingStatus: 'single' };
   const zeroBasisSmall: Account = { ...taxableAccount, balance: 1000000, costBasis: 0 };
   const zeroBasisSmallResult = calculateWithdrawals(
     [zeroBasisSmall], singleProfile, { ...assumptions, safeWithdrawalRate: 0.10 },
     calculateAccumulation([zeroBasisSmall], singleProfile, usConfig), usConfig
   );
-  assertApprox(zeroBasisSmallResult.yearlyWithdrawals[0].federalTax, 5167.50, 0.01,
+  assertApprox(zeroBasisSmallResult.yearlyWithdrawals[0].federalTax, 4852.50, 0.01,
     'Zero basis: entire $100k withdrawal is taxed as gains');
 
   console.log('\n--- Early-access fallback uses pre-withdrawal gain ratio ---');
 
   // Taxable account not available until 70, so the whole $100k is drawn in
   // the step 7 early-access fallback. Basis $20k -> 80% gains = $80k.
-  // Single: taxable = $80,000 - $16,100 = $63,900;
-  // ($63,900 - $49,450) @ 15% = $2,167.50
+  // Single: taxable = $80,000 - $16,600 = $63,400;
+  // ($63,400 - $51,050) @ 15% = $1,852.50
   const lockedTaxable: Account = {
     ...taxableAccount,
     balance: 100000,
@@ -1026,7 +1026,7 @@ function testCostBasisTracking(): void {
   );
   assertApprox(lockedResult.yearlyWithdrawals[0].totalWithdrawal, 100000, 0.01,
     'Locked taxable account fully drawn via early-access fallback');
-  assertApprox(lockedResult.yearlyWithdrawals[0].federalTax, 2167.50, 0.01,
+  assertApprox(lockedResult.yearlyWithdrawals[0].federalTax, 1852.50, 0.01,
     'Early-access full drawdown taxes 80% of it as gains (ratio read before balance drops)');
 
   console.log('\n--- Contributions add to basis during accumulation ---');
@@ -1360,61 +1360,61 @@ function testTotalFederalTaxIntegration(): void {
 
   console.log('\n--- Combined ordinary income and capital gains ---');
 
-  // MFJ: std deduction $32,200
-  // $50k ordinary income -> taxable = $17,800 -> tax = $1,780 (10% bracket)
+  // MFJ: std deduction $33,200
+  // $50k ordinary income -> taxable = $16,800 -> tax = $1,680 (10% bracket)
   // Capital gains: $50k stacks on top
-  // Income base = $17,800, gains start here
-  // 0% bracket goes to $98,900, so $81,100 at 0%
+  // Income base = $16,800, gains start here
+  // 0% bracket goes to $102,100, so $85,300 at 0%
   // All $50k gains at 0%
-  // Total = $1,780 + $0 = $1,780
+  // Total = $1,680 + $0 = $1,680
   const tax1 = calculateTotalFederalTax(50000, 50000, 'married_filing_jointly');
-  assertApprox(tax1, 1780, 0.01, 'Ordinary $50k + Cap gains $50k (gains in 0% bracket)');
+  assertApprox(tax1, 1680, 0.01, 'Ordinary $50k + Cap gains $50k (gains in 0% bracket)');
 
   console.log('\n--- High income scenario ---');
 
-  // $200k ordinary income -> taxable = $167,800
-  // Tax: $24,800 @ 10% = $2,480
-  //      $76,000 @ 12% = $9,120
-  //      $67,000 @ 22% = $14,740
-  // Total ordinary tax = $26,340
-  // Capital gains $100k starts at $167,800
-  // 0% bracket ends at $98,900 (already passed)
+  // $200k ordinary income -> taxable = $166,800
+  // Tax: $25,600 @ 10% = $2,560
+  //      $78,450 @ 12% = $9,414
+  //      $62,750 @ 22% = $13,805
+  // Total ordinary tax = $25,779
+  // Capital gains $100k starts at $166,800
+  // 0% bracket ends at $102,100 (already passed)
   // All $100k at 15% = $15,000
-  // Total = $26,340 + $15,000 = $41,340
+  // Total = $25,779 + $15,000 = $40,779
   const tax2 = calculateTotalFederalTax(200000, 100000, 'married_filing_jointly');
-  assertApprox(tax2, 41340, 1, 'Ordinary $200k + Cap gains $100k');
+  assertApprox(tax2, 40779, 1, 'Ordinary $200k + Cap gains $100k');
 
   console.log('\n--- Only capital gains (no ordinary income) ---');
 
   // $0 ordinary income, $100k capital gains (MFJ)
-  // The unused $32,200 standard deduction offsets gains first (IRS Qualified
+  // The unused $33,200 standard deduction offsets gains first (IRS Qualified
   // Dividends and Capital Gain Tax Worksheet, line 1 = taxable income):
-  // taxable income = $100,000 - $32,200 = $67,800, all under the $98,900
+  // taxable income = $100,000 - $33,200 = $66,800, all under the $102,100
   // 0% threshold -> $0
   const tax3 = calculateTotalFederalTax(0, 100000, 'married_filing_jointly');
   assertApprox(tax3, 0, 0.01, 'Only $100k capital gains, no ordinary income (std deduction offsets gains)');
 
-  // Single, $0 ordinary, $60k gains: taxable income = $60,000 - $16,100 =
-  // $43,900, all under the $49,450 0% threshold -> $0
+  // Single, $0 ordinary, $60k gains: taxable income = $60,000 - $16,600 =
+  // $43,400, all under the $51,050 0% threshold -> $0
   const tax3b = calculateTotalFederalTax(0, 60000, 'single');
   assertApprox(tax3b, 0, 0.01, 'Single: $60k gains only, unused std deduction keeps all gains at 0%');
 
-  // Single, $0 ordinary, $100k gains: taxable = $83,900
-  // $49,450 at 0%, $34,450 at 15% = $5,167.50
+  // Single, $0 ordinary, $100k gains: taxable = $83,400
+  // $51,050 at 0%, $32,350 at 15% = $4,852.50
   const tax3c = calculateTotalFederalTax(0, 100000, 'single');
-  assertApprox(tax3c, 5167.50, 0.01, 'Single: $100k gains only, gains above 0% threshold at 15%');
+  assertApprox(tax3c, 4852.50, 0.01, 'Single: $100k gains only, gains above 0% threshold at 15%');
 
-  // Single, $10k ordinary (below the $16,100 deduction), $60k gains:
-  // $6,100 of deduction is left for gains -> taxable gains $53,900 from $0
-  // $49,450 at 0%, $4,450 at 15% = $667.50
+  // Single, $10k ordinary (below the $16,600 deduction), $60k gains:
+  // $6,600 of deduction is left for gains -> taxable gains $53,400 from $0
+  // $51,050 at 0%, $2,350 at 15% = $352.50
   const tax3d = calculateTotalFederalTax(10000, 60000, 'single');
-  assertApprox(tax3d, 667.50, 0.01, 'Single: leftover std deduction after ordinary income offsets gains');
+  assertApprox(tax3d, 352.50, 0.01, 'Single: leftover std deduction after ordinary income offsets gains');
 
   console.log('\n--- Standard deduction covers all ordinary ---');
 
-  // $29,200 ordinary (below the $32,200 std deduction), $50k gains
+  // $29,200 ordinary (below the $33,200 std deduction), $50k gains
   // Taxable ordinary = $0
-  // All gains at 0% (under $98,900 threshold)
+  // All gains at 0% (under $102,100 threshold)
   const tax4 = calculateTotalFederalTax(29200, 50000, 'married_filing_jointly');
   assertApprox(tax4, 0, 0.01, 'Ordinary below std deduction, gains in 0% bracket');
 }
@@ -1439,18 +1439,18 @@ function testCanadianCalculations(): void {
   console.log('\n--- Canadian Federal Tax Brackets ---');
 
   // Canadian federal tax on $50,000 income
-  // The basic personal amount ($16,452) is a non-refundable credit at the
-  // lowest rate (14%), not a deduction: credit = $16,452 * 0.14 = $2,303.28
-  // $50,000 * 0.14 = $7,000.00 - $2,303.28 = $4,696.72
+  // The basic personal amount ($16,879) is a non-refundable credit at the
+  // lowest rate (14%), not a deduction: credit = $16,879 * 0.14 = $2,363.06
+  // $50,000 * 0.14 = $7,000.00 - $2,363.06 = $4,636.94
   // (Below the first bracket top both methods agree.)
   const caTax1 = caConfig.calculateYearlyTaxes(50000, 0, caProfile).federalTax;
-  assertApprox(caTax1, 4696.72, 0.01, 'CA federal tax on $50k');
+  assertApprox(caTax1, 4636.94, 0.01, 'CA federal tax on $50k');
 
-  // $100,000: $58,523 @ 14% = $8,193.22; $41,477 @ 20.5% = $8,502.79
-  // $16,696.01 - $2,303.28 credit = $14,392.73
-  // (Deducting the BPA from income would wrongly give $13,323.35.)
+  // $100,000: $60,044 @ 14% = $8,406.16; $39,956 @ 20.5% = $8,190.98
+  // $16,597.14 - $2,363.06 credit = $14,234.08
+  // (Deducting the BPA from income would wrongly give $13,136.95.)
   const caTax100k = caConfig.calculateYearlyTaxes(100000, 0, caProfile).federalTax;
-  assertApprox(caTax100k, 14392.73, 0.01, 'CA federal tax on $100k applies BPA as a 14% credit');
+  assertApprox(caTax100k, 14234.08, 0.01, 'CA federal tax on $100k applies BPA as a 14% credit');
 
   // Credit is non-refundable: $10k income -> $1,400 tax - $2,303.28 -> $0
   const caTaxLow = caConfig.calculateYearlyTaxes(10000, 0, caProfile);
@@ -1560,23 +1560,23 @@ function testCanadianCalculations(): void {
 
   // CA target = top of the first (14%) federal bracket. The BPA is a credit,
   // so it does not push the bracket boundary out.
-  assertApprox(caConfig.getLowBracketFillTarget(), 58523, 0.01, 'CA bracket-fill target = top of 14% federal bracket');
+  assertApprox(caConfig.getLowBracketFillTarget(), 60044, 0.01, 'CA bracket-fill target = top of 14% federal bracket');
 
   // US targets: standard deduction + top of 12% bracket
-  assertApprox(usConfig.getLowBracketFillTarget('married_filing_jointly'), 133000, 0.01, 'US MFJ bracket-fill target = $32,200 + $100,800');
-  assertApprox(usConfig.getLowBracketFillTarget('single'), 66500, 0.01, 'US single bracket-fill target = $16,100 + $50,400');
+  assertApprox(usConfig.getLowBracketFillTarget('married_filing_jointly'), 137250, 0.01, 'US MFJ bracket-fill target = $33,200 + $104,050');
+  assertApprox(usConfig.getLowBracketFillTarget('single'), 68625, 0.01, 'US single bracket-fill target = $16,600 + $52,025');
 
   console.log('\n--- Canadian Capital Gains Stacking ---');
 
   // Ordinary income $60,000 + capital gains $20,000 (50% inclusion = $10,000 taxable)
   // Taxable income = $70,000 (ON)
-  // Federal: $58,523 @ 14% = $8,193.22; $11,477 @ 20.5% = $2,352.79
-  //          $10,546.01 - BPA credit ($16,452 * 14% = $2,303.28) = $8,242.73
-  // Ontario: $53,891 @ 5.05% = $2,721.50; $16,109 @ 9.15% = $1,473.97
-  //          $4,195.47 - BPA credit ($12,989 * 5.05% = $655.94) = $3,539.52
+  // Federal: $60,044 @ 14% = $8,406.16; $9,956 @ 20.5% = $2,040.98
+  //          $10,447.14 - BPA credit ($16,879 * 14% = $2,363.06) = $8,084.08
+  // Ontario: $55,023 @ 5.05% = $2,778.66; $14,977 @ 9.15% = $1,370.40
+  //          $4,149.06 - BPA credit ($13,261 * 5.05% = $669.68) = $3,479.38
   const caGainsTaxes = caConfig.calculateYearlyTaxes(60000, 20000, caProfile);
-  assertApprox(caGainsTaxes.federalTax, 8242.73, 0.01, 'CA federal tax on $60k ordinary + $20k gains (50% inclusion)');
-  assertApprox(caGainsTaxes.regionalTax, 3539.52, 0.01, 'CA Ontario tax on $60k ordinary + $20k gains (50% inclusion)');
+  assertApprox(caGainsTaxes.federalTax, 8084.08, 0.01, 'CA federal tax on $60k ordinary + $20k gains (50% inclusion)');
+  assertApprox(caGainsTaxes.regionalTax, 3479.38, 0.01, 'CA Ontario tax on $60k ordinary + $20k gains (50% inclusion)');
 
   console.log('\n--- OAS Clawback ---');
 
@@ -1727,18 +1727,18 @@ function testCanadaProvincialFidelity(): void {
   };
 
   // $150k ordinary income in Ontario:
-  // Brackets: $53,891 @ 5.05% + $53,894 @ 9.15% + $42,215 @ 11.16% = $12,363.99
-  // Less BPA credit $12,989 @ 5.05% = $655.94 -> basic ON tax $11,708.05
-  // Surtax (on tax after credits): 20% x ($11,708.05 - $5,818)
-  //   + 36% x ($11,708.05 - $7,446) = $1,178.01 + $1,534.34 = $2,712.35
-  // Total = $14,420.40
+  // Brackets: $55,023 @ 5.05% + $55,026 @ 9.15% + $39,951 @ 11.16% = $12,272.07
+  // Less BPA credit $13,261 @ 5.05% = $669.68 -> basic ON tax $11,602.39
+  // Surtax (on tax after credits): 20% x ($11,602.39 - $5,940)
+  //   + 36% x ($11,602.39 - $7,603) = $1,132.48 + $1,439.78 = $2,572.26
+  // Total = $14,174.65
   const onHigh = caConfig.calculateYearlyTaxes(150000, 0, onProfile);
-  assertApprox(onHigh.regionalTax, 14420.40, 0.5, 'ON provincial tax on $150k includes the surtax');
+  assertApprox(onHigh.regionalTax, 14174.65, 0.5, 'ON provincial tax on $150k includes the surtax');
 
-  // $70k income: basic ON tax ($3,539.52) is below the first surtax
+  // $70k income: basic ON tax ($3,479.38) is below the first surtax
   // threshold, so no surtax applies.
   const onLow = caConfig.calculateYearlyTaxes(70000, 0, onProfile);
-  assertApprox(onLow.regionalTax, 3539.52, 0.5, 'ON provincial tax below surtax thresholds has no surtax');
+  assertApprox(onLow.regionalTax, 3479.38, 0.5, 'ON provincial tax below surtax thresholds has no surtax');
 
   console.log('\n--- Quebec federal abatement ---');
 
@@ -2769,21 +2769,21 @@ function testContributionLimits(): void {
   const check = (accounts: Account[], p: Profile = profile, inflation = 0) =>
     checkContributionLimits(accounts, calculateAccumulation(accounts, p, usConfig), inflation);
 
-  assert(check([account('a', 'traditional_401k', 24500)]).length === 0, '$24,500 to a 401(k) is within the limit');
+  assert(check([account('a', 'traditional_401k', 25500)]).length === 0, '$25,500 to a 401(k) is within the limit');
   const over = check([account('a', 'traditional_401k', 20000), account('b', 'roth_401k', 10000)]);
   assert(
     over.length === 1 && over[0].kind === 'elective' && over[0].firstAge === 45,
     'Traditional and Roth 401(k)s share one limit: $30,000 is over this year'
   );
 
-  // $30,000 a year from age 45 is over until the age-50 catch-up ($32,500).
+  // $30,000 a year from age 45 is over until the age-50 catch-up ($34,000).
   const catchUp = check([account('a', 'traditional_401k', 30000)], { ...profile, currentAge: 49 });
   assert(catchUp.length === 1 && catchUp[0].firstAge === 49, 'Over at 49, before catch-up');
   assert(
     check([account('a', 'traditional_401k', 30000)], { ...profile, currentAge: 50 }).length === 0,
     'Within the limit from 50 with the catch-up'
   );
-  // $35,000 fits the 60–63 catch-up ($35,750) but not age 64's ($32,500).
+  // $35,000 fits the 60–63 catch-up ($37,250) but not age 64's ($34,000).
   const superCatchUp = check([account('a', 'traditional_401k', 35000)], { ...profile, currentAge: 60 });
   assert(
     superCatchUp.length === 1 && superCatchUp[0].firstAge === 64,
@@ -2791,14 +2791,14 @@ function testContributionLimits(): void {
   );
 
   const employerHeavy = check([
-    account('a', 'traditional_401k', 24500, {
+    account('a', 'traditional_401k', 25500, {
       employer: { flatPercent: 0.25, matchTiers: [{ rate: 1, upToPercent: 0.1 }] },
     }),
   ], { ...profile, salary: 200000, salaryGrowthRate: 0 });
   assert(
     employerHeavy.some(issue => issue.kind === 'annualAdditions') &&
       !employerHeavy.some(issue => issue.kind === 'elective'),
-    'Employer money counts toward the $72,000 total limit, not your own $24,500'
+    'Employer money counts toward the $75,000 total limit, not your own $25,500'
   );
 
   assert(
@@ -2817,13 +2817,13 @@ function testContributionLimits(): void {
 
   // Limits rise with inflation, so a contribution growing at inflation stays within it.
   const indexed = check(
-    [account('a', 'traditional_401k', 24500, { contributionGrowthRate: 0.03 })],
+    [account('a', 'traditional_401k', 25500, { contributionGrowthRate: 0.03 })],
     { ...profile, currentAge: 30 },
     0.03
   );
   assert(indexed.length === 0, 'Contributions growing with inflation stay within indexed limits');
   const outgrows = check(
-    [account('a', 'traditional_401k', 24500, { contributionGrowthRate: 0.05 })],
+    [account('a', 'traditional_401k', 25500, { contributionGrowthRate: 0.05 })],
     { ...profile, currentAge: 30 },
     0.03
   );

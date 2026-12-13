@@ -1,6 +1,6 @@
 import type { CountryConfig, AccountTypeConfig, Region, AccountGroup, PenaltyInfo } from '../index';
 import type { Profile } from '../../types';
-import { calculateTotalFederalTax, getStandardDeduction, calculateTaxableSocialSecurity } from './taxes';
+import { calculateTotalFederalTax, getStandardDeduction, getLowBracketFillTarget, calculateTaxableSocialSecurity } from './taxes';
 import { calculateSocialSecurityBenefits } from './benefits';
 import { calculateRMD } from './withdrawals';
 import { US_STATES, getRMDStartAge } from './constants';
@@ -124,9 +124,7 @@ export const USConfig: CountryConfig = {
 
   getLowBracketFillTarget: (filingStatus?: string): number => {
     // Standard deduction + top of the 12% bracket gives good tax efficiency
-    const standardDeduction = getStandardDeduction(filingStatus);
-    const bracket12Max = filingStatus === 'married_filing_jointly' ? 100800 : 50400;
-    return standardDeduction + bracket12Max;
+    return getLowBracketFillTarget(filingStatus);
   },
 
   getRegions: (): Region[] => {

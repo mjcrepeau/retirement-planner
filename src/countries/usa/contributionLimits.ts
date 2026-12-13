@@ -3,26 +3,26 @@ import { formatCurrency } from '../../utils/format';
 import { TAX_DATA_YEAR } from './constants';
 
 /**
- * IRS contribution limits for TAX_DATA_YEAR (2026: IRS Notice 2025-67 for
- * 401(k)/IRA, Rev. Proc. 2025-19 for HSA). Future years are indexed by the
+ * IRS contribution limits for TAX_DATA_YEAR (2027: IRS Notice 2026-66 for
+ * 401(k)/IRA, Rev. Proc. 2026-24 for HSA). Future years are indexed by the
  * assumed inflation rate, as the IRS indexes them (it also rounds them down
  * to $500 or $100 steps, which this ignores). The HSA catch-up is fixed in
  * law and is not indexed.
  */
 export const CONTRIBUTION_LIMITS = {
   /** 401(k) employee deferrals, traditional and Roth combined. */
-  elective: 24_500,
+  elective: 25_500,
   /** Catch-up on deferrals from age 50. */
-  catchUp50: 8_000,
+  catchUp50: 8_500,
   /** SECURE 2.0's higher catch-up at ages 60–63 (replaces the age-50 one). */
-  catchUp60to63: 11_250,
+  catchUp60to63: 11_750,
   /** Section 415(c): everything going into the plan, you and your employer. */
-  annualAdditions: 72_000,
+  annualAdditions: 75_000,
   /** IRA contributions, traditional and Roth combined. */
   ira: 7_500,
   iraCatchUp50: 1_100,
-  hsaSelf: 4_400,
-  hsaFamily: 8_750,
+  hsaSelf: 4_500,
+  hsaFamily: 9_000,
   hsaCatchUp55: 1_000,
 } as const;
 

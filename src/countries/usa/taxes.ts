@@ -22,6 +22,16 @@ export function getStandardDeduction(filingStatus?: string): number {
     : STANDARD_DEDUCTION_SINGLE;
 }
 
+/**
+ * Ordinary income that fills the standard deduction and the 12% bracket, in
+ * TAX_DATA_YEAR dollars: the bracket-fill target for traditional withdrawals.
+ */
+export function getLowBracketFillTarget(filingStatus?: string): number {
+  const bracket12 = getTaxBrackets(filingStatus).find(b => b.rate === 0.12);
+  if (!bracket12) throw new Error('No 12% bracket in the US tax brackets');
+  return getStandardDeduction(filingStatus) + bracket12.max;
+}
+
 export function getCapitalGainsBrackets(filingStatus?: string): TaxBracket[] {
   return filingStatus === 'married_filing_jointly'
     ? CAPITAL_GAINS_BRACKETS_MFJ
