@@ -51,6 +51,8 @@ export function withEmployerSubAccounts(accounts: Account[]): Account[] {
       returnRate: account.returnRate,
       withdrawalRules: account.withdrawalRules,
       employerFundsFor: account.id,
+      // Limits are per person: the employer money counts with its owner's.
+      ...(account.spouse ? { spouse: true } : {}),
     };
     return [account, subAccount];
   });

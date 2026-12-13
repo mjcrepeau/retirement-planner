@@ -715,6 +715,72 @@ function testScenarioSalaryFields(): void {
   );
 }
 
+function testScenarioCoupleFields(): void {
+  section('SCENARIO COUPLE FIELDS (v5)');
+
+  const accounts: Account[] = [
+    {
+      id: 'acc-spouse',
+      name: 'Spouse 401(k)',
+      type: 'traditional_401k',
+      balance: 80000,
+      annualContribution: 0,
+      contributionGrowthRate: 0,
+      returnRate: 0.07,
+      contributionMode: 'salaryPercent',
+      contributionPercent: 0.06,
+      salary: 90000,
+      salaryGrowthRate: 0.02,
+      contributionEndAge: 60,
+      spouse: true,
+    },
+  ];
+  const profile: Profile = { ...testProfile, incomeSplitting: true };
+  const scenario = buildScenario(
+    { country: 'US', profile, accounts, incomeStreams: testIncomeStreams, assumptions: testAssumptions },
+    FIXED_DATE
+  );
+  assertEqual(scenario.schemaVersion, 5, 'New files are format v5');
+  const result = parseScenario(JSON.stringify(scenario));
+  if (!result.ok) {
+    assert(false, `Couple fields parse cleanly (error: ${result.error})`);
+    return;
+  }
+  assertEqual(
+    JSON.stringify(result.scenario.accounts),
+    JSON.stringify(accounts),
+    'Account salary, raise, end age and spouse flag survive the round trip'
+  );
+  assertEqual(result.scenario.profile.incomeSplitting, true, 'Income splitting survives the round trip');
+
+  const older = parseScenario(
+    JSON.stringify({ ...scenario, schemaVersion: 4, profile: testProfile, accounts: testAccounts })
+  );
+  assert(older.ok, 'A v4 file still loads');
+  if (older.ok) {
+    assert(
+      older.scenario.accounts.every(a => a.spouse === undefined && a.salary === undefined && a.contributionEndAge === undefined) &&
+        older.scenario.profile.incomeSplitting === undefined,
+      'and leaves the new fields unset'
+    );
+  }
+
+  const rejects = (patch: Record<string, unknown>, description: string, inProfile = false) => {
+    const parsed = parseScenario(
+      JSON.stringify(
+        inProfile
+          ? { ...scenario, profile: { ...profile, ...patch } }
+          : { ...scenario, accounts: [{ ...accounts[0], ...patch }] }
+      )
+    );
+    assert(!parsed.ok, `${description} is rejected${parsed.ok ? '' : ` — "${parsed.error}"`}`);
+  };
+  rejects({ spouse: 'yes' }, 'A spouse flag that is not true or false');
+  rejects({ salary: '90k' }, 'An account salary that is not a number');
+  rejects({ contributionEndAge: 'sixty' }, 'An end age that is not a number');
+  rejects({ incomeSplitting: 'couple' }, 'An income-splitting flag that is not true or false', true);
+}
+
 function testScenarioSpendingFields(): void {
   section('SCENARIO SPENDING FIELDS');
 
@@ -990,6 +1056,7 @@ function runAllTests(): void {
   testRegionalTaxLabel();
   testScenarioRoundTrip();
   testScenarioDropsUnknownFields();
+  testScenarioCoupleFields();
   testScenarioValidation();
   testScenarioSalaryFields();
   testScenarioSpendingFields();

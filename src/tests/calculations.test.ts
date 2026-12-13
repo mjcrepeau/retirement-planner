@@ -3113,6 +3113,116 @@ function testRoth401kEmployerMoney(): void {
   );
 }
 
+function testCoupleAccountSettings(): void {
+  section('COUPLES: PER-ACCOUNT SALARY, END AGE AND LIMITS');
+
+  const profile: Profile = {
+    country: 'US', region: 'CA', currentAge: 40, retirementAge: 45, lifeExpectancy: 90,
+    filingStatus: 'married_filing_jointly', stateTaxRate: 0,
+  };
+  const base = (id: string, extra: Partial<Account> = {}): Account => ({
+    id, name: id, type: 'traditional_401k', balance: 0, annualContribution: 0,
+    contributionGrowthRate: 0, returnRate: 0, ...extra,
+  });
+  const percentOfPay: Partial<Account> = {
+    contributionMode: 'salaryPercent',
+    contributionPercent: 0.06,
+    employer: { flatPercent: 0, matchTiers: [{ rate: 0.5, upToPercent: 0.06 }] },
+  };
+
+  console.log('\n--- Salary for one account ---');
+  const spouse401k = base('spouse', { ...percentOfPay, salary: 90000, salaryGrowthRate: 0.1 });
+  const noProfileSalary = calculateAccumulation([spouse401k], profile, usConfig).yearlyBalances;
+  assertApprox(noProfileSalary[0].contributions['spouse'], 5400, 0.01, '6% of the account’s $90,000 with no profile salary');
+  assertApprox(noProfileSalary[0].employerContributions['spouse'], 2700, 0.01, 'The match uses the account’s salary');
+  assertApprox(noProfileSalary[1].contributions['spouse'], 5940, 0.01, 'The account’s own raise applies');
+  assertApprox(noProfileSalary[0].salary, 0, 0.01, 'The row’s salary stays the profile’s');
+
+  const mine = base('mine', percentOfPay);
+  const both = calculateAccumulation(
+    [mine, spouse401k],
+    { ...profile, salary: 200000, salaryGrowthRate: 0 },
+    usConfig
+  ).yearlyBalances;
+  assertApprox(both[0].contributions['mine'], 12000, 0.01, 'An account without its own salary uses the profile’s');
+  assertApprox(both[0].contributions['spouse'], 5400, 0.01, 'The spouse’s account still uses its own');
+  const inheritsRaise = calculateAccumulation(
+    [base('s', { ...percentOfPay, salary: 100000 })],
+    { ...profile, salary: 200000, salaryGrowthRate: 0.05 },
+    usConfig
+  ).yearlyBalances;
+  assertApprox(inheritsRaise[1].contributions['s'], 6300, 0.01, 'With no raise of its own, the account’s salary grows by the profile’s');
+
+  console.log('\n--- Contributions end before retirement ---');
+  const ending = base('ending', {
+    annualContribution: 10000, employerMatchPercent: 0.5, employerMatchLimit: 3000, contributionEndAge: 42,
+  });
+  const ended = calculateAccumulation([ending], profile, usConfig);
+  assertApprox(ended.yearlyBalances[1].contributions['ending'], 10000, 0.01, 'Contributing at 41');
+  assertApprox(ended.yearlyBalances[2].contributions['ending'], 0, 0.01, 'Nothing from 42');
+  assertApprox(ended.yearlyBalances[2].employerContributions['ending'], 0, 0.01, 'The employer stops too');
+  assertApprox(ended.totalAtRetirement, 26000, 0.01, 'Two years of $13,000, then no more');
+  const late = calculateAccumulation([{ ...ending, contributionEndAge: 70 }], profile, usConfig);
+  assertApprox(late.totalAtRetirement, 65000, 0.01, 'An end age past retirement changes nothing');
+  const unset = calculateAccumulation([{ ...ending, contributionEndAge: undefined }], profile, usConfig);
+  assertApprox(unset.totalAtRetirement, 65000, 0.01, 'No end age contributes to retirement');
+
+  const roth = base('roth', {
+    type: 'roth_401k', ...percentOfPay, salary: 100000, salaryGrowthRate: 0, contributionEndAge: 42, spouse: true,
+  });
+  const expanded = withEmployerSubAccounts([roth]);
+  const subId = employerSubAccountId('roth');
+  const rothRun = calculateAccumulation(expanded, profile, usConfig);
+  assertApprox(rothRun.finalBalances[subId], 6000, 0.01, 'A Roth 401(k)’s pre-tax employer balance stops with it');
+  assert(expanded[1].spouse === true, 'The generated employer balance belongs to the same person');
+
+  console.log('\n--- Limits per person ---');
+  const check = (accounts: Account[], p: Profile = profile) =>
+    checkContributionLimits(accounts, calculateAccumulation(accounts, p, usConfig), 0);
+  const two401ks = [base('a', { annualContribution: 24500 }), base('b', { annualContribution: 24500 })];
+  assert(check(two401ks).length === 1, 'Two full 401(k)s for one person are over the limit');
+  assert(
+    check([two401ks[0], { ...two401ks[1], spouse: true }]).length === 0,
+    'Marked as a spouse’s, each is within its own limit'
+  );
+  const spouseOver = check([two401ks[0], { ...two401ks[1], annualContribution: 30000, spouse: true }]);
+  assert(
+    spouseOver.length === 1 && spouseOver[0].accountIds.join() === 'b' && spouseOver[0].message.includes('spouse'),
+    'A spouse over their own limit is flagged as the spouse'
+  );
+  const iras = [
+    base('i1', { type: 'roth_ira', annualContribution: 7500 }),
+    base('i2', { type: 'roth_ira', annualContribution: 7500, spouse: true }),
+  ];
+  assert(check(iras).length === 0, 'Two IRAs at the limit, one each, are fine');
+
+  const hsa = (id: string, amount: number, extra: Partial<Account> = {}) =>
+    base(id, { type: 'hsa', annualContribution: amount, ...extra });
+  assert(
+    check([hsa('h1', 4400), hsa('h2', 4400, { spouse: true })]).length === 0,
+    'Self-only HSAs have a limit each'
+  );
+  const family = check([
+    hsa('h1', 6000, { hsaCoverage: 'family' }),
+    hsa('h2', 6000, { hsaCoverage: 'family', spouse: true }),
+  ]);
+  assert(
+    family.length === 1 && family[0].accountIds.length === 2 && family[0].message.includes('family'),
+    'Family coverage is one limit for both spouses: $12,000 is over $8,750'
+  );
+  assert(
+    check([hsa('h1', 4000, { hsaCoverage: 'family' }), hsa('h2', 4750, { hsaCoverage: 'family', spouse: true })]).length === 0,
+    'Splitting the family limit between two HSAs is fine'
+  );
+  assert(
+    check(
+      [hsa('h1', 5375, { hsaCoverage: 'family' }), hsa('h2', 5375, { hsaCoverage: 'family', spouse: true })],
+      { ...profile, currentAge: 55, retirementAge: 60 }
+    ).length === 0,
+    'From 55 the shared family limit includes a catch-up for each spouse'
+  );
+}
+
 function runAllTests(): void {
   console.log('\n' + '🧪 RETIREMENT CALCULATOR MATH TESTS '.padEnd(60, '='));
   console.log('Running comprehensive tests on all calculations...\n');
@@ -3145,6 +3255,7 @@ function runAllTests(): void {
   testSpendingAmountMode();
   testReturnScenarios();
   testRoth401kEmployerMoney();
+  testCoupleAccountSettings();
 
   console.log('\n' + '='.repeat(60));
   console.log('TEST SUMMARY');

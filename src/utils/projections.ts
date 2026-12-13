@@ -17,6 +17,25 @@ export function salaryForYear(profile: Profile, yearIndex: number): number {
 }
 
 /**
+ * The pay an account's percent-of-pay contribution and employer formula use
+ * in the year `yearIndex` years from now: the account's own salary when it
+ * has one (a spouse's 401(k)), otherwise the profile's.
+ */
+export function accountSalaryForYear(account: Account, profile: Profile, yearIndex: number): number {
+  if (account.salary === undefined || account.salary <= 0) return salaryForYear(profile, yearIndex);
+  const growth = account.salaryGrowthRate ?? profile.salaryGrowthRate ?? DEFAULT_SALARY_GROWTH;
+  return account.salary * Math.pow(1 + growth, yearIndex);
+}
+
+/**
+ * True when the account is still being contributed to at `age`: always,
+ * unless it sets an age at which contributions end.
+ */
+export function isContributingAt(account: Account, age: number): boolean {
+  return account.contributionEndAge === undefined || age < account.contributionEndAge;
+}
+
+/**
  * Your own contribution to an account in the year `yearIndex` years from now:
  * a share of that year's salary in percent-of-pay mode, otherwise the annual
  * amount grown by the contribution growth rate.
@@ -69,10 +88,12 @@ export function calculateAccumulation(
     const employerContributions: Record<string, number> = {};
 
     accounts.forEach(account => {
-      const own = working ? employeeContributionForYear(account, salary, i) : 0;
+      const contributing = working && isContributingAt(account, profile.currentAge + i);
+      const pay = contributing ? accountSalaryForYear(account, profile, i) : 0;
+      const own = contributing ? employeeContributionForYear(account, pay, i) : 0;
       contributions[account.id] = own;
-      employerContributions[account.id] = working
-        ? calculateEmployerContribution(account, own, salary).total
+      employerContributions[account.id] = contributing
+        ? calculateEmployerContribution(account, own, pay).total
         : 0;
     });
     // A Roth 401(k)'s pre-tax employer money lands in its generated balance
