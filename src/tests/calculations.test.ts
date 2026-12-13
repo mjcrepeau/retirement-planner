@@ -3223,6 +3223,92 @@ function testCoupleAccountSettings(): void {
   );
 }
 
+function testCanadianIncomeSplitting(): void {
+  section('CANADA: TAXED AS A COUPLE');
+
+  const single: Profile = { country: 'CA', currentAge: 64, retirementAge: 65, lifeExpectancy: 90, region: 'ON' };
+  const couple: Profile = { ...single, incomeSplitting: true };
+
+  const one = caConfig.calculateYearlyTaxes(120000, 20000, single);
+  const half = caConfig.calculateYearlyTaxes(60000, 10000, single);
+  const two = caConfig.calculateYearlyTaxes(120000, 20000, couple);
+  assertApprox(two.federalTax, half.federalTax * 2, 0.01, 'Federal tax is twice the tax on half the income');
+  assertApprox(two.regionalTax, half.regionalTax * 2, 0.01, 'Provincial tax is twice the tax on half the income');
+  assertApprox(two.taxableIncome, one.taxableIncome, 0.01, 'Taxable income is still the household total');
+  assert(
+    two.federalTax + two.regionalTax < one.federalTax + one.regionalTax,
+    'A couple pays less than one person on the same income'
+  );
+  const indexed = caConfig.calculateYearlyTaxes(120000, 0, couple, 1.5);
+  assertApprox(
+    indexed.federalTax,
+    caConfig.calculateYearlyTaxes(60000, 0, single, 1.5).federalTax * 2,
+    0.01,
+    'Indexed brackets apply to each half'
+  );
+  const quebec = caConfig.calculateYearlyTaxes(120000, 0, { ...couple, region: 'QC' });
+  assertApprox(
+    quebec.federalTax,
+    caConfig.calculateYearlyTaxes(60000, 0, { ...single, region: 'QC' }).federalTax * 2,
+    0.01,
+    'The Quebec abatement applies to each half'
+  );
+
+  assertApprox(
+    caConfig.getLowBracketFillTarget(undefined, couple),
+    caConfig.getLowBracketFillTarget(undefined, single) * 2,
+    0.01,
+    'A couple has two first brackets to fill'
+  );
+
+  // OAS recovery tax is per person: household income of 1.5× the threshold
+  // claws back one person's OAS but leaves each of two people under it.
+  const oasProfile: Profile = { ...single, socialSecurityBenefit: 0, secondaryBenefitStartAge: 65 };
+  const income = OAS_CLAWBACK_THRESHOLD * 1.5;
+  const total = (p: Profile) =>
+    calculateCanadianRetirementBenefits(p, 70, income).reduce((sum, b) => sum + b.annualAmount, 0);
+  assert(total(oasProfile) < OAS_MAX_MONTHLY * 12, 'One person at 1.5× the threshold loses some OAS');
+  assertApprox(
+    total({ ...oasProfile, incomeSplitting: true }),
+    OAS_MAX_MONTHLY * 12,
+    0.01,
+    'Split between two, neither is over the threshold'
+  );
+
+  // End to end: the same plan pays less lifetime tax as a couple, and a
+  // plan that never sets the flag is unaffected.
+  const accounts: Account[] = [{
+    id: 'rrsp', name: 'RRSP', type: 'rrsp', balance: 2000000, annualContribution: 0,
+    contributionGrowthRate: 0, returnRate: 0.05, withdrawalRules: { startAge: 65 },
+  }];
+  const assumptions: Assumptions = { inflationRate: 0.02, safeWithdrawalRate: 0.05, retirementReturnRate: 0.05 };
+  const run = (p: Profile) =>
+    calculateWithdrawals(accounts, p, assumptions, calculateAccumulation(accounts, p, caConfig), caConfig, []);
+  const singleRun = run(single);
+  const coupleRun = run(couple);
+  assert(
+    coupleRun.lifetimeTaxesPaid < singleRun.lifetimeTaxesPaid * 0.9,
+    'Lifetime tax is clearly lower taxed as a couple'
+  );
+  assertApprox(
+    run({ ...single, incomeSplitting: false }).lifetimeTaxesPaid,
+    singleRun.lifetimeTaxesPaid,
+    0.01,
+    'Switched off, it is the same as never set'
+  );
+  const usProfile: Profile = {
+    country: 'US', region: 'CA', currentAge: 64, retirementAge: 65, lifeExpectancy: 90,
+    filingStatus: 'single', stateTaxRate: 0,
+  };
+  const usTax = usConfig.calculateYearlyTaxes(120000, 0, usProfile);
+  assertApprox(
+    usConfig.calculateYearlyTaxes(120000, 0, { ...usProfile, incomeSplitting: true }).federalTax,
+    usTax.federalTax,
+    0.01,
+    'The flag does nothing in the US'
+  );
+}
+
 function runAllTests(): void {
   console.log('\n' + '🧪 RETIREMENT CALCULATOR MATH TESTS '.padEnd(60, '='));
   console.log('Running comprehensive tests on all calculations...\n');
@@ -3256,6 +3342,7 @@ function runAllTests(): void {
   testReturnScenarios();
   testRoth401kEmployerMoney();
   testCoupleAccountSettings();
+  testCanadianIncomeSplitting();
 
   console.log('\n' + '='.repeat(60));
   console.log('TEST SUMMARY');

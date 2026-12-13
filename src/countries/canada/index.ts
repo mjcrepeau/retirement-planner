@@ -117,10 +117,16 @@ export const CAConfig: CountryConfig = {
     profile: Profile,
     indexFactor: number = 1
   ): { federalTax: number; regionalTax: number; taxableIncome: number } => {
+    // A couple splitting income: two returns with half the income each, so
+    // the tax is twice the tax on half. Each return gets its own brackets
+    // and basic personal amount. An even split is the best case; the real
+    // rules limit what can be moved between spouses, mostly before 65.
+    const returns = profile.incomeSplitting ? 2 : 1;
+
     // Capital gains are included in taxable income at a flat 50% inclusion
     // rate and stack on top of ordinary income.
     const taxableCapitalGains = Math.max(0, capitalGains) * CAPITAL_GAINS_INCLUSION_RATE_DEFAULT;
-    const taxableIncome = ordinaryIncome + taxableCapitalGains;
+    const taxableIncome = (ordinaryIncome + taxableCapitalGains) / returns;
 
     // Federal and provincial brackets each apply their own basic personal
     // amount exactly once against the combined taxable income.
@@ -132,7 +138,11 @@ export const CAConfig: CountryConfig = {
       federalTax *= 1 - QUEBEC_ABATEMENT_RATE;
     }
 
-    return { federalTax, regionalTax, taxableIncome };
+    return {
+      federalTax: federalTax * returns,
+      regionalTax: regionalTax * returns,
+      taxableIncome: taxableIncome * returns,
+    };
   },
 
   getGovernmentBenefitTaxableRate: (): number => {
@@ -152,11 +162,12 @@ export const CAConfig: CountryConfig = {
     return governmentBenefitIncome + ssStreamIncome * 0.85;
   },
 
-  getLowBracketFillTarget: (): number => {
+  getLowBracketFillTarget: (_filingStatus?: string, profile?: Profile): number => {
     // Top of the first federal tax bracket. The basic personal amount is a
     // non-refundable credit, not a deduction, so it does not extend the
     // bracket: income up to this point is taxed at the lowest federal rate.
-    return FEDERAL_TAX_BRACKETS[0].max;
+    // A couple splitting income has two first brackets to fill.
+    return FEDERAL_TAX_BRACKETS[0].max * (profile?.incomeSplitting ? 2 : 1);
   },
 
   getRegions: (): Region[] => {

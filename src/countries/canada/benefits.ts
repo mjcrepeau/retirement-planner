@@ -133,8 +133,10 @@ export function calculateCanadianRetirementBenefits(
     const adjustedOASMonthly = calculateOASAdjustment(oasStartAge, oasBaseMonthly);
     const annualOAS = adjustedOASMonthly * 12;
 
-    // Calculate clawback
-    const clawback = calculateOASClawback(meansTestIncome, annualOAS);
+    // Calculate clawback. The recovery tax is per person: a couple splitting
+    // income is tested on half the household's income.
+    const ownIncome = profile.incomeSplitting ? meansTestIncome / 2 : meansTestIncome;
+    const clawback = calculateOASClawback(ownIncome, annualOAS);
     const netOAS = annualOAS - clawback;
 
     if (netOAS > 0) {
