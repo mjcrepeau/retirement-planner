@@ -13,6 +13,7 @@ import {
   getRMDStartAge,
 } from '../utils/constants';
 import { birthYearFromAge } from '../utils/withdrawalDefaults';
+import { getLowBracketFillTarget } from '../countries/usa/taxes';
 import { sortedSpendingSteps, spendsAmount } from '../utils/spending';
 import { RETURN_SCENARIO_LABELS, describeAdjustment } from '../utils/returnScenarios';
 import {
@@ -411,7 +412,7 @@ export function MethodologyPanel({ profile, assumptions }: MethodologyPanelProps
             </Step>
             <Step n={2} tone="pretax" title="Fill 12% tax bracket">
               Additional traditional withdrawals to fill the 12% bracket (up to{' '}
-              {formatCurrency(standardDeduction + (isMarried ? 100800 : 50400))} total ordinary income).
+              {formatCurrency(getLowBracketFillTarget(profile.filingStatus))} total ordinary income).
             </Step>
             <Step n={3} tone="roth" title="Roth accounts">
               Tax-free withdrawals for remaining spending needs.

@@ -70,14 +70,14 @@ The withdrawal algorithm follows a tax-efficient strategy:
 ### Tax Calculations
 
 #### United States
-- 2026 Federal income tax brackets (Single and Married Filing Jointly)
+- 2027 Federal income tax brackets (Single and Married Filing Jointly)
 - Long-term capital gains rates with 0%/15%/20% brackets
 - State tax rate configuration
 - Standard deduction applied automatically
 - Social Security taxation via the provisional-income phase-in (0–85% taxable; the thresholds are frozen by law, not indexed)
 
 #### Canada
-- 2026 Federal tax brackets with Basic Personal Amount
+- 2027 Federal tax brackets with Basic Personal Amount
 - Provincial tax rates for all provinces and territories
 - Capital gains inclusion rate (flat 50%, stacked on ordinary income)
 - CPP/OAS benefit integration
@@ -103,7 +103,7 @@ Full visibility into how every number is calculated:
 
 - **Methodology Tab**: Complete reference documentation including:
   - All formulas used in accumulation and withdrawal phases
-  - 2026 federal tax brackets (Single and MFJ)
+  - 2027 federal tax brackets (Single and MFJ)
   - Long-term capital gains rate tables
   - IRS Required Minimum Distribution (RMD) table
   - Tax-optimized withdrawal strategy explanation
@@ -295,7 +295,7 @@ For each year of retirement:
 - RMDs follow the IRS Uniform Lifetime Table
 - Income streams and government benefits grow with inflation, except income streams marked as fixed payments
 - Investment returns are per account while saving; in retirement every account earns the single retirement return rate
-- Tax brackets, deductions, and basic personal amounts are 2026 values, indexed to the assumed inflation rate in future years
+- Tax brackets, deductions, and basic personal amounts are 2027 values, indexed to the assumed inflation rate in future years
 - CPP and OAS are modeled as 100% taxable income; US Social Security follows the provisional-income phase-in (0–85% taxable)
 - The spending target is pre-tax; taxes are paid out of withdrawals rather than added on top
 - RMD/RRIF withdrawals in excess of the spending need are counted as income for that year rather than reinvested

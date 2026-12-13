@@ -15,6 +15,7 @@ import {
   getStandardDeduction,
 } from './taxes';
 import { getRMDDivisor, getRMDStartAge } from './constants';
+import { getLowBracketFillTarget as getUSLowBracketFillTarget } from '../countries/usa/taxes';
 import type { CountryConfig } from '../countries';
 import { calculatePenalties, type AccountWithdrawal } from './penaltyCalculator';
 import { getDefaultWithdrawalAge, birthYearFromAge } from './withdrawalDefaults';
@@ -562,7 +563,7 @@ function performTaxOptimizedWithdrawal(
   const filingStatus = profile.filingStatus || 'single';
   const baseFillTarget = countryConfig
     ? countryConfig.getLowBracketFillTarget(filingStatus, profile)
-    : getStandardDeduction(filingStatus) + (filingStatus === 'married_filing_jointly' ? 100800 : 50400);
+    : getUSLowBracketFillTarget(filingStatus);
   const targetOrdinaryIncome = baseFillTarget * inflationMultiplier;
   const currentOrdinaryIncome = result.traditionalWithdrawal +
     (nonPortfolioTaxableIncome || 0);

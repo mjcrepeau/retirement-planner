@@ -237,7 +237,7 @@ export function ProfileForm({ profile, onChange }: ProfileFormProps) {
             <div>
               <label className="field-label">
                 Annual benefit (today's $)
-                <Tooltip text="Your estimated annual OAS benefit in today's dollars. Max is ~$8,900/year in 2026." />
+                <Tooltip text="Your estimated annual OAS benefit in today's dollars. Max is ~$9,200/year in 2027." />
               </label>
               <NumberInput
                 value={profile.secondaryBenefitAmount || 0}
