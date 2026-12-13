@@ -344,11 +344,26 @@ export function MethodologyPanel({ profile, assumptions }: MethodologyPanelProps
                 401(k) deferrals across all your 401(k)s, total 401(k) additions from you and your employer, IRA
                 contributions across all your IRAs, and HSA contributions for your coverage, with catch-ups from
                 age 50 (higher at 60–63 for 401(k)s) and from 55 for HSAs. Contributions over a limit are flagged
-                under Investment accounts but still projected as entered. Limits are per person, so a couple's
-                combined accounts can read as over the limit when each spouse is within their own.
+                under Investment accounts but still projected as entered. Limits are per person: accounts marked
+                as your spouse's (under Advanced on the account) are checked against their own limits, apart from
+                yours. An HSA on family coverage is the exception, where both spouses' HSAs share the one family
+                limit. Catch-up ages use your age for both of you.
               </p>
             </Subsection>
           )}
+
+          <Subsection title="Couples">
+            <p>
+              The plan is one household on one timeline, told in your age. A spouse's accounts are added like any
+              others, with three settings under Advanced on the account for where they differ. A workplace account
+              can have its own salary and raise, so its share-of-pay contribution and employer contributions use
+              your spouse's pay instead of yours. Any account can stop taking contributions at an age before
+              retirement, for a spouse who stops working first; the age is yours in that year.
+              {isCanada
+                ? ' Tax can be worked out for a couple rather than one person, as described under Tax calculations.'
+                : ' And an account can be marked as your spouse’s, which only changes how contribution limits are checked. Tax follows your filing status.'}
+            </p>
+          </Subsection>
         </div>
       </Section>
 
@@ -461,6 +476,13 @@ export function MethodologyPanel({ profile, assumptions }: MethodologyPanelProps
                   CPP and OAS are 100% taxable. Progressive federal brackets are applied to taxable income, then the{' '}
                   {formatCurrency(CA_BASIC_PERSONAL, currency)} basic personal amount is applied as a non-refundable
                   credit at the lowest rate (worth {formatCurrency(CA_BASIC_PERSONAL * caLowestFederalRate, currency)}).
+                </p>
+                <Formula>Taxed as a couple: tax = 2 × tax on half the household's taxable income</Formula>
+                <p className="mt-2.5">
+                  With “Taxed as” set to a couple under Personal profile, federal and provincial tax are worked out
+                  as two returns with half the income each, so each gets its own brackets and basic personal amount.
+                  The withdrawal strategy fills two first brackets, and the OAS clawback is tested on half the
+                  income. An even split is an assumption, not a model of each spouse's income.
                 </p>
               </>
             ) : (
@@ -694,8 +716,21 @@ export function MethodologyPanel({ profile, assumptions }: MethodologyPanelProps
             assumed to grow with your inflation assumption in future years (both countries index them to inflation by
             law).
           </li>
+          <li>
+            A couple is modeled as one household on your timeline: retirement age is when withdrawals begin for both
+            of you, a spouse's {isCanada ? 'RRIF minimums' : 'required minimum distributions, early-withdrawal penalties and catch-up contributions'} are
+            timed by your age, and nothing changes when one of you dies (no survivor benefits, no change in
+            {isCanada ? ' tax' : ' filing status'} or spending).
+          </li>
           {isCanada ? (
             <>
+              <li>
+                Taxed as a couple, tax is twice the tax on half the household's income, and the OAS clawback is
+                tested on half. That is the best case: real pension income splitting covers RRIF and pension income
+                from 65, not CPP, OAS or capital gains, so tax can be understated, mostly before 65 or when one
+                spouse has most of the income. A spouse's CPP and OAS are entered as income streams, and no
+                clawback is applied to them.
+              </li>
               <li>CPP and OAS benefits are fully (100%) taxable.</li>
               <li>
                 OAS clawback is based on the prior year's simulated taxable income (the first retirement year is

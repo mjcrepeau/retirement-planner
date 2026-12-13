@@ -14,6 +14,7 @@ import { calculateWithdrawals } from '../utils/withdrawals';
 import { inflationFactor, presentValue } from '../utils/export/realDollars';
 import { csvFilename, toCsv } from '../utils/export/csv';
 import {
+  buildAccountsTable,
   buildAccumulationTable,
   buildExportMeta,
   buildWithdrawalTable,
@@ -775,6 +776,20 @@ function testScenarioCoupleFields(): void {
     );
     assert(!parsed.ok, `${description} is rejected${parsed.ok ? '' : ` — "${parsed.error}"`}`);
   };
+  const table = buildAccountsTable(accounts, meta, calculateAccumulation(accounts, testProfile, usConfig));
+  const keys = table.columns.map(column => column.key);
+  assert(
+    keys.includes('ownSalary') && keys.includes('contributionEndAge'),
+    'The accounts table shows own salary and end age when an account sets them'
+  );
+  assert(String(table.rows[0].type).includes('spouse'), 'and marks a spouse’s account');
+  assertEqual(table.rows[0].contributionPercent, 0.06, 'Percent of pay shows with only an account salary');
+  const plainKeys = buildAccountsTable(testAccounts, meta).columns.map(column => column.key);
+  assert(
+    !plainKeys.includes('ownSalary') && !plainKeys.includes('contributionEndAge'),
+    'A plan without them keeps the usual columns'
+  );
+
   rejects({ spouse: 'yes' }, 'A spouse flag that is not true or false');
   rejects({ salary: '90k' }, 'An account salary that is not a number');
   rejects({ contributionEndAge: 'sixty' }, 'An end age that is not a number');
