@@ -171,7 +171,12 @@ export function PrintReport({
             {/* US state tax is a flat rate the user enters; `region` is an
                 unused default there, so print the rate the engine applies. */}
             {country === 'CA' ? (
-              <Field label="Province" value={profile.region} />
+              <>
+                <Field label="Province" value={profile.region} />
+                {profile.incomeSplitting && (
+                  <Field label="Taxed as" value="A couple, splitting income" />
+                )}
+              </>
             ) : (
               <Field label="State tax rate" value={percent(profile.stateTaxRate ?? 0)} />
             )}

@@ -15,9 +15,11 @@ export const SCENARIO_APP_ID = 'retirement-planner';
 // v2 added salary, percent-of-pay contributions, salary-based employer
 // contributions, HSA coverage and fixed (non-indexed) income streams. v3 added
 // the spending mode, amount and age steps, and the return scenario spreads.
-// v4 added Roth employer contributions on Roth 401(k)s. Older files still
-// load: every field added since v1 is optional.
-export const SCENARIO_SCHEMA_VERSION = 4;
+// v4 added Roth employer contributions on Roth 401(k)s.
+// v5 added per-account salary, contribution end age and spouse flag, and
+// Canada's income splitting. Older files still load: every field added
+// since v1 is optional.
+export const SCENARIO_SCHEMA_VERSION = 5;
 
 export interface ScenarioFile {
   app: typeof SCENARIO_APP_ID;
@@ -167,6 +169,7 @@ function parseProfile(value: unknown, country: CountryCode): Profile {
     ),
     salary: optionalNum(value.salary, 'profile.salary'),
     salaryGrowthRate: optionalNum(value.salaryGrowthRate, 'profile.salaryGrowthRate'),
+    incomeSplitting: optionalBool(value.incomeSplitting, 'profile.incomeSplitting'),
   };
 }
 
@@ -206,6 +209,10 @@ function parseAccount(value: unknown, index: number): Account {
     contributionPercent: optionalNum(value.contributionPercent, `${label}.contributionPercent`),
     employer: parseEmployer(value.employer, `${label}.employer`),
     hsaCoverage: oneOf(value.hsaCoverage, ['self', 'family'] as const, `${label}.hsaCoverage`),
+    salary: optionalNum(value.salary, `${label}.salary`),
+    salaryGrowthRate: optionalNum(value.salaryGrowthRate, `${label}.salaryGrowthRate`),
+    contributionEndAge: optionalNum(value.contributionEndAge, `${label}.contributionEndAge`),
+    spouse: optionalBool(value.spouse, `${label}.spouse`),
     employerContributionsRoth: optionalBool(
       value.employerContributionsRoth,
       `${label}.employerContributionsRoth`

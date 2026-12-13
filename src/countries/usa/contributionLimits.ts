@@ -35,11 +35,28 @@ const GROUPS: Record<LimitKind, AccountType[]> = {
   hsa: ['hsa'],
 };
 
-const DESCRIPTIONS: Record<LimitKind, string> = {
-  elective: 'Your 401(k) contributions',
-  annualAdditions: 'Total 401(k) contributions, yours plus your employer’s,',
-  ira: 'Your IRA contributions',
-  hsa: 'Your HSA contributions',
+type Owner = 'self' | 'spouse' | 'family';
+
+const DESCRIPTIONS: Record<Owner, Record<LimitKind, string>> = {
+  self: {
+    elective: 'Your 401(k) contributions',
+    annualAdditions: 'Total 401(k) contributions, yours plus your employer’s,',
+    ira: 'Your IRA contributions',
+    hsa: 'Your HSA contributions',
+  },
+  spouse: {
+    elective: 'Your spouse’s 401(k) contributions',
+    annualAdditions: 'Total contributions to your spouse’s 401(k), theirs plus their employer’s,',
+    ira: 'Your spouse’s IRA contributions',
+    hsa: 'Your spouse’s HSA contributions',
+  },
+  // Only the HSA family limit is shared between two people.
+  family: {
+    elective: '',
+    annualAdditions: '',
+    ira: '',
+    hsa: 'Your family’s HSA contributions',
+  },
 };
 
 function deferralCatchUp(age: number): number {
@@ -83,12 +100,43 @@ export interface ContributionLimitIssue {
   message: string;
 }
 
+interface LimitGroup {
+  owner: Owner;
+  accounts: Account[];
+  /** How many people's HSA catch-ups the group's limit includes. */
+  people: number;
+}
+
+/**
+ * The sets of accounts that share one limit of a kind. Limits are per
+ * person, so your accounts and those marked as a spouse's are checked apart.
+ * The exception is an HSA on family coverage: the family limit is one amount
+ * for both spouses, so their HSAs are checked together (each still has their
+ * own catch-up).
+ */
+function limitGroups(kind: LimitKind, accounts: Account[]): LimitGroup[] {
+  const covered = accounts.filter(account => GROUPS[kind].includes(account.type));
+  const mine = covered.filter(account => !account.spouse);
+  const spouses = covered.filter(account => account.spouse);
+  const sharedFamilyLimit =
+    kind === 'hsa' &&
+    mine.length > 0 &&
+    spouses.length > 0 &&
+    covered.some(account => account.hsaCoverage === 'family');
+  if (sharedFamilyLimit) return [{ owner: 'family', accounts: covered, people: 2 }];
+  const groups: LimitGroup[] = [
+    { owner: 'self', accounts: mine, people: 1 },
+    { owner: 'spouse', accounts: spouses, people: 1 },
+  ];
+  return groups.filter(group => group.accounts.length > 0);
+}
+
 /**
  * Check every working year of the projection against the IRS limits and
- * report, per limit, the first year contributions exceed it. Limits are per
- * person and shared across accounts of a kind, so each check totals every
- * account it covers. The planner models one person: a couple's separate
- * limits would read as one person over the limit.
+ * report, per limit and per person, the first year contributions exceed it.
+ * A limit is shared across a person's accounts of a kind, so each check
+ * totals every account it covers. Accounts marked `spouse` are the spouse's;
+ * the rest are yours. Catch-up ages use the plan's age for both people.
  */
 export function checkContributionLimits(
   accounts: Account[],
@@ -101,56 +149,65 @@ export function checkContributionLimits(
   const startAge = years[0].age;
 
   (Object.keys(GROUPS) as LimitKind[]).forEach(kind => {
-    const covered = accounts.filter(account => GROUPS[kind].includes(account.type));
-    if (covered.length === 0) return;
-    const coverage: HsaCoverage = covered.some(a => a.hsaCoverage === 'family') ? 'family' : 'self';
+    limitGroups(kind, accounts).forEach(({ owner, accounts: covered, people }) => {
+      const coverage: HsaCoverage = covered.some(a => a.hsaCoverage === 'family') ? 'family' : 'self';
 
-    for (const year of years) {
-      const factor = Math.pow(1 + inflationRate, year.age - startAge);
-      const nominal = covered.reduce(
-        (sum, account) =>
-          sum +
-          (year.contributions[account.id] || 0) +
-          (kind === 'annualAdditions' ? year.employerContributions[account.id] || 0 : 0),
-        0
-      );
-      if (nominal <= 0) continue;
-      const nominalLimit =
-        limitAtAge(kind, year.age, coverage) * factor + (kind === 'hsa' ? hsaCatchUp(year.age) : 0);
-      // A dollar of slack keeps contributions set exactly at the limit quiet.
-      if (nominal > nominalLimit + 1) {
-        const amount = nominal / factor;
-        const limit = nominalLimit / factor;
-        const when = year.age === startAge ? 'this year' : `from age ${year.age}`;
-        issues.push({
-          kind,
-          accountIds: covered.map(a => a.id),
-          firstAge: year.age,
-          amount,
-          limit,
-          message: `${DESCRIPTIONS[kind]} (${formatCurrency(amount)}) exceed the ${formatCurrency(limit)} IRS limit ${when}, in today’s dollars.`,
-        });
-        break;
+      for (const year of years) {
+        const factor = Math.pow(1 + inflationRate, year.age - startAge);
+        const nominal = covered.reduce(
+          (sum, account) =>
+            sum +
+            (year.contributions[account.id] || 0) +
+            (kind === 'annualAdditions' ? year.employerContributions[account.id] || 0 : 0),
+          0
+        );
+        if (nominal <= 0) continue;
+        const nominalLimit =
+          limitAtAge(kind, year.age, coverage) * factor +
+          (kind === 'hsa' ? hsaCatchUp(year.age) * people : 0);
+        // A dollar of slack keeps contributions set exactly at the limit quiet.
+        if (nominal > nominalLimit + 1) {
+          const amount = nominal / factor;
+          const limit = nominalLimit / factor;
+          const when = year.age === startAge ? 'this year' : `from age ${year.age}`;
+          issues.push({
+            kind,
+            accountIds: covered.map(a => a.id),
+            firstAge: year.age,
+            amount,
+            limit,
+            message: `${DESCRIPTIONS[owner][kind]} (${formatCurrency(amount)}) exceed the ${formatCurrency(limit)} IRS limit ${when}, in today’s dollars.`,
+          });
+          break;
+        }
       }
-    }
+    });
   });
 
   return issues;
 }
 
 /** A one-line summary of the limits that apply to an account type, for hints. */
-export function describeLimits(type: AccountType, hsaCoverage: HsaCoverage = 'self'): string | null {
+export function describeLimits(
+  type: AccountType,
+  hsaCoverage: HsaCoverage = 'self',
+  owner: 'self' | 'spouse' = 'self'
+): string | null {
   const L = CONTRIBUTION_LIMITS;
   const fmt = formatCurrency;
+  const spouse = owner === 'spouse';
   if (type === 'traditional_401k' || type === 'roth_401k') {
-    return `${TAX_DATA_YEAR} limit: ${fmt(L.elective)} of your own (plus ${fmt(L.catchUp50)} from 50, ${fmt(L.catchUp60to63)} at 60–63), shared with any other 401(k). Yours plus your employer’s: ${fmt(L.annualAdditions)}.`;
+    return spouse
+      ? `${TAX_DATA_YEAR} limit: ${fmt(L.elective)} from your spouse (plus ${fmt(L.catchUp50)} from 50, ${fmt(L.catchUp60to63)} at 60–63), shared with any other 401(k) of theirs. Theirs plus their employer’s: ${fmt(L.annualAdditions)}.`
+      : `${TAX_DATA_YEAR} limit: ${fmt(L.elective)} of your own (plus ${fmt(L.catchUp50)} from 50, ${fmt(L.catchUp60to63)} at 60–63), shared with any other 401(k). Yours plus your employer’s: ${fmt(L.annualAdditions)}.`;
   }
   if (type === 'traditional_ira' || type === 'roth_ira') {
-    return `${TAX_DATA_YEAR} limit: ${fmt(L.ira)} across all IRAs (plus ${fmt(L.iraCatchUp50)} from 50).`;
+    return `${TAX_DATA_YEAR} limit: ${fmt(L.ira)} across all ${spouse ? 'their ' : ''}IRAs (plus ${fmt(L.iraCatchUp50)} from 50).`;
   }
   if (type === 'hsa') {
     const base = hsaCoverage === 'family' ? L.hsaFamily : L.hsaSelf;
-    return `${TAX_DATA_YEAR} limit: ${fmt(base)} for ${hsaCoverage === 'family' ? 'family' : 'self-only'} coverage (plus ${fmt(L.hsaCatchUp55)} from 55).`;
+    const shared = spouse && hsaCoverage === 'family' ? ', shared with any HSA of yours' : '';
+    return `${TAX_DATA_YEAR} limit: ${fmt(base)} for ${hsaCoverage === 'family' ? 'family' : 'self-only'} coverage${shared} (plus ${fmt(L.hsaCatchUp55)} from 55).`;
   }
   return null;
 }

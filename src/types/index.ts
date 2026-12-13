@@ -151,6 +151,17 @@ export interface Account {
   employerMatchPercent?: number; // as decimal
   employerMatchLimit?: number; // dollar amount
   hsaCoverage?: HsaCoverage; // HSA only: which annual limit applies
+  // Workplace accounts only: the pay this account's percent-of-pay
+  // contribution and employer formula use, and its yearly raise, in place of
+  // Profile.salary / Profile.salaryGrowthRate (a spouse's 401(k), a second job).
+  salary?: number;
+  salaryGrowthRate?: number; // as decimal
+  // Your and the employer's contributions stop from this age (the plan's
+  // age), e.g. a spouse who retires first. Ignored at or past retirement age.
+  contributionEndAge?: number;
+  // The account is a spouse's. Only groups the contribution-limit checks,
+  // which are per person; everything else treats the plan as one household.
+  spouse?: boolean;
   // Roth 401(k) only: true when the plan pays employer contributions as Roth.
   // By default they go into a separate pre-tax balance, as in most plans.
   employerContributionsRoth?: boolean;
@@ -182,6 +193,10 @@ export interface Profile {
   // contributions; ignored when unset or 0.
   salary?: number;
   salaryGrowthRate?: number; // as decimal
+  // Canada only: tax the household as two people with equal incomes (tax on
+  // half the income, doubled) instead of one. An even-split assumption, not
+  // a model of two people.
+  incomeSplitting?: boolean;
 }
 
 /**

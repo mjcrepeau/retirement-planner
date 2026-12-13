@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import { Collapse } from './Collapse';
 import {
   Account,
@@ -14,6 +14,7 @@ import {
 import { NumberInput } from './NumberInput';
 import { EmployerContributionFields } from './EmployerContributionFields';
 import { formatCurrency } from '../utils/format';
+import { DEFAULT_SALARY_GROWTH } from '../utils/constants';
 import {
   acceptsEmployerContributions,
   convertLegacyMatch,
@@ -56,18 +57,22 @@ const defaultAccount: Omit<Account, 'id'> = {
 export function AccountForm({ account, profile, onSave, onCancel }: AccountFormProps) {
   const { config: countryConfig, country } = useCountry();
   const currency = country === 'CA' ? 'CAD' : 'USD';
-  const salary = profile.salary ?? 0;
-  const hasSalary = salary > 0;
+  // A workplace account can carry its own salary (a spouse's, a second
+  // job's); otherwise it uses the profile's.
+  const initialSalary =
+    account && acceptsEmployerContributions(account) && (account.salary ?? 0) > 0
+      ? account.salary ?? 0
+      : profile.salary ?? 0;
 
   // An account saved with the older match ("50% of my contribution, up to
   // $3,000") is shown as the equivalent salary-based formula once a salary is
   // entered, and saved in that form.
   const [convertedLegacy] = useState(
     () =>
-      hasSalary &&
+      initialSalary > 0 &&
       !!account &&
       !account.employer &&
-      convertLegacyMatch(account, salary) !== undefined
+      convertLegacyMatch(account, initialSalary) !== undefined
   );
 
   // Initialize form data from account prop (component is re-mounted with key when account changes)
@@ -75,8 +80,8 @@ export function AccountForm({ account, profile, onSave, onCancel }: AccountFormP
     if (account) {
       const { id: _id, ...rest } = account;
       void _id; // Explicitly mark as intentionally unused
-      if (hasSalary && !rest.employer) {
-        return { ...rest, employer: convertLegacyMatch(rest, salary) ?? EMPTY_EMPLOYER };
+      if (initialSalary > 0 && !rest.employer) {
+        return { ...rest, employer: convertLegacyMatch(rest, initialSalary) ?? EMPTY_EMPLOYER };
       }
       return rest;
     }
@@ -86,6 +91,35 @@ export function AccountForm({ account, profile, onSave, onCancel }: AccountFormP
   });
 
   const [errors, setErrors] = useState<Record<string, string>>({});
+  const [advancedOpen, setAdvancedOpen] = useState(
+    () => !!account && account.contributionEndAge !== undefined
+  );
+  const formId = useId();
+  const advancedId = `${formId}-advanced`;
+
+  // Workplace plans (401k, employer RRSP) take employer money and can be set
+  // as a share of pay.
+  const workplace = acceptsEmployerContributions(formData);
+  const ownSalary = workplace ? formData.salary ?? 0 : 0;
+  const profileSalary = profile.salary ?? 0;
+  const salary = ownSalary > 0 ? ownSalary : profileSalary;
+  const hasSalary = salary > 0;
+  // A spouse's account (US) reads as theirs throughout the form: their
+  // contribution, pay and employer. Ages stay yours, the plan's timeline.
+  const spouse = !!formData.spouse;
+  // Whose account is asked of couples (US: married filing jointly; Canada:
+  // taxed as a couple), near the top, so the rest of the form reads right;
+  // an account already marked a spouse's keeps the question. In Canada it
+  // only changes the wording: no contribution room is checked there.
+  const couple =
+    country === 'US' ? profile.filingStatus === 'married_filing_jointly' : !!profile.incomeSplitting;
+  const showOwner = couple || !!account?.spouse || spouse;
+
+  // The account's own salary sits under its contribution, behind a link
+  // until it is used. A spouse's workplace account always shows it: the
+  // salary in Personal profile is yours, not theirs.
+  const [ownPayOpen, setOwnPayOpen] = useState(() => ownSalary > 0);
+  const ownPayShown = workplace && (ownPayOpen || spouse);
 
   // Get country config for penalty info and defaults
   const fullCountryConfig = getCountryConfig(profile.country);
@@ -158,7 +192,15 @@ export function AccountForm({ account, profile, onSave, onCancel }: AccountFormP
       }
     }
 
+    if (
+      formData.contributionEndAge !== undefined &&
+      formData.contributionEndAge <= profile.currentAge
+    ) {
+      newErrors.contributionEndAge = `Must be after your current age (${profile.currentAge}).`;
+    }
+
     setErrors(newErrors);
+    if (newErrors.contributionEndAge) setAdvancedOpen(true);
     return Object.keys(newErrors).length === 0;
   };
 
@@ -177,9 +219,19 @@ export function AccountForm({ account, profile, onSave, onCancel }: AccountFormP
       contributionPercent,
       hsaCoverage,
       employerContributionsRoth,
+      salary: accountSalary,
+      salaryGrowthRate: accountRaise,
+      contributionEndAge,
+      spouse,
       ...rest
     } = formData;
     const saved: Omit<Account, 'id'> = { ...rest };
+    if (spouse) saved.spouse = true;
+    if (contributionEndAge !== undefined) saved.contributionEndAge = contributionEndAge;
+    if (workplace && accountSalary !== undefined && accountSalary > 0) {
+      saved.salary = accountSalary;
+      if (accountRaise !== undefined) saved.salaryGrowthRate = accountRaise;
+    }
     if (getTaxTreatment(formData.type) === 'taxable' && costBasis !== undefined) {
       saved.costBasis = costBasis;
     }
@@ -219,15 +271,35 @@ export function AccountForm({ account, profile, onSave, onCancel }: AccountFormP
     (config) => config.type as AccountType
   );
 
-  // Workplace plans (401k, employer RRSP) take employer money and can be set
-  // as a share of pay.
-  const workplace = acceptsEmployerContributions(formData);
   const percentMode = workplace && hasSalary && formData.contributionMode === 'salaryPercent';
   const thisYearContribution = percentMode
     ? (formData.contributionPercent ?? 0) * salary
     : formData.annualContribution;
   const employeePercent = hasSalary ? thisYearContribution / salary : 0;
-  const limitHint = country === 'US' ? describeLimits(formData.type, formData.hsaCoverage) : null;
+  const limitHint = country === 'US' ? describeLimits(formData.type, formData.hsaCoverage, spouse ? 'spouse' : 'self') : null;
+
+  // Entering the first salary this account can use turns the older match
+  // into the equivalent salary-based formula, as opening the form does.
+  const setAccountSalary = (value: number) => {
+    setFormData(prev => {
+      const next = { ...prev, salary: value > 0 ? value : undefined };
+      const hadSalary = (prev.salary ?? 0) > 0 || (profile.salary ?? 0) > 0;
+      if (!hadSalary && value > 0 && !prev.employer) {
+        next.employer = convertLegacyMatch(prev, value) ?? EMPTY_EMPLOYER;
+      }
+      return next;
+    });
+  };
+
+  const setContributionEndAge = (value: number | undefined) => {
+    setFormData(prev => ({ ...prev, contributionEndAge: value }));
+    if (errors.contributionEndAge) {
+      setErrors(({ contributionEndAge: _removed, ...rest }) => {
+        void _removed;
+        return rest;
+      });
+    }
+  };
 
   const setContributionMode = (mode: ContributionMode) => {
     setFormData(prev => {
@@ -260,7 +332,7 @@ export function AccountForm({ account, profile, onSave, onCancel }: AccountFormP
           type="text"
           value={formData.name}
           onChange={(e) => handleChange('name', e.target.value)}
-          placeholder="Company 401(k)"
+          placeholder={spouse ? (country === 'CA' ? 'Spouse’s RRSP' : 'Spouse’s 401(k)') : 'Company 401(k)'}
           aria-invalid={errors.name ? true : undefined}
           className="field"
         />
@@ -284,6 +356,34 @@ export function AccountForm({ account, profile, onSave, onCancel }: AccountFormP
         </select>
       </div>
 
+      {showOwner && (
+        <div>
+          <label className="field-label" htmlFor="account-owner">
+            Whose account
+          </label>
+          <select
+            id="account-owner"
+            value={spouse ? 'spouse' : 'self'}
+            onChange={(e) =>
+              setFormData(prev => ({ ...prev, spouse: e.target.value === 'spouse' }))
+            }
+            className="field"
+          >
+            <option value="self">Yours</option>
+            <option value="spouse">Your spouse’s</option>
+          </select>
+          <p className="field-hint">
+            {country === 'CA'
+              ? spouse
+                ? 'Whose contributions, pay and employer this account takes. Ages in this form are still yours: the plan runs on one timeline, in your age.'
+                : 'Whose contributions, pay and employer this account takes. For a spousal RRSP you pay into, choose Yours.'
+              : spouse
+                ? 'Checked against your spouse’s own IRS limits. Ages in this form are still yours: the plan runs on one timeline, in your age.'
+                : 'IRS limits are per person, so your spouse’s accounts are checked against their own.'}
+          </p>
+        </div>
+      )}
+
       <div className="grid grid-cols-2 gap-3 items-end">
         <div>
           <label className="field-label">
@@ -304,7 +404,7 @@ export function AccountForm({ account, profile, onSave, onCancel }: AccountFormP
           <div>
             <label className="field-label">
               Cost basis ($)
-              <Tooltip text="The amount you originally invested (contributions, not growth). Used to compute the taxable gains portion of withdrawals. Leave equal to the balance if you have no unrealized gains; future contributions are added to it automatically." />
+              <Tooltip text="The amount originally invested (contributions, not growth). Used to compute the taxable gains portion of withdrawals. Leave equal to the balance if there are no unrealized gains; future contributions are added to it automatically." />
             </label>
             <NumberInput
               value={formData.costBasis ?? formData.balance}
@@ -322,7 +422,9 @@ export function AccountForm({ account, profile, onSave, onCancel }: AccountFormP
           <div>
             <label className="field-label">
               HSA coverage
-              <Tooltip text="Your health plan's coverage sets the HSA limit: self-only or family." />
+              <Tooltip text={spouse
+                ? 'Your spouse’s health plan coverage sets the HSA limit: self-only or family. On family coverage, your HSAs share one family limit.'
+                : 'Your health plan’s coverage sets the HSA limit: self-only or family.'} />
             </label>
             <select
               value={formData.hsaCoverage ?? 'self'}
@@ -338,7 +440,7 @@ export function AccountForm({ account, profile, onSave, onCancel }: AccountFormP
 
       <div>
         <label className="field-label" htmlFor="account-contribution">
-          Your contribution
+          {spouse ? 'Your spouse’s contribution' : 'Your contribution'}
         </label>
         {/* The unit changes the plan, so it is a field (a select), not a
             segmented control, which the design system keeps for views. */}
@@ -384,11 +486,86 @@ export function AccountForm({ account, profile, onSave, onCancel }: AccountFormP
         )}
         {percentMode && (
           <p className="field-hint num">
-            {formatCurrency(thisYearContribution, currency)} this year; rises with your raises.
+            {formatCurrency(thisYearContribution, currency)} this year; rises with {ownSalary > 0 ? (spouse ? 'their raises' : 'this account’s raise') : 'your raises'}.
           </p>
         )}
         {limitHint && <p className="field-hint">{limitHint}</p>}
+        {workplace && !ownPayShown && (
+          <button
+            type="button"
+            onClick={() => {
+              setOwnPayOpen(true);
+              // The field is inert until the collapse opens on this render.
+              requestAnimationFrame(() => document.getElementById(`${formId}-salary`)?.focus());
+            }}
+            aria-expanded={false}
+            aria-controls={`${formId}-own-pay`}
+            className="btn btn-ghost mt-1 -ml-2"
+          >
+            {profileSalary > 0 ? 'Use a different salary for this account' : 'Set a salary for this account'}
+          </button>
+        )}
       </div>
+
+      <Collapse open={ownPayShown} id={`${formId}-own-pay`} className="mb-0!">
+        <div className="mb-3.5">
+          <div className="grid grid-cols-2 gap-3 items-end">
+            <div>
+              <label className="field-label" htmlFor={`${formId}-salary`}>
+                {/* For a spouse the hint below says what the field is, and the
+                    longer label leaves no room for a tooltip in a half column. */}
+                {spouse ? (
+                  'Spouse’s pay ($/yr)'
+                ) : (
+                  <>
+                    Own salary ($/yr)
+                    <Tooltip text="The gross pay this account’s share-of-pay contribution and employer contributions are based on, when it is not the salary in Personal profile, such as a second job’s." />
+                  </>
+                )}
+              </label>
+              <NumberInput
+                id={`${formId}-salary`}
+                value={formData.salary ?? 0}
+                onChange={setAccountSalary}
+                min={0}
+                defaultValue={0}
+                className="field"
+              />
+            </div>
+            {ownSalary > 0 && (
+              <div>
+                <label className="field-label" htmlFor={`${formId}-raise`}>
+                  Raise per year (%)
+                </label>
+                <NumberInput
+                  id={`${formId}-raise`}
+                  value={formData.salaryGrowthRate ?? profile.salaryGrowthRate ?? DEFAULT_SALARY_GROWTH}
+                  onChange={(val) => handleChange('salaryGrowthRate', val)}
+                  min={0}
+                  max={20}
+                  isPercentage
+                  decimals={1}
+                  defaultValue={profile.salaryGrowthRate ?? DEFAULT_SALARY_GROWTH}
+                  className="field"
+                />
+              </div>
+            )}
+          </div>
+          <p className="field-hint">
+            {spouse
+              ? ownSalary > 0
+                ? 'Your spouse’s gross pay. Their contribution and their employer’s money are based on it.'
+                : profileSalary > 0
+                  ? `Your spouse’s gross pay. Until you enter it, share-of-pay amounts use your salary from Personal profile (${formatCurrency(profileSalary, currency)}), not theirs.`
+                  : 'Your spouse’s gross pay. Enter it to set their contribution and employer money as a share of pay.'
+              : ownSalary > 0
+                ? 'This account’s contributions and employer money use this salary.'
+                : profileSalary > 0
+                  ? `Leave at 0 to use your salary in Personal profile (${formatCurrency(profileSalary, currency)}).`
+                  : 'Enter a salary to set contributions and employer money as a share of pay.'}
+          </p>
+        </div>
+      </Collapse>
 
       <div className="grid grid-cols-2 gap-3 items-end">
         {!percentMode && (
@@ -430,13 +607,15 @@ export function AccountForm({ account, profile, onSave, onCancel }: AccountFormP
       <Collapse open={workplace} className="mb-0!">
         <div className="border-t border-hair pt-3.5 mb-3.5">
           <h4 className="text-ui font-semibold text-ink mb-2.5">
-            {is401k(formData.type) ? '401(k) employer contributions' : 'Employer contributions'}
+            {spouse
+              ? 'Your spouse’s employer contributions'
+              : is401k(formData.type) ? '401(k) employer contributions' : 'Employer contributions'}
           </h4>
           {hasSalary ? (
             <>
               {convertedLegacy && (
                 <p className="field-hint mt-0! mb-3">
-                  Converted from your earlier match ({Math.round((account?.employerMatchPercent ?? 0) * 100)}% of your contribution, up to {formatCurrency(account?.employerMatchLimit ?? 0, currency)}). Saving keeps it in this form.
+                  Converted from the earlier match ({Math.round((account?.employerMatchPercent ?? 0) * 100)}% of contributions, up to {formatCurrency(account?.employerMatchLimit ?? 0, currency)}). Saving keeps it in this form.
                 </p>
               )}
               <EmployerContributionFields
@@ -453,6 +632,7 @@ export function AccountForm({ account, profile, onSave, onCancel }: AccountFormP
                 salary={salary}
                 employeePercent={employeePercent}
                 currency={currency}
+                spouse={spouse}
               />
               {errors.employer && <p className="field-error">{errors.employer}</p>}
             </>
@@ -462,7 +642,7 @@ export function AccountForm({ account, profile, onSave, onCancel }: AccountFormP
                 <div>
                   <label className="field-label">
                     Match rate (%)
-                    <Tooltip text="What percent of your contribution does employer match?" />
+                    <Tooltip text="What share of each contribution the employer adds" />
                   </label>
                   <NumberInput
                     value={formData.employerMatchPercent || 0}
@@ -491,7 +671,9 @@ export function AccountForm({ account, profile, onSave, onCancel }: AccountFormP
                 </div>
               </div>
               <p className="field-hint">
-                Enter your salary under Personal profile to set a flat employer contribution or a match based on a share of pay.
+                {spouse
+                  ? 'Enter your spouse’s pay above to set a flat employer contribution or a match based on a share of pay.'
+                  : 'Enter your salary under Personal profile, or a salary for this account above, to set a flat employer contribution or a match based on a share of pay.'}
                 {formData.employer && ' Your salary-based formula is kept, but has no effect without a salary.'}
               </p>
             </>
@@ -500,7 +682,7 @@ export function AccountForm({ account, profile, onSave, onCancel }: AccountFormP
             <div className="mt-3">
               <label className="field-label" htmlFor="employer-tax-treatment">
                 Employer money goes in as
-                <Tooltip text="Most plans pay employer contributions pre-tax, into a separate traditional balance that is taxed when withdrawn, even when your own contributions are Roth. Some plans now offer Roth employer contributions instead." />
+                <Tooltip text="Most plans pay employer contributions pre-tax, into a separate traditional balance that is taxed when withdrawn, even when the contributions themselves are Roth. Some plans now offer Roth employer contributions instead." />
               </label>
               <select
                 id="employer-tax-treatment"
@@ -511,7 +693,7 @@ export function AccountForm({ account, profile, onSave, onCancel }: AccountFormP
                 className="field"
               >
                 <option value="pretax">Pre-tax (most plans)</option>
-                <option value="roth">Roth (if your plan offers it)</option>
+                <option value="roth">Roth (if the plan offers it)</option>
               </select>
             </div>
           )}
@@ -527,7 +709,9 @@ export function AccountForm({ account, profile, onSave, onCancel }: AccountFormP
         <div>
           <label className="field-label">
             Start withdrawals at age
-            <Tooltip text="Age when you plan to start withdrawing from this account. Cannot be later than RMD age if applicable." />
+            <Tooltip text={spouse
+              ? `Your age, not your spouse’s, when withdrawals from this account can start. Cannot be later than the ${country === 'CA' ? 'RRIF' : 'RMD'} age, which also follows your age.`
+              : 'Age when you plan to start withdrawing from this account. Cannot be later than RMD age if applicable.'} />
           </label>
           <NumberInput
             value={currentWithdrawalAge}
@@ -544,9 +728,19 @@ export function AccountForm({ account, profile, onSave, onCancel }: AccountFormP
           />
           <Collapse open={showPenaltyWarning}>
             <p className="field-hint text-warn">
-              Withdrawing before age {Math.ceil(penaltyInfo.penaltyAge)} incurs a {(penaltyInfo.penaltyRate * 100).toFixed(0)}% penalty
+              {spouse
+                ? `Withdrawing before you are ${Math.ceil(penaltyInfo.penaltyAge)} incurs a ${(penaltyInfo.penaltyRate * 100).toFixed(0)}% penalty. The plan times it by your age, not your spouse’s.`
+                : `Withdrawing before age ${Math.ceil(penaltyInfo.penaltyAge)} incurs a ${(penaltyInfo.penaltyRate * 100).toFixed(0)}% penalty`}
             </p>
           </Collapse>
+          {spouse && (
+            <p className="field-hint">
+              Your spouse’s accounts pay for the household’s spending alongside yours, drawn in the same tax-smart
+              order. Ages here are yours: the plan has one timeline, so{' '}
+              {country === 'CA' ? 'RRIF minimums' : 'the penalty and RMDs'} for this account follow your age, not your
+              spouse’s.
+            </p>
+          )}
           <p className="field-hint">
             Default: {getDefaultWithdrawalAge(
               { ...formData, id: account?.id || '' },
@@ -554,9 +748,62 @@ export function AccountForm({ account, profile, onSave, onCancel }: AccountFormP
               fullCountryConfig,
               birthYear
             )}
-            {maxWithdrawalAge < profile.lifeExpectancy && ` (Max: ${maxWithdrawalAge} due to RMD)`}
+            {maxWithdrawalAge < profile.lifeExpectancy && ` (Max: ${maxWithdrawalAge} due to ${country === 'CA' ? 'RRIF minimums' : 'RMD'})`}
           </p>
         </div>
+      </div>
+
+      <div className="border-t border-hair pt-2">
+        <button
+          type="button"
+          onClick={() => setAdvancedOpen(open => !open)}
+          aria-expanded={advancedOpen}
+          aria-controls={advancedId}
+          className="w-full flex items-center justify-between gap-3 -mx-2 px-2 py-1.5 rounded-lg text-left hover:bg-hover transition-colors box-content"
+        >
+          <span className="text-ui font-semibold text-ink">Advanced</span>
+          <svg
+            className={`w-3.5 h-3.5 shrink-0 text-ink-3 transition-transform ${advancedOpen ? 'rotate-180' : ''}`}
+            fill="none"
+            stroke="currentColor"
+            viewBox="0 0 24 24"
+            aria-hidden="true"
+          >
+            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.2} d="M19 9l-7 7-7-7" />
+          </svg>
+        </button>
+        <Collapse open={advancedOpen} id={advancedId}>
+          <div className="space-y-3.5 pt-2">
+
+            <div>
+              <label className="field-label" htmlFor="account-end-age">
+                Stop contributing at age
+              </label>
+              <NumberInput
+                id="account-end-age"
+                value={formData.contributionEndAge}
+                onChange={(value) => setContributionEndAge(value)}
+                onClear={() => setContributionEndAge(undefined)}
+                max={120}
+                placeholder={String(profile.retirementAge)}
+                invalid={!!errors.contributionEndAge}
+                className="field"
+              />
+              {errors.contributionEndAge && (
+                <p className="field-error">{errors.contributionEndAge}</p>
+              )}
+              <p className="field-hint">
+                {formData.contributionEndAge !== undefined &&
+                formData.contributionEndAge >= profile.retirementAge
+                  ? `Contributions already end when you retire at ${profile.retirementAge}, so this changes nothing.`
+                  : spouse
+                    ? `Your age, not your spouse’s, in the year they stop contributing, such as when they retire. Leave blank for them to contribute until you retire at ${profile.retirementAge}.`
+                    : 'Your age in the year contributions stop, if before you retire: leaving a job early, or a spouse who stops working first. Leave blank to contribute until retirement.'}
+              </p>
+            </div>
+
+          </div>
+        </Collapse>
       </div>
 
       <div className="flex justify-end gap-2 pt-2">

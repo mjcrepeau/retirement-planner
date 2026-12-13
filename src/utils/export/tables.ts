@@ -511,10 +511,13 @@ export function buildAccountsTable(
   const firstYear = accumulation?.yearlyBalances[0];
   const rows: ExportRow[] = accounts.map(account => {
     const percentOfPay =
-      account.contributionMode === 'salaryPercent' && (firstYear?.salary ?? 0) > 0;
+      account.contributionMode === 'salaryPercent' &&
+      ((firstYear?.salary ?? 0) > 0 || (account.salary ?? 0) > 0);
     return {
       name: account.name,
-      type: getAccountTypeLabel(account.type),
+      type: `${getAccountTypeLabel(account.type)}${account.spouse ? ', spouse’s' : ''}`,
+      ownSalary: account.salary && account.salary > 0 ? account.salary : null,
+      contributionEndAge: account.contributionEndAge ?? null,
       balance: account.balance,
       annualContribution: firstYear
         ? firstYear.contributions[account.id] ?? 0
@@ -537,7 +540,14 @@ export function buildAccountsTable(
       { key: 'annualContribution', label: 'Contribution This Year', type: 'currency' },
       { key: 'contributionPercent', label: 'Contribution (% of Pay)', type: 'percent' },
       { key: 'employerContribution', label: 'Employer This Year', type: 'currency' },
+      // Only when an account sets them, to keep the usual table narrow.
+      ...(accounts.some(account => (account.salary ?? 0) > 0)
+        ? [{ key: 'ownSalary', label: 'Own Salary', type: 'currency' as const }]
+        : []),
       { key: 'contributionGrowthRate', label: 'Contribution Growth', type: 'percent' },
+      ...(accounts.some(account => account.contributionEndAge !== undefined)
+        ? [{ key: 'contributionEndAge', label: 'Contributions End At Age', type: 'number' as const }]
+        : []),
       { key: 'returnRate', label: 'Return Rate', type: 'percent' },
       { key: 'withdrawalStartAge', label: 'Withdrawals From Age', type: 'number' },
     ],

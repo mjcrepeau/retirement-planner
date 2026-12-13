@@ -123,9 +123,10 @@ export interface CountryConfig {
    * traditional account withdrawals are considered tax-efficient
    * ("fill the low bracket" step of the withdrawal strategy).
    * @param filingStatus - Optional filing status (US only)
+   * @param profile - Optional profile (Canada: income splitting doubles it)
    * @returns Total ordinary income target for the low-bracket-fill step
    */
-  getLowBracketFillTarget: (filingStatus?: string) => number;
+  getLowBracketFillTarget: (filingStatus?: string, profile?: Profile) => number;
 
   /**
    * Get list of regions (states/provinces) for this country

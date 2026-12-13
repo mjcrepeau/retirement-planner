@@ -1,5 +1,6 @@
 import { Profile, FilingStatus } from '../types';
 import { NumberInput } from './NumberInput';
+import { Collapse } from './Collapse';
 import { Tooltip } from './Tooltip';
 import { useCountry } from '../contexts/CountryContext';
 import { DEFAULT_SALARY_GROWTH } from '../utils/constants';
@@ -89,6 +90,28 @@ export function ProfileForm({ profile, onChange }: ProfileFormProps) {
               <option value="SK">Saskatchewan</option>
               <option value="YT">Yukon</option>
             </select>
+          </div>
+        )}
+
+        {country === 'CA' && (
+          <div className="col-span-2">
+            <label className="field-label" htmlFor="profile-taxed-as">
+              Taxed as
+            </label>
+            <select
+              id="profile-taxed-as"
+              value={profile.incomeSplitting ? 'couple' : 'single'}
+              onChange={(e) => onChange({ ...profile, incomeSplitting: e.target.value === 'couple' })}
+              className="field"
+            >
+              <option value="single">One person</option>
+              <option value="couple">A couple, splitting income</option>
+            </select>
+            <Collapse open={!!profile.incomeSplitting}>
+              <p className="field-hint">
+                Tax is worked out as two people with half the income each. That is the best case: real income splitting has limits, mostly before 65, so tax can be understated. Add your spouse’s CPP and OAS as income streams.
+              </p>
+            </Collapse>
           </div>
         )}
 

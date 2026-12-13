@@ -561,7 +561,7 @@ function performTaxOptimizedWithdrawal(
   // year's inflation multiplier to match the (indexed) brackets it fills.
   const filingStatus = profile.filingStatus || 'single';
   const baseFillTarget = countryConfig
-    ? countryConfig.getLowBracketFillTarget(filingStatus)
+    ? countryConfig.getLowBracketFillTarget(filingStatus, profile)
     : getStandardDeduction(filingStatus) + (filingStatus === 'married_filing_jointly' ? 100800 : 50400);
   const targetOrdinaryIncome = baseFillTarget * inflationMultiplier;
   const currentOrdinaryIncome = result.traditionalWithdrawal +
