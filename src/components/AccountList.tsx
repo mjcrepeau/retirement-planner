@@ -138,7 +138,7 @@ export function AccountList({
               <div className="min-w-0">
                 <div className="text-sm font-medium text-ink truncate">{account.name}</div>
                 <div className="text-caption text-ink-2 truncate">
-                  {getAccountTypeLabel(account.type)}, from age {account.withdrawalRules?.startAge ?? getDefaultWithdrawalAge(account, profile.retirementAge, countryConfig, birthYearFromAge(profile.currentAge))}
+                  {account.spouse && 'Spouse’s '}{getAccountTypeLabel(account.type)}, from age {account.withdrawalRules?.startAge ?? getDefaultWithdrawalAge(account, profile.retirementAge, countryConfig, birthYearFromAge(profile.currentAge))}
                 </div>
               </div>
               <div className="text-right">
@@ -183,8 +183,13 @@ export function AccountList({
         <div className="mt-3 border-l-2 border-warn pl-3 space-y-1.5">
           <h4 className="text-ui font-semibold text-warn">Over the IRS limit</h4>
           {limitIssues.map(issue => (
-            <p key={issue.kind} className="text-caption text-ink">{issue.message}</p>
+            <p key={`${issue.kind}-${issue.accountIds.join()}`} className="text-caption text-ink">{issue.message}</p>
           ))}
+          {profile.filingStatus === 'married_filing_jointly' && !accounts.some(a => a.spouse) && (
+            <p className="text-caption text-ink-2">
+              Limits are per person. If some of these are your spouse’s, edit the account and set whose it is under Advanced.
+            </p>
+          )}
         </div>
       )}
 
