@@ -475,6 +475,20 @@ export function SummaryCards({
       label: isCanada ? 'RRIF minimums begin' : 'RMDs begin',
     });
   }
+  // Accounts that stop taking contributions before retirement (a spouse who
+  // stops working first). One milestone per age.
+  const endingByAge = new Map<number, Account[]>();
+  accounts.forEach(account => {
+    const age = account.contributionEndAge;
+    if (age === undefined || age <= profile.currentAge || age >= profile.retirementAge) return;
+    endingByAge.set(age, [...(endingByAge.get(age) ?? []), account]);
+  });
+  endingByAge.forEach((ending, age) => {
+    events.push({
+      age,
+      label: ending.every(a => a.spouse) ? 'Spouse stops contributing' : 'Contributions end',
+    });
+  });
 
   const showReal = Math.round(totalAtRetirement) !== Math.round(totalAtRetirementReal);
 

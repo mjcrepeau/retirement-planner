@@ -2659,6 +2659,26 @@ function testEmployerContributions(): void {
     0.01,
     'A salary-based formula adds nothing without a salary'
   );
+  // The form converts the older match when an account salary is entered; if
+  // the salary is cleared again, both are saved and the older match must still
+  // count, as the form shows it.
+  const convertedThenCleared: Account = {
+    ...flatPlusMatch,
+    employerMatchPercent: 0.5,
+    employerMatchLimit: 3000,
+  };
+  assertApprox(
+    calculateEmployerContribution(convertedThenCleared, 15000, 0).total,
+    3000,
+    0.01,
+    'Without a salary the older match applies even when a formula is saved'
+  );
+  assertApprox(
+    calculateEmployerContribution(convertedThenCleared, 15000, 100000).total,
+    calculateEmployerContribution(flatPlusMatch, 15000, 100000).total,
+    0.01,
+    'With a salary the formula replaces the older match'
+  );
   assertApprox(
     calculateEmployerContribution({ ...flatPlusMatch, type: 'roth_ira' }, 6000, 100000).total,
     0,

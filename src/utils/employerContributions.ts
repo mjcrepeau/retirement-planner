@@ -62,9 +62,11 @@ export function fullMatchPercent(employer: EmployerContribution): number {
  *
  * With a salary-based formula (`account.employer`) and a salary, it is the
  * flat share of salary plus the tiered match on the employee's contribution,
- * the match capped by `annualMatchCap` when set. Without one it falls back to
- * the older contribution-based match: `employerMatchPercent` of the
- * contribution, up to `employerMatchLimit` dollars.
+ * the match capped by `annualMatchCap` when set. Without a salary it falls
+ * back to the older contribution-based match, which is what the form shows and
+ * edits then: `employerMatchPercent` of the contribution, up to
+ * `employerMatchLimit` dollars. An account can hold both, e.g. a match
+ * converted to a formula when a salary was entered and then cleared.
  */
 export function calculateEmployerContribution(
   account: Account,
@@ -73,8 +75,7 @@ export function calculateEmployerContribution(
 ): EmployerContributionBreakdown {
   if (!acceptsEmployerContributions(account)) return NONE;
 
-  if (account.employer) {
-    if (salary <= 0) return NONE;
+  if (account.employer && salary > 0) {
     const { flatPercent, matchTiers, annualMatchCap } = account.employer;
     const flat = Math.max(0, flatPercent) * salary;
     let match = matchPercentOfSalary(matchTiers, employeeContribution / salary) * salary;

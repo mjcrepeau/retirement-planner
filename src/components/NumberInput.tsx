@@ -1,8 +1,14 @@
 import { useState, useEffect, useCallback } from 'react';
 
 interface NumberInputProps {
-  value: number;
+  /** Undefined shows an empty field (with `onClear`, for optional values). */
+  value: number | undefined;
   onChange: (value: number) => void;
+  /**
+   * Makes the field optional: leaving it empty calls this instead of
+   * committing `defaultValue`.
+   */
+  onClear?: () => void;
   min?: number;
   max?: number;
   step?: number;
@@ -24,6 +30,7 @@ interface NumberInputProps {
 export function NumberInput({
   value,
   onChange,
+  onClear,
   min,
   max,
   step,
@@ -39,7 +46,8 @@ export function NumberInput({
   // The resting display: grouped thousands ("150,000") so large balances
   // read at a glance. While the field is focused the raw digits are shown,
   // so typing and selecting aren't fighting the separators.
-  const toDisplayValue = useCallback((val: number): string => {
+  const toDisplayValue = useCallback((val: number | undefined): string => {
+    if (val === undefined) return '';
     const displayVal = isPercentage ? val * 100 : val;
     return displayVal.toLocaleString('en-US', {
       minimumFractionDigits: decimals,
@@ -73,10 +81,16 @@ export function NumberInput({
   };
 
   const handleFocus = () => {
+    if (localValue.trim() === '') return;
     setLocalValue(toEditValue(toActualValue(localValue)));
   };
 
   const handleBlur = () => {
+    if (onClear && localValue.trim() === '') {
+      onClear();
+      setLocalValue('');
+      return;
+    }
     // On blur, parse and commit the value
     let actualValue = toActualValue(localValue);
 

@@ -355,10 +355,11 @@ export function MethodologyPanel({ profile, assumptions }: MethodologyPanelProps
           <Subsection title="Couples">
             <p>
               The plan is one household on one timeline, told in your age. A spouse's accounts are added like any
-              others, with three settings under Advanced on the account for where they differ. A workplace account
-              can have its own salary and raise, so its share-of-pay contribution and employer contributions use
-              your spouse's pay instead of yours. Any account can stop taking contributions at an age before
-              retirement, for a spouse who stops working first; the age is yours in that year.
+              others, with a few settings on the account for where they differ. A workplace account can have
+              its own salary and raise, so its share-of-pay contribution and employer contributions use your
+              spouse's pay instead of yours. Under Advanced, any account can stop taking contributions at an age
+              before retirement, for a spouse who stops working first; the age is yours in that year, and it shows
+              on the timeline.
               {isCanada
                 ? ' Tax can be worked out for a couple rather than one person, as described under Tax calculations.'
                 : ' And an account can be marked as your spouse’s, which only changes how contribution limits are checked. Tax follows your filing status.'}

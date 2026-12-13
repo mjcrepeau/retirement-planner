@@ -36,10 +36,19 @@ function formatCurrency(value: number): string {
 function ContributionLine({
   account,
   firstYear,
+  currentAge,
 }: {
   account: Account;
   firstYear?: YearlyAccountBalance;
+  currentAge: number;
 }) {
+  // An end age already reached (the plan's age moved past it) stops every
+  // contribution; say so rather than show +$0.
+  if (account.contributionEndAge !== undefined && account.contributionEndAge <= currentAge) {
+    return (
+      <div className="text-caption text-ink-2">Stopped at {account.contributionEndAge}</div>
+    );
+  }
   const own = firstYear ? firstYear.contributions[account.id] ?? 0 : account.annualContribution;
   // A Roth 401(k)'s pre-tax employer money is recorded on its generated balance.
   const employer =
@@ -47,7 +56,9 @@ function ContributionLine({
     (firstYear?.employerContributions[employerSubAccountId(account.id)] ?? 0);
   const breakdown =
     employer > 0
-      ? `${formatCurrency(own)} from you and ${formatCurrency(employer)} from your employer this year`
+      ? account.spouse
+        ? `${formatCurrency(own)} from your spouse and ${formatCurrency(employer)} from their employer this year`
+        : `${formatCurrency(own)} from you and ${formatCurrency(employer)} from your employer this year`
       : undefined;
   return (
     <div className="num text-caption text-ink-2" title={breakdown}>
@@ -125,50 +136,57 @@ export function AccountList({
         </p>
       ) : (
         <ul>
-          {accounts.map(account => (
-            <li
-              key={account.id}
-              className="group grid grid-cols-[8px_minmax(0,1fr)_auto_auto] items-center gap-x-3 py-2.5 border-b border-hair"
-            >
-              <span
-                className="w-2 h-2 rounded-full"
-                style={{ backgroundColor: getTaxTreatmentColor(account.type) }}
-                aria-hidden="true"
-              />
-              <div className="min-w-0">
-                <div className="text-sm font-medium text-ink truncate">{account.name}</div>
-                <div className="text-caption text-ink-2 truncate">
-                  {account.spouse && 'Spouse’s '}{getAccountTypeLabel(account.type)}, from age {account.withdrawalRules?.startAge ?? getDefaultWithdrawalAge(account, profile.retirementAge, countryConfig, birthYearFromAge(profile.currentAge))}
+          {accounts.map(account => {
+            const typeLabel = `${account.spouse ? 'Spouse’s ' : ''}${getAccountTypeLabel(account.type)}`;
+            const fromAge = `from age ${account.withdrawalRules?.startAge ?? getDefaultWithdrawalAge(account, profile.retirementAge, countryConfig, birthYearFromAge(profile.currentAge))}`;
+            return (
+              <li
+                key={account.id}
+                className="group grid grid-cols-[8px_minmax(0,1fr)_auto_auto] items-center gap-x-3 py-2.5 border-b border-hair"
+              >
+                <span
+                  className="w-2 h-2 rounded-full"
+                  style={{ backgroundColor: getTaxTreatmentColor(account.type) }}
+                  aria-hidden="true"
+                />
+                <div className="min-w-0">
+                  <div className="text-sm font-medium text-ink truncate">{account.name}</div>
+                  {/* The type gives way first, so whose account it is and the
+                      withdrawal age stay readable in a narrow panel. */}
+                  <div className="flex text-caption text-ink-2 min-w-0" title={`${typeLabel}, ${fromAge}`}>
+                    <span className="truncate">{typeLabel}</span>
+                    <span className="shrink-0 whitespace-pre">, {fromAge}</span>
+                  </div>
                 </div>
-              </div>
-              <div className="text-right">
-                <div className="num text-sm font-medium text-ink">{formatCurrency(account.balance)}</div>
-                <ContributionLine account={account} firstYear={firstYear} />
-              </div>
-              <div className="flex -mr-1.5">
-                <button
-                  onClick={() => handleEdit(account)}
-                  className="icon-btn w-7 h-7"
-                  title="Edit"
-                  aria-label={`Edit ${account.name}`}
-                >
-                  <svg className="w-[15px] h-[15px]" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.8} d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z" />
-                  </svg>
-                </button>
-                <button
-                  onClick={() => onDelete(account.id)}
-                  className="icon-btn w-7 h-7 hover:text-bad"
-                  title="Delete"
-                  aria-label={`Delete ${account.name}`}
-                >
-                  <svg className="w-[15px] h-[15px]" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.8} d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
-                  </svg>
-                </button>
-              </div>
-            </li>
-          ))}
+                <div className="text-right">
+                  <div className="num text-sm font-medium text-ink">{formatCurrency(account.balance)}</div>
+                  <ContributionLine account={account} firstYear={firstYear} currentAge={profile.currentAge} />
+                </div>
+                <div className="flex -mr-1.5">
+                  <button
+                    onClick={() => handleEdit(account)}
+                    className="icon-btn w-7 h-7"
+                    title="Edit"
+                    aria-label={`Edit ${account.name}`}
+                  >
+                    <svg className="w-[15px] h-[15px]" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.8} d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z" />
+                    </svg>
+                  </button>
+                  <button
+                    onClick={() => onDelete(account.id)}
+                    className="icon-btn w-7 h-7 hover:text-bad"
+                    title="Delete"
+                    aria-label={`Delete ${account.name}`}
+                  >
+                    <svg className="w-[15px] h-[15px]" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.8} d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
+                    </svg>
+                  </button>
+                </div>
+              </li>
+            );
+          })}
 
           {accounts.length > 0 && (
             <li className="flex justify-between items-baseline pt-2.5">

@@ -92,18 +92,21 @@ export function AccountForm({ account, profile, onSave, onCancel }: AccountFormP
 
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [advancedOpen, setAdvancedOpen] = useState(
-    () =>
-      !!account &&
-      (!!account.spouse || (account.salary ?? 0) > 0 || account.contributionEndAge !== undefined)
+    () => !!account && (!!account.spouse || account.contributionEndAge !== undefined)
   );
-  const advancedId = useId();
+  const formId = useId();
+  const advancedId = `${formId}-advanced`;
 
   // Workplace plans (401k, employer RRSP) take employer money and can be set
   // as a share of pay.
   const workplace = acceptsEmployerContributions(formData);
   const ownSalary = workplace ? formData.salary ?? 0 : 0;
-  const salary = ownSalary > 0 ? ownSalary : profile.salary ?? 0;
+  const profileSalary = profile.salary ?? 0;
+  const salary = ownSalary > 0 ? ownSalary : profileSalary;
   const hasSalary = salary > 0;
+  // The account's own salary sits under its contribution, behind a link
+  // until it is used.
+  const [ownPayOpen, setOwnPayOpen] = useState(() => ownSalary > 0);
 
   // Get country config for penalty info and defaults
   const fullCountryConfig = getCountryConfig(profile.country);
@@ -275,6 +278,16 @@ export function AccountForm({ account, profile, onSave, onCancel }: AccountFormP
     });
   };
 
+  const setContributionEndAge = (value: number | undefined) => {
+    setFormData(prev => ({ ...prev, contributionEndAge: value }));
+    if (errors.contributionEndAge) {
+      setErrors(({ contributionEndAge: _removed, ...rest }) => {
+        void _removed;
+        return rest;
+      });
+    }
+  };
+
   const setContributionMode = (mode: ContributionMode) => {
     setFormData(prev => {
       if (mode === 'salaryPercent') {
@@ -434,7 +447,68 @@ export function AccountForm({ account, profile, onSave, onCancel }: AccountFormP
           </p>
         )}
         {limitHint && <p className="field-hint">{limitHint}</p>}
+        {workplace && !ownPayOpen && (
+          <button
+            type="button"
+            onClick={() => {
+              setOwnPayOpen(true);
+              // The field is inert until the collapse opens on this render.
+              requestAnimationFrame(() => document.getElementById(`${formId}-salary`)?.focus());
+            }}
+            aria-expanded={false}
+            aria-controls={`${formId}-own-pay`}
+            className="btn btn-ghost mt-1 -ml-2"
+          >
+            {profileSalary > 0 ? 'Use a different salary for this account' : 'Set a salary for this account'}
+          </button>
+        )}
       </div>
+
+      <Collapse open={workplace && ownPayOpen} id={`${formId}-own-pay`} className="mb-0!">
+        <div className="mb-3.5">
+          <div className="grid grid-cols-2 gap-3 items-end">
+            <div>
+              <label className="field-label" htmlFor={`${formId}-salary`}>
+                Own salary ($/yr)
+                <Tooltip text="The gross pay this account's share-of-pay contribution and employer contributions are based on, when it is not the salary in Personal profile: a spouse's pay, or a second job's." />
+              </label>
+              <NumberInput
+                id={`${formId}-salary`}
+                value={formData.salary ?? 0}
+                onChange={setAccountSalary}
+                min={0}
+                defaultValue={0}
+                className="field"
+              />
+            </div>
+            {ownSalary > 0 && (
+              <div>
+                <label className="field-label" htmlFor={`${formId}-raise`}>
+                  Raise per year (%)
+                </label>
+                <NumberInput
+                  id={`${formId}-raise`}
+                  value={formData.salaryGrowthRate ?? profile.salaryGrowthRate ?? DEFAULT_SALARY_GROWTH}
+                  onChange={(val) => handleChange('salaryGrowthRate', val)}
+                  min={0}
+                  max={20}
+                  isPercentage
+                  decimals={1}
+                  defaultValue={profile.salaryGrowthRate ?? DEFAULT_SALARY_GROWTH}
+                  className="field"
+                />
+              </div>
+            )}
+          </div>
+          <p className="field-hint">
+            {ownSalary > 0
+              ? 'This account’s contributions and employer money use this salary.'
+              : profileSalary > 0
+                ? `Leave at 0 to use your salary in Personal profile (${formatCurrency(profileSalary, currency)}).`
+                : 'Enter a salary to set contributions and employer money as a share of pay.'}
+          </p>
+        </div>
+      </Collapse>
 
       <div className="grid grid-cols-2 gap-3 items-end">
         {!percentMode && (
@@ -537,7 +611,7 @@ export function AccountForm({ account, profile, onSave, onCancel }: AccountFormP
                 </div>
               </div>
               <p className="field-hint">
-                Enter your salary under Personal profile, or a salary for this account under Advanced, to set a flat employer contribution or a match based on a share of pay.
+                Enter your salary under Personal profile, or a salary for this account above, to set a flat employer contribution or a match based on a share of pay.
                 {formData.employer && ' Your salary-based formula is kept, but has no effect without a salary.'}
               </p>
             </>
@@ -652,24 +726,14 @@ export function AccountForm({ account, profile, onSave, onCancel }: AccountFormP
               <label className="field-label" htmlFor="account-end-age">
                 Stop contributing at age
               </label>
-              <input
+              <NumberInput
                 id="account-end-age"
-                type="number"
-                value={formData.contributionEndAge ?? ''}
-                onChange={(e) => {
-                  const value = e.target.value === '' ? undefined : Number(e.target.value);
-                  setFormData(prev => ({ ...prev, contributionEndAge: value }));
-                  if (errors.contributionEndAge) {
-                    setErrors(({ contributionEndAge: _removed, ...rest }) => {
-                      void _removed;
-                      return rest;
-                    });
-                  }
-                }}
-                min={0}
+                value={formData.contributionEndAge}
+                onChange={(value) => setContributionEndAge(value)}
+                onClear={() => setContributionEndAge(undefined)}
                 max={120}
                 placeholder={String(profile.retirementAge)}
-                aria-invalid={errors.contributionEndAge ? true : undefined}
+                invalid={!!errors.contributionEndAge}
                 className="field"
               />
               {errors.contributionEndAge && (
@@ -683,45 +747,6 @@ export function AccountForm({ account, profile, onSave, onCancel }: AccountFormP
               </p>
             </div>
 
-            {workplace && (
-              <div>
-                <div className="grid grid-cols-2 gap-3 items-end">
-                  <div>
-                    <label className="field-label">
-                      Own salary ($/yr)
-                      <Tooltip text="The gross pay this account's share-of-pay contribution and employer contributions are based on, when it is not the salary in Personal profile: a spouse's pay, or a second job's." />
-                    </label>
-                    <NumberInput
-                      value={formData.salary ?? 0}
-                      onChange={setAccountSalary}
-                      min={0}
-                      defaultValue={0}
-                      className="field"
-                    />
-                  </div>
-                  <div>
-                    <label className="field-label">
-                      Raise per year (%)
-                    </label>
-                    <NumberInput
-                      value={formData.salaryGrowthRate ?? profile.salaryGrowthRate ?? DEFAULT_SALARY_GROWTH}
-                      onChange={(val) => handleChange('salaryGrowthRate', val)}
-                      min={0}
-                      max={20}
-                      isPercentage
-                      decimals={1}
-                      defaultValue={profile.salaryGrowthRate ?? DEFAULT_SALARY_GROWTH}
-                      className="field"
-                    />
-                  </div>
-                </div>
-                <p className="field-hint">
-                  {ownSalary > 0
-                    ? 'This account’s contributions and employer money use this salary.'
-                    : 'Leave at 0 to use the salary in Personal profile.'}
-                </p>
-              </div>
-            )}
           </div>
         </Collapse>
       </div>
