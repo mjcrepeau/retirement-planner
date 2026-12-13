@@ -188,18 +188,26 @@ export function checkContributionLimits(
 }
 
 /** A one-line summary of the limits that apply to an account type, for hints. */
-export function describeLimits(type: AccountType, hsaCoverage: HsaCoverage = 'self'): string | null {
+export function describeLimits(
+  type: AccountType,
+  hsaCoverage: HsaCoverage = 'self',
+  owner: 'self' | 'spouse' = 'self'
+): string | null {
   const L = CONTRIBUTION_LIMITS;
   const fmt = formatCurrency;
+  const spouse = owner === 'spouse';
   if (type === 'traditional_401k' || type === 'roth_401k') {
-    return `${TAX_DATA_YEAR} limit: ${fmt(L.elective)} of your own (plus ${fmt(L.catchUp50)} from 50, ${fmt(L.catchUp60to63)} at 60–63), shared with any other 401(k). Yours plus your employer’s: ${fmt(L.annualAdditions)}.`;
+    return spouse
+      ? `${TAX_DATA_YEAR} limit: ${fmt(L.elective)} from your spouse (plus ${fmt(L.catchUp50)} from 50, ${fmt(L.catchUp60to63)} at 60–63), shared with any other 401(k) of theirs. Theirs plus their employer’s: ${fmt(L.annualAdditions)}.`
+      : `${TAX_DATA_YEAR} limit: ${fmt(L.elective)} of your own (plus ${fmt(L.catchUp50)} from 50, ${fmt(L.catchUp60to63)} at 60–63), shared with any other 401(k). Yours plus your employer’s: ${fmt(L.annualAdditions)}.`;
   }
   if (type === 'traditional_ira' || type === 'roth_ira') {
-    return `${TAX_DATA_YEAR} limit: ${fmt(L.ira)} across all IRAs (plus ${fmt(L.iraCatchUp50)} from 50).`;
+    return `${TAX_DATA_YEAR} limit: ${fmt(L.ira)} across all ${spouse ? 'their ' : ''}IRAs (plus ${fmt(L.iraCatchUp50)} from 50).`;
   }
   if (type === 'hsa') {
     const base = hsaCoverage === 'family' ? L.hsaFamily : L.hsaSelf;
-    return `${TAX_DATA_YEAR} limit: ${fmt(base)} for ${hsaCoverage === 'family' ? 'family' : 'self-only'} coverage (plus ${fmt(L.hsaCatchUp55)} from 55).`;
+    const shared = spouse && hsaCoverage === 'family' ? ', shared with any HSA of yours' : '';
+    return `${TAX_DATA_YEAR} limit: ${fmt(base)} for ${hsaCoverage === 'family' ? 'family' : 'self-only'} coverage${shared} (plus ${fmt(L.hsaCatchUp55)} from 55).`;
   }
   return null;
 }

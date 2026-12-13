@@ -345,7 +345,7 @@ export function MethodologyPanel({ profile, assumptions }: MethodologyPanelProps
                 contributions across all your IRAs, and HSA contributions for your coverage, with catch-ups from
                 age 50 (higher at 60–63 for 401(k)s) and from 55 for HSAs. Contributions over a limit are flagged
                 under Investment accounts but still projected as entered. Limits are per person: accounts marked
-                as your spouse's (under Advanced on the account) are checked against their own limits, apart from
+                as your spouse's (Whose account, on the account) are checked against their own limits, apart from
                 yours. An HSA on family coverage is the exception, where both spouses' HSAs share the one family
                 limit. Catch-up ages use your age for both of you.
               </p>
@@ -362,7 +362,7 @@ export function MethodologyPanel({ profile, assumptions }: MethodologyPanelProps
               on the timeline.
               {isCanada
                 ? ' Tax can be worked out for a couple rather than one person, as described under Tax calculations.'
-                : ' And an account can be marked as your spouse’s, which only changes how contribution limits are checked. Tax follows your filing status.'}
+                : ' And an account can be marked as your spouse’s: the account form then describes its contribution, pay and employer as theirs, and its limits are checked against theirs. Its withdrawals still follow your age. Tax follows your filing status.'}
             </p>
           </Subsection>
         </div>

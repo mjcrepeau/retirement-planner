@@ -16,6 +16,8 @@ interface EmployerContributionFieldsProps {
   /** Your contribution this year, as a share of salary. */
   employeePercent: number;
   currency: string;
+  /** The account is a spouse's: the contributions and the employer are theirs. */
+  spouse?: boolean;
 }
 
 const percentLabel = (value: number) =>
@@ -33,7 +35,11 @@ export function EmployerContributionFields({
   salary,
   employeePercent,
   currency,
+  spouse = false,
 }: EmployerContributionFieldsProps) {
+  // Whose pay and employer the formula is about.
+  const employerOf = spouse ? 'their employer' : 'your employer';
+  const contributes = spouse ? 'your spouse contributes' : 'you contribute';
   const tiers = employer.matchTiers;
 
   const updateTier = (index: number, patch: Partial<MatchTier>) => {
@@ -77,7 +83,7 @@ export function EmployerContributionFields({
         <div>
           <label className="field-label">
             Flat (% of pay)
-            <Tooltip text="Paid whether or not you contribute, sometimes called a non-elective or safe-harbor contribution. Enter 0 if your employer only matches." />
+            <Tooltip text={`Paid whether or not ${contributes}, sometimes called a non-elective or safe-harbor contribution. Enter 0 if ${employerOf} only matches.`} />
           </label>
           <NumberInput
             value={employer.flatPercent}
@@ -109,16 +115,16 @@ export function EmployerContributionFields({
         <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_1.75rem] gap-x-3 items-end">
           <span className="field-label">
             Match
-            <Tooltip text="What your employer adds for each dollar you contribute: 100% is dollar for dollar, 50% is 50 cents on the dollar." />
+            <Tooltip text={`What ${employerOf} adds for each dollar ${contributes}: 100% is dollar for dollar, 50% is 50 cents on the dollar.`} />
           </span>
           <span className="field-label">
-            On your pay up to
-            <Tooltip text="The match applies to what you contribute up to this share of your pay. Tiers stack: “100% up to 3%” then “50% up to 5%” matches the first 3% fully and the next 2% at half." />
+            On {spouse ? 'their' : 'your'} pay up to
+            <Tooltip text={`The match applies to what ${contributes} up to this share of ${spouse ? 'their' : 'your'} pay. Tiers stack: “100% up to 3%” then “50% up to 5%” matches the first 3% fully and the next 2% at half.`} />
           </span>
           <span aria-hidden="true" />
         </div>
         {tiers.length === 0 && (
-          <p className="text-caption text-ink-2 mb-2">No match. Add a tier if your employer matches what you put in.</p>
+          <p className="text-caption text-ink-2 mb-2">No match. Add a tier if {employerOf} matches what {spouse ? 'your spouse puts' : 'you put'} in.</p>
         )}
         <ul className="space-y-2">
           {tiers.map((tier, index) => (
@@ -169,11 +175,11 @@ export function EmployerContributionFields({
 
       {salary > 0 && (total > 0 || activeTiers.length > 0) && (
         <p className="field-hint num">
-          At {percentLabel(employeePercent)} of pay, your employer adds {percentLabel(total)}
+          At {percentLabel(employeePercent)} of pay, {employerOf} adds {percentLabel(total)}
           {' '}({formatCurrency(total * salary, currency)} this year)
           {matchCapped ? ', with the match at its cap' : ''}.
           {missingMatch && (
-            <> Contribute {percentLabel(fullAt)} to get the full match.</>
+            <> {spouse ? 'Your spouse would need to contribute' : 'Contribute'} {percentLabel(fullAt)} to get the full match.</>
           )}
         </p>
       )}

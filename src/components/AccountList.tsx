@@ -205,7 +205,7 @@ export function AccountList({
           ))}
           {profile.filingStatus === 'married_filing_jointly' && !accounts.some(a => a.spouse) && (
             <p className="text-caption text-ink-2">
-              Limits are per person. If some of these are your spouse’s, edit the account and set whose it is under Advanced.
+              Limits are per person. If some of these are your spouse’s, edit the account and set Whose account.
             </p>
           )}
         </div>
