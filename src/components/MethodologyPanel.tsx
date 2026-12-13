@@ -361,7 +361,7 @@ export function MethodologyPanel({ profile, assumptions }: MethodologyPanelProps
               before retirement, for a spouse who stops working first; the age is yours in that year, and it shows
               on the timeline.
               {isCanada
-                ? ' Tax can be worked out for a couple rather than one person, as described under Tax calculations.'
+                ? ' Tax can be worked out for a couple rather than one person, as described under Tax calculations. With tax worked out for a couple, an account can be marked as your spouse’s: the account form then describes its contribution, pay and employer as theirs. That changes no figures, since contribution room is not checked and tax is split evenly. Its withdrawals and RRIF minimums still follow your age.'
                 : ' And an account can be marked as your spouse’s: the account form then describes its contribution, pay and employer as theirs, and its limits are checked against theirs. Its withdrawals still follow your age. Tax follows your filing status.'}
             </p>
           </Subsection>

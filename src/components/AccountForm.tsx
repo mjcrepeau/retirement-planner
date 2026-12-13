@@ -107,10 +107,13 @@ export function AccountForm({ account, profile, onSave, onCancel }: AccountFormP
   // A spouse's account (US) reads as theirs throughout the form: their
   // contribution, pay and employer. Ages stay yours, the plan's timeline.
   const spouse = !!formData.spouse;
-  // Whose account is asked of couples, near the top, so the rest of the form
-  // reads right; an account already marked a spouse's keeps the question.
-  const showOwner =
-    country === 'US' && (profile.filingStatus === 'married_filing_jointly' || !!account?.spouse || spouse);
+  // Whose account is asked of couples (US: married filing jointly; Canada:
+  // taxed as a couple), near the top, so the rest of the form reads right;
+  // an account already marked a spouse's keeps the question. In Canada it
+  // only changes the wording: no contribution room is checked there.
+  const couple =
+    country === 'US' ? profile.filingStatus === 'married_filing_jointly' : !!profile.incomeSplitting;
+  const showOwner = couple || !!account?.spouse || spouse;
 
   // The account's own salary sits under its contribution, behind a link
   // until it is used. A spouse's workplace account always shows it: the
@@ -329,7 +332,7 @@ export function AccountForm({ account, profile, onSave, onCancel }: AccountFormP
           type="text"
           value={formData.name}
           onChange={(e) => handleChange('name', e.target.value)}
-          placeholder={spouse ? 'Spouse’s 401(k)' : 'Company 401(k)'}
+          placeholder={spouse ? (country === 'CA' ? 'Spouse’s RRSP' : 'Spouse’s 401(k)') : 'Company 401(k)'}
           aria-invalid={errors.name ? true : undefined}
           className="field"
         />
@@ -370,9 +373,13 @@ export function AccountForm({ account, profile, onSave, onCancel }: AccountFormP
             <option value="spouse">Your spouse’s</option>
           </select>
           <p className="field-hint">
-            {spouse
-              ? 'Checked against your spouse’s own IRS limits. Ages in this form are still yours: the plan runs on one timeline, in your age.'
-              : 'IRS limits are per person, so your spouse’s accounts are checked against their own.'}
+            {country === 'CA'
+              ? spouse
+                ? 'Whose contributions, pay and employer this account takes. Ages in this form are still yours: the plan runs on one timeline, in your age.'
+                : 'Whose contributions, pay and employer this account takes. For a spousal RRSP you pay into, choose Yours.'
+              : spouse
+                ? 'Checked against your spouse’s own IRS limits. Ages in this form are still yours: the plan runs on one timeline, in your age.'
+                : 'IRS limits are per person, so your spouse’s accounts are checked against their own.'}
           </p>
         </div>
       )}
@@ -703,7 +710,7 @@ export function AccountForm({ account, profile, onSave, onCancel }: AccountFormP
           <label className="field-label">
             Start withdrawals at age
             <Tooltip text={spouse
-              ? 'Your age, not your spouse’s, when withdrawals from this account can start. Cannot be later than the RMD age, which also follows your age.'
+              ? `Your age, not your spouse’s, when withdrawals from this account can start. Cannot be later than the ${country === 'CA' ? 'RRIF' : 'RMD'} age, which also follows your age.`
               : 'Age when you plan to start withdrawing from this account. Cannot be later than RMD age if applicable.'} />
           </label>
           <NumberInput
@@ -729,8 +736,9 @@ export function AccountForm({ account, profile, onSave, onCancel }: AccountFormP
           {spouse && (
             <p className="field-hint">
               Your spouse’s accounts pay for the household’s spending alongside yours, drawn in the same tax-smart
-              order. Ages here are yours: the plan has one timeline, so the penalty and RMDs for this account follow
-              your age, not your spouse’s.
+              order. Ages here are yours: the plan has one timeline, so{' '}
+              {country === 'CA' ? 'RRIF minimums' : 'the penalty and RMDs'} for this account follow your age, not your
+              spouse’s.
             </p>
           )}
           <p className="field-hint">
@@ -740,7 +748,7 @@ export function AccountForm({ account, profile, onSave, onCancel }: AccountFormP
               fullCountryConfig,
               birthYear
             )}
-            {maxWithdrawalAge < profile.lifeExpectancy && ` (Max: ${maxWithdrawalAge} due to RMD)`}
+            {maxWithdrawalAge < profile.lifeExpectancy && ` (Max: ${maxWithdrawalAge} due to ${country === 'CA' ? 'RRIF minimums' : 'RMD'})`}
           </p>
         </div>
       </div>
