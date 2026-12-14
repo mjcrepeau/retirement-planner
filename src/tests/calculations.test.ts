@@ -3659,6 +3659,57 @@ function testBenefitStartAgeClamping(): void {
   assertApprox(cpp(oasProfile, 66), 9000, 0.01, 'and pays the full amount from 65 (not zero)');
 }
 
+function testProvincialIndexation(): void {
+  section('CANADA: PROVINCIAL INDEXATION FOLLOWS THE LAW');
+
+  const f = 1.854; // e.g. ~31 years at 2%
+  const profile = (region: string): Profile =>
+    ({ country: 'CA', currentAge: 64, retirementAge: 65, lifeExpectancy: 90, region });
+  const tax = (region: string, income: number, factor: number) =>
+    caConfig.calculateYearlyTaxes(income, 0, profile(region), factor);
+
+  // PEI does not index: brackets and basic personal amount stay as written.
+  const income = 40000 * f; // $74,160 nominal
+  const peExpected =
+    33928 * 0.095 + (65820 - 33928) * 0.1347 + (income - 65820) * 0.166 - 15000 * 0.095;
+  assertApprox(tax('PE', income, f).regionalTax, peExpected, 0.01,
+    'PEI tax on $40k real at factor 1.854 uses the brackets as written');
+  assert(tax('PE', income, f).regionalTax > tax('PE', 40000, 1).regionalTax * f + 1,
+    'PEI tax grows faster than inflation (bracket creep)');
+  assertApprox(tax('PE', income, f).federalTax, tax('PE', 40000, 1).federalTax * f, 0.01,
+    'Federal tax is still indexed');
+  assertApprox(tax('PE', income, f).federalTax, tax('ON', income, f).federalTax, 0.01,
+    'Federal tax does not depend on the province');
+
+  // Manitoba removed indexation from 2025.
+  const mbExpected = 47000 * 0.108 + (income - 47000) * 0.1275 - 15780 * 0.108;
+  assertApprox(tax('MB', income, f).regionalTax, mbExpected, 0.01, 'Manitoba brackets are frozen');
+
+  // Indexed provinces scale exactly with the factor.
+  for (const region of ['NB', 'BC', 'AB', 'NS', 'SK']) {
+    assertApprox(tax(region, income, f).regionalTax, tax(region, 40000, 1).regionalTax * f, 0.01,
+      `${region} brackets are indexed`);
+  }
+
+  // Ontario: the $150k and $220k thresholds stay put. At 1.854 the indexed
+  // $110,049 threshold would pass $150k, so it stops there and the 11.16%
+  // bracket disappears.
+  const onIncome = 300000;
+  const basic =
+    55023 * f * 0.0505 +
+    (150000 - 55023 * f) * 0.0915 +
+    (220000 - 150000) * 0.1216 +
+    (onIncome - 220000) * 0.1316 -
+    13261 * f * 0.0505;
+  const surtax = 0.20 * (basic - 5940 * f) + 0.36 * (basic - 7603 * f);
+  assertApprox(tax('ON', onIncome, f).regionalTax, basic + surtax, 0.01,
+    'Ontario keeps $150k/$220k fixed while indexing the rest');
+  assert(tax('ON', 140000 * 1.2, 1.2).regionalTax > tax('ON', 140000, 1).regionalTax * 1.2 + 1,
+    'Ontario income above $150k sees bracket creep');
+  assertApprox(tax('ON', 100000 * 1.2, 1.2).regionalTax, tax('ON', 100000, 1).regionalTax * 1.2, 0.01,
+    'Ontario income below the fixed thresholds is indexed as before');
+}
+
 function runAllTests(): void {
   console.log('\n' + '🧪 RETIREMENT CALCULATOR MATH TESTS '.padEnd(60, '='));
   console.log('Running comprehensive tests on all calculations...\n');
@@ -3698,6 +3749,7 @@ function runAllTests(): void {
   testCanadianOASAge75Increase();
   testExistingRRIFMinimums();
   testBenefitStartAgeClamping();
+  testProvincialIndexation();
 
   console.log('\n' + '='.repeat(60));
   console.log('TEST SUMMARY');

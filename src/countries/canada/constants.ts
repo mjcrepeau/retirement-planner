@@ -118,6 +118,46 @@ export const PROVINCIAL_TAX_BRACKETS: Record<string, TaxBracket[]> = {
   ],
 };
 
+// How each jurisdiction's brackets and basic personal amount move in future
+// years, as the law stands. 'cpi': indexed to inflation (the engine scales
+// them by the assumed inflation rate); 'none': fixed in law, changed only
+// by budget, so they stay at the figures above.
+//
+// Simplifications, all modeled as 'cpi':
+// - AB indexes by the lesser of 2% and Alberta CPI (the "Alberta
+//   escalator"); the cap is not modeled.
+// - BC has paused indexation for 2027–2030 (Budget 2026), resuming in 2031.
+//   Only a cumulative index factor reaches the tax code, not the year, so
+//   the pause is not modeled.
+// - SK's basic personal amount also gets legislated $500 increases through
+//   2028 on top of indexation; only the indexation is modeled.
+// - NS indexes since 2025.
+// MB removed indexation by statute from 2025 (Budget 2025); PE has never
+// indexed (it makes discretionary budget changes instead).
+export type ProvincialIndexation = 'cpi' | 'none';
+
+export const PROVINCIAL_INDEXATION: Record<string, ProvincialIndexation> = {
+  AB: 'cpi',
+  BC: 'cpi',
+  MB: 'none',
+  NB: 'cpi',
+  NL: 'cpi',
+  NS: 'cpi',
+  NT: 'cpi',
+  NU: 'cpi',
+  ON: 'cpi',
+  PE: 'none',
+  QC: 'cpi',
+  SK: 'cpi',
+  YT: 'cpi',
+};
+
+// Bracket thresholds fixed in law in a province that otherwise indexes:
+// they stay at these amounts while the others grow.
+export const PROVINCIAL_FIXED_THRESHOLDS: Record<string, number[]> = {
+  ON: [150000, 220000],
+};
+
 // Ontario surtax (2027): 20% of basic ON tax above the first threshold plus
 // 36% of basic ON tax above the second (both apply concurrently above the
 // second threshold). Thresholds are indexed to inflation annually.
