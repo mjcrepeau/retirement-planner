@@ -384,14 +384,35 @@ export function calculateWithdrawals(
     // "% of portfolio" spending is a pre-tax target. A spending amount is
     // what you spend after tax, so the withdrawal must also cover the tax it
     // causes: add the tax to the need and rerun until it settles. Each pass
-    // only adds tax on the extra withdrawal (a marginal rate below 100%), so
-    // this converges in a few passes.
+    // only adds tax on the extra withdrawal, so the gap shrinks by the
+    // marginal rate each pass. At very high marginal rates (penalty, state
+    // tax and Social Security phase-in together) that is too slow, so once
+    // a pass shrinks the gap by less than 30% it steps by the secant of the
+    // last two passes instead, kept inside the range known to hold the
+    // answer.
     let trial = simulateYear(targetSpending);
     if (spendingIsAfterTax) {
-      for (let pass = 0; pass < 25; pass++) {
-        const need = targetSpending + trial.totalTax;
-        if (Math.abs(need - trial.spendingNeed) < 0.5) break;
-        trial = simulateYear(need);
+      // gap > 0: the need doesn't yet cover spending plus its tax.
+      let previous: { need: number; gap: number } | null = null;
+      let below = -Infinity; // Largest need known to fall short
+      let above = Infinity; // Smallest need known to overshoot
+      for (let pass = 0; pass < 40; pass++) {
+        const need = trial.spendingNeed;
+        const gap = targetSpending + trial.totalTax - need;
+        if (Math.abs(gap) < 0.5) break;
+        if (gap > 0) below = Math.max(below, need);
+        else above = Math.min(above, need);
+
+        let next = need + gap; // Fixed-point step: spending plus this tax
+        if (previous && Math.abs(gap) > 0.7 * Math.abs(previous.gap)) {
+          const slope = (gap - previous.gap) / (need - previous.need);
+          if (Number.isFinite(slope) && slope < 0) next = need - gap / slope;
+        }
+        if (!(next > below && next < above)) {
+          next = Number.isFinite(above) && Number.isFinite(below) ? (below + above) / 2 : need + gap;
+        }
+        previous = { need, gap };
+        trial = simulateYear(next);
       }
     }
 

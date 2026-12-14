@@ -3676,6 +3676,39 @@ function testTaxTableYear(): void {
   assertApprox(issues[0].limit, 25500 / 1.03, 0.01, 'The limit shown is 2026’s, in today’s dollars');
 }
 
+function testGrossUpAtHighMarginalRates(): void {
+  section('SPENDING AMOUNT AT VERY HIGH MARGINAL RATES');
+
+  // Before 60 the only account is a 401(k) drawn early: each extra dollar
+  // pays the 10% penalty, 13.3% state tax and federal tax on itself and on
+  // the Social Security it makes taxable. The tax-on-tax loop shrinks too
+  // slowly at that rate and used to stop about $2 short.
+  const k: Account = {
+    id: 'k', name: '401(k)', type: 'traditional_401k', balance: 2000000,
+    annualContribution: 0, contributionGrowthRate: 0, returnRate: 0.05,
+  };
+  const profile: Profile = {
+    country: 'US', region: 'CA', currentAge: 50, retirementAge: 50, lifeExpectancy: 70,
+    filingStatus: 'single', stateTaxRate: 0.133,
+  };
+  const assumptions: Assumptions = {
+    inflationRate: 0.03, safeWithdrawalRate: 0.04, retirementReturnRate: 0.05,
+    spendingMode: 'amount', annualSpending: 60000,
+  };
+  const ss: IncomeStream[] = [
+    { id: 'ss', name: 'Social Security', monthlyAmount: 3000, startAge: 50, taxTreatment: 'social_security' },
+  ];
+  const result = calculateWithdrawals([k], profile, assumptions, calculateAccumulation([k], profile, usConfig), usConfig, ss);
+  const worst = result.yearlyWithdrawals.reduce(
+    (max, y) => Math.max(max, Math.abs(y.afterTaxIncome - y.targetSpending)),
+    0
+  );
+  assert(worst < 0.5, `After-tax income meets the spending amount every year (worst gap $${worst.toFixed(2)})`);
+  const y52 = result.yearlyWithdrawals.find(y => y.age === 52)!;
+  assert(y52.totalPenalties > 0, 'The early 401(k) withdrawal is penalized');
+  assertApprox(y52.afterTaxIncome, 60000 * Math.pow(1.03, 2), 0.5, 'Age 52 spends its amount after tax');
+}
+
 function testRoth401kEmployerMoney(): void {
   section('ROTH 401(K) EMPLOYER MONEY');
 
@@ -4163,6 +4196,7 @@ function runAllTests(): void {
   testDepletionMeansShortfall();
   testRMDFromLateStartAccounts();
   testTaxTableYear();
+  testGrossUpAtHighMarginalRates();
   testRoth401kEmployerMoney();
   testCoupleAccountSettings();
   testCanadianIncomeSplitting();
