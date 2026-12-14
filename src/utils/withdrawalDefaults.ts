@@ -1,4 +1,4 @@
-import type { Account } from '../types';
+import type { Account, AccountWithdrawalRules, Profile } from '../types';
 import type { CountryConfig } from '../countries';
 
 /**
@@ -82,4 +82,38 @@ export function getMaxWithdrawalAge(
  */
 export function birthYearFromAge(currentAge: number): number {
   return new Date().getFullYear() - currentAge;
+}
+
+/**
+ * The account with its withdrawal start age filled in: the one the user
+ * chose, or else the default for its type, which follows the retirement age.
+ * For the results only: the stored plan keeps `withdrawalRules` only where
+ * the user chose an age, so the default keeps following the profile and
+ * saved plan files don't freeze it.
+ */
+export function withWithdrawalAge(
+  account: Account,
+  profile: Pick<Profile, 'retirementAge' | 'currentAge'>,
+  countryConfig: CountryConfig
+): Account {
+  if (account.withdrawalRules) return account;
+  const startAge = getDefaultWithdrawalAge(
+    account,
+    profile.retirementAge,
+    countryConfig,
+    birthYearFromAge(profile.currentAge)
+  );
+  return { ...account, withdrawalRules: { startAge } };
+}
+
+/**
+ * The withdrawal rules to store for an age entered in the account form:
+ * none when it is the default, which isn't a choice and should keep
+ * following the retirement age.
+ */
+export function chosenWithdrawalRules(
+  startAge: number | undefined,
+  defaultAge: number
+): AccountWithdrawalRules | undefined {
+  return startAge === undefined || startAge === defaultAge ? undefined : { startAge };
 }

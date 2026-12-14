@@ -17,7 +17,7 @@ import {
 } from '../utils/taxes';
 import { calculateTaxableSocialSecurity, calculateNetInvestmentIncomeTax } from '../countries/usa/taxes';
 import { getRMDDivisor } from '../utils/constants';
-import { Account, Profile, Assumptions, IncomeStream } from '../types';
+import { Account, Profile, Assumptions, IncomeStream, RetirementResult } from '../types';
 import { getCountryConfig } from '../countries';
 import {
   calculateEmployerContribution,
@@ -29,7 +29,12 @@ import { spendingAtAge } from '../utils/spending';
 import { calculateRequiredPortfolio } from '../utils/requiredPortfolio';
 import { applyReturnScenario, returnAdjustment } from '../utils/returnScenarios';
 import { employerSubAccountId, withEmployerSubAccounts } from '../utils/employerSubAccounts';
-import { getDefaultWithdrawalAge, getMaxWithdrawalAge } from '../utils/withdrawalDefaults';
+import {
+  chosenWithdrawalRules,
+  getDefaultWithdrawalAge,
+  getMaxWithdrawalAge,
+  withWithdrawalAge,
+} from '../utils/withdrawalDefaults';
 import { OAS_MAX_MONTHLY, OAS_CLAWBACK_THRESHOLD } from '../countries/canada/constants';
 import {
   calculateOASClawback,
@@ -2474,6 +2479,53 @@ function testNumberInputParsing(): void {
 }
 
 // =============================================================================
+// DEFAULT WITHDRAWAL AGES (IN MEMORY ONLY) TESTS
+// =============================================================================
+
+function testWithdrawalAgesFollowRetirement(): void {
+  section('DEFAULT WITHDRAWAL AGES FOLLOW RETIREMENT AGE');
+
+  const roth: Account = {
+    id: 'roth', name: 'Roth IRA', type: 'roth_ira', balance: 400000,
+    annualContribution: 0, contributionGrowthRate: 0, returnRate: 0.05,
+  };
+  const traditional: Account = {
+    id: 'trad', name: '401(k)', type: 'traditional_401k', balance: 300000,
+    annualContribution: 0, contributionGrowthRate: 0, returnRate: 0.05,
+  };
+
+  console.log('\n--- Filling in the default ---');
+  const at55 = withWithdrawalAge(roth, { retirementAge: 55, currentAge: 50 }, usConfig);
+  assertApprox(at55.withdrawalRules?.startAge ?? 0, 55, 0.01, 'Roth IRA with no rule starts at a retirement age of 55');
+  const at65 = withWithdrawalAge(roth, { retirementAge: 65, currentAge: 50 }, usConfig);
+  assertApprox(at65.withdrawalRules?.startAge ?? 0, 65, 0.01, 'The same account follows a retirement age of 65');
+  assert(roth.withdrawalRules === undefined, 'The stored account is not changed');
+  const chosen = withWithdrawalAge({ ...roth, withdrawalRules: { startAge: 70 } }, { retirementAge: 55, currentAge: 50 }, usConfig);
+  assertApprox(chosen.withdrawalRules?.startAge ?? 0, 70, 0.01, 'A chosen age is kept');
+
+  console.log('\n--- What the account form stores ---');
+  assert(chosenWithdrawalRules(65, 65) === undefined, 'An age equal to the default stores no rule');
+  assert(chosenWithdrawalRules(undefined, 65) === undefined, 'An untouched age stores no rule');
+  assert(chosenWithdrawalRules(62, 65)?.startAge === 62, 'An age that differs from the default is stored');
+
+  console.log('\n--- Retiring early with default ages ---');
+  const profile: Profile = {
+    currentAge: 54, retirementAge: 55, lifeExpectancy: 70, region: 'CA',
+    filingStatus: 'single', stateTaxRate: 0,
+  };
+  const assumptions: Assumptions = { inflationRate: 0.02, safeWithdrawalRate: 0.04, retirementReturnRate: 0.05 };
+  const accounts = [roth, traditional].map(a => withWithdrawalAge(a, profile, usConfig));
+  const accumulation = calculateAccumulation(accounts, profile, usConfig);
+  const result = calculateWithdrawals(accounts, profile, assumptions, accumulation, usConfig);
+  const penalties = (r: RetirementResult) => r.yearlyWithdrawals.reduce((sum, y) => sum + y.totalPenalties, 0);
+  assertApprox(penalties(result), 0, 0.01, 'Retiring at 55, the Roth IRA covers 55–59 with no early-withdrawal penalty');
+  const atFrozen65 = calculateWithdrawals(
+    [{ ...roth, withdrawalRules: { startAge: 65 } }, accounts[1]], profile, assumptions, accumulation, usConfig
+  );
+  assert(penalties(atFrozen65) > 0, 'A Roth start age frozen at 65 would have forced penalized 401(k) withdrawals');
+}
+
+// =============================================================================
 // INCOME STREAM WITHDRAWAL INTEGRATION TESTS
 // =============================================================================
 
@@ -3794,6 +3846,7 @@ function runAllTests(): void {
   testWithdrawalDefaults();
   testEarlyWithdrawalPenalties();
   testIncomeStreamCalculator();
+  testWithdrawalAgesFollowRetirement();
   testNumberInputParsing();
   testIncomeStreamWithdrawals();
   testEmployerContributions();

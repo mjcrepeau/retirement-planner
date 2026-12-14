@@ -14,8 +14,8 @@ import { useRetirementCalc } from './hooks/useRetirementCalc';
 import { useLocalStorage } from './hooks/useLocalStorage';
 import { useTheme } from './hooks/useTheme';
 import { CountryProvider, useCountry } from './contexts/CountryContext';
-import { getCountryConfig, type CountryCode } from './countries';
-import { getDefaultWithdrawalAge, birthYearFromAge } from './utils/withdrawalDefaults';
+import { type CountryCode } from './countries';
+import { withWithdrawalAge } from './utils/withdrawalDefaults';
 import { Layout } from './components/Layout';
 import { AccountList } from './components/AccountList';
 import { ProfileForm } from './components/ProfileForm';
@@ -51,34 +51,6 @@ import {
 import type { ReturnScenario } from './types';
 
 /**
- * Normalize accounts loaded from localStorage to add withdrawal rules if missing
- * This ensures backwards compatibility with accounts saved before withdrawal rules were added
- */
-function normalizeAccount(
-  account: Account,
-  profile: Profile
-): Account {
-  // If account already has withdrawal rules, return as-is
-  if (account.withdrawalRules) {
-    return account;
-  }
-
-  // Apply default withdrawal age based on account type and country config
-  const countryConfig = getCountryConfig(profile.country);
-  const defaultAge = getDefaultWithdrawalAge(
-    account,
-    profile.retirementAge,
-    countryConfig,
-    birthYearFromAge(profile.currentAge)
-  );
-
-  return {
-    ...account,
-    withdrawalRules: { startAge: defaultAge },
-  };
-}
-
-/**
  * Persist a country's default accounts, profile and income streams. Callers
  * reload afterwards so every hook and provider re-initializes from storage.
  */
@@ -107,26 +79,18 @@ function AppContent() {
     DEFAULT_PROFILE
   );
 
-  // Use localStorage for accounts with normalization
-  const [rawAccounts, setRawAccounts] = useLocalStorage<Account[]>(
+  // The accounts as stored (and as saved to a plan file).
+  const [accounts, setAccounts] = useLocalStorage<Account[]>(
     'retirement-planner-accounts',
     createDefaultAccounts()
   );
 
-  // Normalize accounts to add withdrawal rules if missing (backwards compatibility)
-  const accounts = rawAccounts.map(account => normalizeAccount(account, profile));
-
-  // Wrapper for setAccounts that saves normalized accounts
-  const setAccounts = useCallback((value: Account[] | ((prev: Account[]) => Account[])) => {
-    if (typeof value === 'function') {
-      setRawAccounts(prev => {
-        const updated = value(prev);
-        return updated.map(account => normalizeAccount(account, profile));
-      });
-    } else {
-      setRawAccounts(value.map(account => normalizeAccount(account, profile)));
-    }
-  }, [setRawAccounts, profile]);
+  // With default withdrawal ages filled in, for the results only (see
+  // withWithdrawalAge).
+  const accountsWithAges = useMemo(
+    () => accounts.map(account => withWithdrawalAge(account, profile, countryConfig)),
+    [accounts, profile, countryConfig]
+  );
 
   const [assumptions, setAssumptions] = useLocalStorage<Assumptions>(
     'retirement-planner-assumptions',
@@ -208,8 +172,8 @@ function AppContent() {
   const [scenarioState] = useState(() => createSettlingState<ReturnScenario>('expected', LENS_REST_MS));
   const shownScenario = useSettledValue(scenarioState);
   const shown = useMemo(
-    () => applyReturnScenario(withEmployerSubAccounts(accounts), assumptions, shownScenario),
-    [accounts, assumptions, shownScenario]
+    () => applyReturnScenario(withEmployerSubAccounts(accountsWithAges), assumptions, shownScenario),
+    [accountsWithAges, assumptions, shownScenario]
   );
 
   const { accumulation, retirement, requiredPortfolio } = useRetirementCalc(shown.accounts, profile, shown.assumptions, countryConfig, incomeStreams);

@@ -24,7 +24,12 @@ import { describeLimits } from '../countries/usa/contributionLimits';
 import { Tooltip } from './Tooltip';
 import { v4 as uuidv4 } from 'uuid';
 import { useCountry } from '../contexts/CountryContext';
-import { getDefaultWithdrawalAge, getMaxWithdrawalAge, birthYearFromAge } from '../utils/withdrawalDefaults';
+import {
+  birthYearFromAge,
+  chosenWithdrawalRules,
+  getDefaultWithdrawalAge,
+  getMaxWithdrawalAge,
+} from '../utils/withdrawalDefaults';
 import { getCountryConfig } from '../countries';
 
 interface AccountFormProps {
@@ -135,14 +140,15 @@ export function AccountForm({ account, profile, onSave, onCancel }: AccountFormP
     birthYear
   );
 
-  // Get current withdrawal age (or default)
-  const currentWithdrawalAge = formData.withdrawalRules?.startAge ??
-    getDefaultWithdrawalAge(
-      { ...formData, id: account?.id || '' },
-      profile.retirementAge,
-      fullCountryConfig,
-      birthYear
-    );
+  // The default start age for the type as it stands, which follows the
+  // retirement age. Only an age that differs from it is saved.
+  const defaultWithdrawalAge = getDefaultWithdrawalAge(
+    { ...formData, id: account?.id || '' },
+    profile.retirementAge,
+    fullCountryConfig,
+    birthYear
+  );
+  const currentWithdrawalAge = formData.withdrawalRules?.startAge ?? defaultWithdrawalAge;
 
   // Derive warning state instead of storing in state
   const showPenaltyWarning = penaltyInfo.appliesToAccountType && currentWithdrawalAge < penaltyInfo.penaltyAge;
@@ -223,9 +229,14 @@ export function AccountForm({ account, profile, onSave, onCancel }: AccountFormP
       salaryGrowthRate: accountRaise,
       contributionEndAge,
       spouse,
+      withdrawalRules,
       ...rest
     } = formData;
     const saved: Omit<Account, 'id'> = { ...rest };
+    // An age equal to the default isn't a choice: leaving it unset lets it
+    // follow the retirement age.
+    const chosenRules = chosenWithdrawalRules(withdrawalRules?.startAge, defaultWithdrawalAge);
+    if (chosenRules) saved.withdrawalRules = chosenRules;
     if (spouse) saved.spouse = true;
     if (contributionEndAge !== undefined) saved.contributionEndAge = contributionEndAge;
     if (workplace && accountSalary !== undefined && accountSalary > 0) {
@@ -718,7 +729,7 @@ export function AccountForm({ account, profile, onSave, onCancel }: AccountFormP
             onChange={(val) => {
               setFormData(prev => ({
                 ...prev,
-                withdrawalRules: { startAge: val }
+                withdrawalRules: chosenWithdrawalRules(val, defaultWithdrawalAge),
               }));
             }}
             min={minWithdrawalAge}
@@ -742,12 +753,7 @@ export function AccountForm({ account, profile, onSave, onCancel }: AccountFormP
             </p>
           )}
           <p className="field-hint">
-            Default: {getDefaultWithdrawalAge(
-              { ...formData, id: account?.id || '' },
-              profile.retirementAge,
-              fullCountryConfig,
-              birthYear
-            )}
+            Default: {defaultWithdrawalAge}
             {maxWithdrawalAge < profile.lifeExpectancy && ` (Max: ${maxWithdrawalAge} due to ${country === 'CA' ? 'RRIF minimums' : 'RMD'})`}
           </p>
         </div>
