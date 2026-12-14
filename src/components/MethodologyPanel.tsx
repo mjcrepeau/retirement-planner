@@ -17,7 +17,7 @@ import { NIIT_RATE, NIIT_THRESHOLDS } from '../countries/usa/constants';
 import { birthYearFromAge } from '../utils/withdrawalDefaults';
 import { effectiveRetirementAge } from '../utils/projections';
 import { getLowBracketFillTarget } from '../countries/usa/taxes';
-import { sortedSpendingSteps, spendsAmount } from '../utils/spending';
+import { activeSpendingSteps, spendsAmount } from '../utils/spending';
 import { RETURN_SCENARIO_LABELS, describeAdjustment } from '../utils/returnScenarios';
 import {
   TAX_DATA_YEAR as CA_TAX_DATA_YEAR,
@@ -286,7 +286,7 @@ export function MethodologyPanel({ profile, assumptions }: MethodologyPanelProps
                   label="Spending (today’s $, after tax)"
                   value={[
                     formatCurrency(assumptions.annualSpending ?? 0),
-                    ...sortedSpendingSteps(assumptions.spendingSteps).map(
+                    ...activeSpendingSteps(assumptions, profile.retirementAge).map(
                       step => `${formatCurrency(step.annualSpending)} from ${step.fromAge}`
                     ),
                   ].join(', ')}

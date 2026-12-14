@@ -19,7 +19,7 @@ import { presentValue } from '../utils/export/realDollars';
 import { formatCompactCurrency, formatCurrency as formatCurrencyWithCode } from '../utils/format';
 import { effectiveRetirementAge } from '../utils/projections';
 import { isCouplePlan, isSpouseAccount } from '../utils/couple';
-import { sortedSpendingSteps, spendingAtAge, spendsAmount } from '../utils/spending';
+import { activeSpendingSteps, spendingAtAge, spendsAmount } from '../utils/spending';
 import { RetirementTimeline, type TimelineEvent } from './RetirementTimeline';
 import { Collapse } from './Collapse';
 import { useTap } from '../hooks/useTap';
@@ -287,8 +287,11 @@ export function SummaryCards({
   // "Amount I'll spend" mode: the withdrawal figures become after-tax
   // spending, and the headline is compared with the portfolio needed.
   const amountMode = spendsAmount(assumptions);
-  const spendingToday = spendingAtAge(assumptions, retireAge);
-  const spendingSteps = sortedSpendingSteps(assumptions.spendingSteps);
+  // The engine's rule: changes dated at or before the plan's retirement age
+  // are ignored. The first year's spending already includes any change in
+  // effect by then (an already-retired plan), so only later ones are listed.
+  const spendingToday = spendingAtAge(assumptions, retireAge, profile.retirementAge);
+  const spendingSteps = activeSpendingSteps(assumptions, retireAge);
   const firstYear = yearlyWithdrawals[0];
   const showNeeded = amountMode && requiredPortfolio !== null;
   const neededReal = presentValue(requiredPortfolio ?? 0, yearsToRetirement, inflationRate);

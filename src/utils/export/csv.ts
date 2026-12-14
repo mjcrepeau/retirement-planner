@@ -1,5 +1,6 @@
 import type { ExportCell, ExportColumnType, ExportMeta, ExportTable } from './types';
 import { returnScenarioNote } from './tables';
+import { activeSpendingSteps } from '../spending';
 
 const CRLF = '\r\n';
 
@@ -87,8 +88,7 @@ function metaRows(title: string, meta: ExportMeta): string[] {
       ? [
           row(['# Spending', 'Amount per year in today\'s dollars, after tax']),
           row(['# Spending per year', assumptions.annualSpending ?? 0], ['text', 'currency']),
-          ...[...(assumptions.spendingSteps ?? [])]
-            .sort((a, b) => a.fromAge - b.fromAge)
+          ...activeSpendingSteps(assumptions, profile.retirementAge)
             .map(step =>
               row([`# Spending from age ${step.fromAge}`, step.annualSpending], ['text', 'currency'])
             ),

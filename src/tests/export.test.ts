@@ -299,6 +299,29 @@ function testCsvStructure(): void {
   );
 }
 
+function testCsvIgnoredSpendingSteps(): void {
+  section('CSV: SPENDING CHANGES THE ENGINE IGNORES ARE NOT LISTED');
+
+  const stepped: Assumptions = {
+    ...testAssumptions,
+    spendingMode: 'amount',
+    annualSpending: 80000,
+    spendingSteps: [
+      { fromAge: 80, annualSpending: 60000 },
+      { fromAge: 65, annualSpending: 0 },
+    ],
+  };
+  const table = buildAccumulationTable(
+    'summary', testAccounts, accumulation, buildExportMeta(testProfile, stepped, 'US', FIXED_DATE)
+  );
+  const { metaLines } = splitCsv(toCsv(table));
+  assert(metaLines.some(line => line.startsWith('# Spending from age 80')), 'A change after retirement is listed');
+  assert(
+    !metaLines.some(line => line.startsWith('# Spending from age 65')),
+    'A change at the retirement age, which the engine ignores, is not listed'
+  );
+}
+
 function testCsvNumbersAreRaw(): void {
   section('CSV NUMERIC OUTPUT');
 
@@ -1725,6 +1748,7 @@ function runAllTests(): void {
   testRealDollars();
   testCsvEscaping();
   testCsvStructure();
+  testCsvIgnoredSpendingSteps();
   testCsvNumbersAreRaw();
   testCsvKeepsRatePrecision();
   testRealColumnsMatchNominal();

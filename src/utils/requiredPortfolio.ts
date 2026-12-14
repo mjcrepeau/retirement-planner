@@ -30,11 +30,16 @@ function scaleAccumulation(result: AccumulationResult, scale: number): Accumulat
   };
 }
 
-/** Spending summed over the retirement years, in each year's dollars. */
+/**
+ * Spending summed over the retirement years, in each year's dollars. Changes
+ * dated at or before the plan's retirement age are ignored, as the engine
+ * ignores them; counting one (say a $0 change) would shrink the search's
+ * upper bound below the real need.
+ */
 function lifetimeSpending(profile: Profile, assumptions: Assumptions): number {
   let total = 0;
   for (let age = effectiveRetirementAge(profile); age <= profile.lifeExpectancy; age++) {
-    total += spendingAtAge(assumptions, age) *
+    total += spendingAtAge(assumptions, age, profile.retirementAge) *
       Math.pow(1 + assumptions.inflationRate, age - profile.currentAge);
   }
   return total;

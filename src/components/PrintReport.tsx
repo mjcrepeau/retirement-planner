@@ -8,6 +8,7 @@ import {
 } from '../types';
 import { getCountryConfig, type CountryCode } from '../countries';
 import { TAX_DATA_YEAR } from '../utils/constants';
+import { activeSpendingSteps } from '../utils/spending';
 import {
   buildAccountsTable,
   buildAccumulationTable,
@@ -207,8 +208,7 @@ export function PrintReport({
                 label="Spending (today’s $, after tax)"
                 value={[
                   formatCell(assumptions.annualSpending ?? 0, 'currency', meta.currency),
-                  ...[...(assumptions.spendingSteps ?? [])]
-                    .sort((a, b) => a.fromAge - b.fromAge)
+                  ...activeSpendingSteps(assumptions, profile.retirementAge)
                     .map(
                       step =>
                         `${formatCell(step.annualSpending, 'currency', meta.currency)} from ${step.fromAge}`

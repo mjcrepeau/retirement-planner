@@ -4345,6 +4345,22 @@ function testStaleSpendingSteps(): void {
     0.01,
     'Already retired: a change since the planned retirement is in effect today'
   );
+
+  // The portfolio needed ignores them too. A $0 change at retirement used to
+  // zero the search's upper bound, so the answer came back missing.
+  const small: Account[] = [{ ...accounts[0], balance: 1000 }];
+  const smallAccum = calculateAccumulation(small, profile, usConfig);
+  const withoutStale = calculateRequiredPortfolio(
+    small, profile, { ...assumptions, spendingSteps: [] }, smallAccum, usConfig, []
+  );
+  const withStale = calculateRequiredPortfolio(
+    small, profile, { ...assumptions, spendingSteps: [{ fromAge: 65, annualSpending: 0 }] }, smallAccum, usConfig, []
+  );
+  assertApprox(withoutStale ?? -1, 400000, 400000 * 0.001, 'Portfolio needed: 8 years of $50,000');
+  assert(
+    withStale !== null && Math.abs(withStale - (withoutStale ?? 0)) < 1,
+    `Portfolio needed ignores a $0 change at the retirement age (${withStale} vs ${withoutStale})`
+  );
 }
 
 function testConvertedFundStartAges(): void {
