@@ -8,7 +8,7 @@ export interface IncomeStreamResult {
 
 /** True when the stream is paying at this age. */
 export function isStreamActive(stream: IncomeStream, age: number): boolean {
-  return age >= stream.startAge && (!stream.endAge || age <= stream.endAge);
+  return age >= stream.startAge && (stream.endAge === undefined || age <= stream.endAge);
 }
 
 /**

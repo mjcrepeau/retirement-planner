@@ -7,7 +7,7 @@
 
 import { calculateAccumulation, effectiveRetirementAge } from '../utils/projections';
 import { calculateWithdrawals } from '../utils/withdrawals';
-import { calculateIncomeStreamBenefits } from '../utils/incomeStreams';
+import { calculateIncomeStreamBenefits, isStreamActive } from '../utils/incomeStreams';
 import {
   calculateFederalIncomeTax,
   calculateTotalFederalTax,
@@ -3749,6 +3749,18 @@ function testEmployerSubAccountStartAge(): void {
   assertApprox(early.reduce((sum, y) => sum + y.totalPenalties, 0), 0, 0.01, 'No early-withdrawal penalty');
 }
 
+function testIncomeStreamEndAgeZero(): void {
+  section('INCOME STREAM END AGE OF ZERO');
+
+  // Only a missing end age means lifelong; an end age of 0 has ended.
+  const stream: IncomeStream = {
+    id: 'p', name: 'Pension', monthlyAmount: 1000, startAge: 0, endAge: 0, taxTreatment: 'fully_taxable',
+  };
+  assert(!isStreamActive(stream, 65), 'An end age of 0 is not lifelong');
+  assertApprox(calculateIncomeStreamBenefits([stream], 65).totalIncome, 0, 0.01, 'It pays nothing at 65');
+  assert(isStreamActive({ ...stream, endAge: undefined }, 65), 'No end age is lifelong');
+}
+
 function testRoth401kEmployerMoney(): void {
   section('ROTH 401(K) EMPLOYER MONEY');
 
@@ -4238,6 +4250,7 @@ function runAllTests(): void {
   testTaxTableYear();
   testGrossUpAtHighMarginalRates();
   testEmployerSubAccountStartAge();
+  testIncomeStreamEndAgeZero();
   testRoth401kEmployerMoney();
   testCoupleAccountSettings();
   testCanadianIncomeSplitting();
