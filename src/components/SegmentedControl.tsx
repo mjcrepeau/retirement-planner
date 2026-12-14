@@ -1,5 +1,6 @@
 import { useCallback, useLayoutEffect, useRef, useState } from 'react';
 import { lensEdgeTransition } from './lens';
+import { useTap } from '../hooks/useTap';
 
 interface SegmentedControlProps<T extends string> {
   options: { id: T; label: string }[];
@@ -33,6 +34,9 @@ export function SegmentedControl<T extends string>({
   const buttonRefs = useRef(new Map<T, HTMLButtonElement>());
   const [lens, setLens] = useState<{ left: number; right: number } | null>(null);
   const [animate, setAnimate] = useState(false);
+  // Touch selects on finger-up: iOS drops the click for taps made while the
+  // page is still changing, as it is for a while after a results tab opens.
+  const tap = useTap();
 
   const measure = useCallback(() => {
     const container = containerRef.current;
@@ -110,7 +114,7 @@ export function SegmentedControl<T extends string>({
             role="tab"
             aria-selected={selected}
             tabIndex={selected ? 0 : -1}
-            onClick={() => onChange(option.id)}
+            {...tap(option.id, () => onChange(option.id))}
             className="seg-option"
           >
             {option.label}

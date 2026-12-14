@@ -1,4 +1,4 @@
-import { useState, useCallback, useEffect, useMemo, useRef } from 'react';
+import { useState, useCallback, useDeferredValue, useEffect, useMemo, useRef } from 'react';
 import { Account, Profile, Assumptions, IncomeStream } from './types';
 import { DEFAULT_PROFILE, DEFAULT_ASSUMPTIONS, DEFAULT_INCOME_STREAMS } from './utils/constants';
 import { createDefaultAccounts, getCountryDefaultPlan } from './utils/defaultPlan';
@@ -179,6 +179,11 @@ function AppContent() {
 
   // UI state (not persisted)
   const [activeTab, setActiveTab] = useState<TabType>('summary');
+  // The tab strip follows activeTab at once; the results below follow this
+  // deferred copy. A results tab is heavy to build (charts, tables), and as a
+  // background render React can drop it for a newer tap instead of holding
+  // the page until it finishes.
+  const visibleTab = useDeferredValue(activeTab);
   const [expandedSection, setExpandedSection] = useState<string | null>('accounts');
   const [showResetConfirm, setShowResetConfirm] = useState(false);
   const [pendingImport, setPendingImport] = useState<ScenarioFile | null>(null);
@@ -192,10 +197,13 @@ function AppContent() {
   // Return scenario: a view of the plan with every return shifted, not part
   // of the plan itself, so it isn't saved. Results and exports compute from
   // `shown`; the inputs panel edits the plan as entered.
+  // The scenario strip follows returnScenario at once; the results follow a
+  // deferred copy, rebuilt in the background (see visibleTab).
   const [returnScenario, setReturnScenario] = useState<ReturnScenario>('expected');
+  const shownScenario = useDeferredValue(returnScenario);
   const shown = useMemo(
-    () => applyReturnScenario(withEmployerSubAccounts(accounts), assumptions, returnScenario),
-    [accounts, assumptions, returnScenario]
+    () => applyReturnScenario(withEmployerSubAccounts(accounts), assumptions, shownScenario),
+    [accounts, assumptions, shownScenario]
   );
 
   const { accumulation, retirement, requiredPortfolio } = useRetirementCalc(shown.accounts, profile, shown.assumptions, countryConfig, incomeStreams);
@@ -537,7 +545,7 @@ function AppContent() {
         <div
           className="min-w-0 space-y-12"
           role={hasAccounts ? 'tabpanel' : undefined}
-          aria-label={hasAccounts ? tabs.find(t => t.id === activeTab)?.label : undefined}
+          aria-label={hasAccounts ? tabs.find(t => t.id === visibleTab)?.label : undefined}
         >
           {!hasAccounts ? (
             <div className="py-16 text-center">
@@ -568,7 +576,7 @@ function AppContent() {
                 </span>
               </div>
 
-              {activeTab === 'summary' && (
+              {visibleTab === 'summary' && (
                 <>
                   <SummaryCards
                     accounts={shown.accounts}
@@ -589,7 +597,7 @@ function AppContent() {
                 </>
               )}
 
-              {activeTab === 'accumulation' && (
+              {visibleTab === 'accumulation' && (
                 <>
                   <Figure
                     title="Account growth"
@@ -611,7 +619,7 @@ function AppContent() {
                 </>
               )}
 
-              {activeTab === 'retirement' && (
+              {visibleTab === 'retirement' && (
                 <>
                   <Figure
                     title="Portfolio drawdown"
@@ -644,7 +652,7 @@ function AppContent() {
                 </>
               )}
 
-              {activeTab === 'methodology' && (
+              {visibleTab === 'methodology' && (
                 <MethodologyPanel profile={profile} assumptions={shown.assumptions} />
               )}
             </>
