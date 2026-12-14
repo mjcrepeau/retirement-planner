@@ -2895,6 +2895,171 @@ function testNetInvestmentIncomeTax(): void {
     0.038 * 70000, 0.01, 'Doubled nominal income crosses the frozen threshold: 3.8% x $70k');
 }
 
+function testUSTaxCoverage(): void {
+  section('US TAX COVERAGE (TABLES, UPPER BRACKETS, THRESHOLDS)');
+
+  console.log('\n--- Uniform Lifetime Table (IRS Pub 590-B Table III) ---');
+
+  // Distribution periods for ages 73-120, as published (2022 tables).
+  const uniformLifetime: Record<number, number> = {
+    73: 26.5, 74: 25.5, 75: 24.6, 76: 23.7, 77: 22.9, 78: 22.0, 79: 21.1,
+    80: 20.2, 81: 19.4, 82: 18.5, 83: 17.7, 84: 16.8, 85: 16.0, 86: 15.2,
+    87: 14.4, 88: 13.7, 89: 12.9, 90: 12.2, 91: 11.5, 92: 10.8, 93: 10.1,
+    94: 9.5, 95: 8.9, 96: 8.4, 97: 7.8, 98: 7.3, 99: 6.8, 100: 6.4,
+    101: 6.0, 102: 5.6, 103: 5.2, 104: 4.9, 105: 4.6, 106: 4.3, 107: 4.1,
+    108: 3.9, 109: 3.7, 110: 3.5, 111: 3.4, 112: 3.3, 113: 3.1, 114: 3.0,
+    115: 2.9, 116: 2.8, 117: 2.7, 118: 2.5, 119: 2.3, 120: 2.0,
+  };
+  const mismatched: string[] = [];
+  const rmdMismatched: string[] = [];
+  for (const [ageKey, divisor] of Object.entries(uniformLifetime)) {
+    const age = Number(ageKey);
+    if (getRMDDivisor(age) !== divisor) mismatched.push(`${age}: ${getRMDDivisor(age)} vs ${divisor}`);
+    // Born 1950 -> RMDs from 73; $1M balance / divisor
+    const rmd = usConfig.getMinimumWithdrawal(age, 1000000, 'traditional_ira', 1950);
+    if (Math.abs(rmd - 1000000 / divisor) > 0.01) rmdMismatched.push(`${age}`);
+  }
+  assert(mismatched.length === 0,
+    `All 48 divisors (73-120) match Table III${mismatched.length ? ': ' + mismatched.join(', ') : ''}`);
+  assert(rmdMismatched.length === 0,
+    `RMD = balance / Table III divisor at every age 73-120${rmdMismatched.length ? ': ' + rmdMismatched.join(', ') : ''}`);
+  assertApprox(getRMDDivisor(121), 2.0, 0.001, 'Past 120 the divisor stays 2.0');
+  assertApprox(getRMDDivisor(72), 0, 0.001, 'No divisor before 73');
+
+  console.log('\n--- MFJ brackets above 22% (taxable income) ---');
+
+  // Cumulative MFJ tax at each bracket top:
+  //   $25,600 x 10% = $2,560
+  //   + $78,450 x 12% = $9,414 -> $11,974 at $104,050
+  //   + $114,200 x 22% = $25,124 -> $37,098 at $218,250
+  //   + $198,400 x 24% = $47,616 -> $84,714 at $416,650
+  //   + $112,450 x 32% = $35,984 -> $120,698 at $529,100
+  //   + $264,550 x 35% = $92,592.50 -> $213,290.50 at $793,650
+  // $300k: $37,098 + $81,750 x 24% ($19,620) = $56,718
+  assertApprox(calculateFederalIncomeTax(300000, 'married_filing_jointly'), 56718, 0.01,
+    'MFJ $300k taxable (24% bracket) = $56,718');
+  // $450k: $84,714 + $33,350 x 32% ($10,672) = $95,386
+  assertApprox(calculateFederalIncomeTax(450000, 'married_filing_jointly'), 95386, 0.01,
+    'MFJ $450k taxable (32% bracket) = $95,386');
+  // $600k: $120,698 + $70,900 x 35% ($24,815) = $145,513
+  assertApprox(calculateFederalIncomeTax(600000, 'married_filing_jointly'), 145513, 0.01,
+    'MFJ $600k taxable (35% bracket) = $145,513');
+  // $900k: $213,290.50 + $106,350 x 37% ($39,349.50) = $252,640
+  assertApprox(calculateFederalIncomeTax(900000, 'married_filing_jointly'), 252640, 0.01,
+    'MFJ $900k taxable (37% bracket) = $252,640');
+
+  console.log('\n--- Single brackets 22%-37% (taxable income) ---');
+
+  // Cumulative single tax at each bracket top:
+  //   $12,800 x 10% = $1,280
+  //   + $39,225 x 12% = $4,707 -> $5,987 at $52,025
+  //   + $57,100 x 22% = $12,562 -> $18,549 at $109,125
+  //   + $99,200 x 24% = $23,808 -> $42,357 at $208,325
+  //   + $56,225 x 32% = $17,992 -> $60,349 at $264,550
+  //   + $396,825 x 35% = $138,888.75 -> $199,237.75 at $661,375
+  // $80k: $5,987 + $27,975 x 22% ($6,154.50) = $12,141.50
+  assertApprox(calculateFederalIncomeTax(80000, 'single'), 12141.50, 0.01,
+    'Single $80k taxable (22% bracket) = $12,141.50');
+  // $150k: $18,549 + $40,875 x 24% ($9,810) = $28,359
+  assertApprox(calculateFederalIncomeTax(150000, 'single'), 28359, 0.01,
+    'Single $150k taxable (24% bracket) = $28,359');
+  // $240k: $42,357 + $31,675 x 32% ($10,136) = $52,493
+  assertApprox(calculateFederalIncomeTax(240000, 'single'), 52493, 0.01,
+    'Single $240k taxable (32% bracket) = $52,493');
+  // $400k: $60,349 + $135,450 x 35% ($47,407.50) = $107,756.50
+  assertApprox(calculateFederalIncomeTax(400000, 'single'), 107756.50, 0.01,
+    'Single $400k taxable (35% bracket) = $107,756.50');
+  // $800k: $199,237.75 + $138,625 x 37% ($51,291.25) = $250,529
+  assertApprox(calculateFederalIncomeTax(800000, 'single'), 250529, 0.01,
+    'Single $800k taxable (37% bracket) = $250,529');
+
+  console.log('\n--- Single capital gains 15% -> 20% boundary ($563,200) ---');
+
+  // Gross ordinary $516,600 - $16,600 deduction = $500,000 taxable; gains
+  // stack from there.
+  // $63,200 of gains reach the boundary exactly: all at 15% = $9,480
+  assertApprox(calculateCapitalGainsTax(63200, 516600, 'single'), 9480, 0.01,
+    'Single: gains filling up to $563,200 are all at 15%');
+  // $100k of gains: $63,200 x 15% ($9,480) + $36,800 x 20% ($7,360) = $16,840
+  assertApprox(calculateCapitalGainsTax(100000, 516600, 'single'), 16840, 0.01,
+    'Single: gains straddling $563,200 split 15% / 20%');
+  // Ordinary taxable $600k already past the boundary: $10k gains x 20% = $2,000
+  assertApprox(calculateCapitalGainsTax(10000, 616600, 'single'), 2000, 0.01,
+    'Single: gains above $563,200 taxed at 20%');
+
+  console.log('\n--- Capital gains raise provisional income for SS taxability ---');
+
+  const mfj: Profile = {
+    country: 'US', currentAge: 67, retirementAge: 67, lifeExpectancy: 90,
+    filingStatus: 'married_filing_jointly', stateTaxRate: 0.05,
+  };
+  // MFJ $30k SS + $20k ordinary: PI = $20k + $15k = $35k (50% tier)
+  //   taxable = min(0.5 x $3,000, $15,000) = $1,500
+  assertApprox(usConfig.getTaxableGovernmentBenefits(0, 30000, 20000, mfj), 1500, 0.01,
+    'MFJ $30k SS + $20k ordinary: $1,500 of SS taxable');
+  // Add $20k gains to other income: PI = $55k (85% tier)
+  //   tier1 = min(0.5 x $12,000, $15,000) = $6,000
+  //   taxable = min(0.85 x $11,000 + $6,000, 0.85 x $30,000) = $15,350
+  assertApprox(usConfig.getTaxableGovernmentBenefits(0, 30000, 40000, mfj), 15350, 0.01,
+    'Same plus $20k gains: PI $55k makes $15,350 of SS taxable');
+
+  // Engine: single filer, all-gains brokerage (basis $0), $24k SS stream,
+  // 6% of $2M = $120k spending -> $96k withdrawn, all of it gain.
+  //   PI = $96,000 + $12,000 = $108,000 > $34k: taxable SS = 85% cap = $20,400
+  //   ordinary $20,400 - $16,600 = $3,800 x 10% = $380
+  //   gains stack from $3,800: $47,250 at 0% (to $51,050), $48,750 x 15%
+  //   = $7,312.50 -> federal $7,692.50
+  // (If gains were left out of PI, no SS would be taxable and the tax would
+  // be $4,252.50.)
+  const brokerage: Account = {
+    id: 'brk', name: 'Brokerage', type: 'taxable', balance: 2000000, costBasis: 0,
+    annualContribution: 0, contributionGrowthRate: 0, returnRate: 0,
+  };
+  const gainsProfile: Profile = { ...mfj, filingStatus: 'single', stateTaxRate: 0, lifeExpectancy: 68 };
+  const gainsAssumptions: Assumptions = { inflationRate: 0, safeWithdrawalRate: 0.06, retirementReturnRate: 0 };
+  const gainsStreams: IncomeStream[] = [
+    { id: 'ss', name: 'Social Security', monthlyAmount: 2000, startAge: 67, taxTreatment: 'social_security' },
+  ];
+  const gainsAccum = calculateAccumulation([brokerage], gainsProfile, usConfig);
+  const gainsYear = calculateWithdrawals(
+    [brokerage], gainsProfile, gainsAssumptions, gainsAccum, usConfig, gainsStreams
+  ).yearlyWithdrawals[0];
+  assertApprox(gainsYear.withdrawals.brk, 96000, 0.01, 'Engine withdraws $96k of gains');
+  assertApprox(gainsYear.federalTax, 7692.50, 0.01,
+    'Engine: realized gains push SS to 85% taxable (federal $7,692.50)');
+
+  console.log('\n--- SS thresholds stay frozen while brackets index ---');
+
+  // Today: MFJ $30k SS + $25k other -> PI $40k -> $4,000 taxable (50% tier).
+  // ordinary $29,000 < $33,200 deduction -> $0 federal tax.
+  const todaySS = usConfig.getTaxableGovernmentBenefits(0, 30000, 25000, mfj);
+  assertApprox(todaySS, 4000, 0.01, 'Today: $4,000 of $30k SS taxable');
+  assertApprox(usConfig.calculateYearlyTaxes(25000 + todaySS, 0, mfj).federalTax, 0, 0.01,
+    'Today: $0 federal tax');
+  // Same real income at indexFactor 2: $60k SS + $50k other -> PI $80k,
+  // over the unindexed $44k: $6,000 + 0.85 x $36,000 = $36,600 (not $8,000).
+  const futureSS = usConfig.getTaxableGovernmentBenefits(0, 60000, 50000, mfj);
+  assertApprox(futureSS, 36600, 0.01, 'indexFactor 2: $36,600 of $60k SS taxable (thresholds not doubled)');
+  // Brackets do double: ordinary $86,600 - $66,400 deduction = $20,200,
+  // all inside the doubled $51,200 10% bracket -> $2,020
+  assertApprox(usConfig.calculateYearlyTaxes(50000 + futureSS, 0, mfj, 2).federalTax, 2020, 0.01,
+    'indexFactor 2: federal tax $2,020 on the same real income (brackets indexed, SS thresholds not)');
+
+  console.log('\n--- State tax with capital gains (calculateYearlyTaxes) ---');
+
+  // MFJ 5%: ($60,000 ordinary + $40,000 gains - $33,200) x 5% = $3,340
+  assertApprox(usConfig.calculateYearlyTaxes(60000, 40000, mfj).regionalTax, 3340, 0.01,
+    'MFJ 5%: state tax on ordinary + gains less deduction = $3,340');
+  // indexFactor 2: ($120,000 + $80,000 - $66,400) x 5% = $6,680
+  assertApprox(usConfig.calculateYearlyTaxes(120000, 80000, mfj, 2).regionalTax, 6680, 0.01,
+    'MFJ 5% at indexFactor 2: deduction indexed, state tax $6,680');
+  // Single 5%: ordinary $10,000 below the $16,600 deduction, gains $20,000:
+  // ($10,000 + $20,000 - $16,600) x 5% = $670
+  assertApprox(
+    usConfig.calculateYearlyTaxes(10000, 20000, { ...mfj, filingStatus: 'single' }).regionalTax,
+    670, 0.01, 'Single 5%: unused deduction offsets gains in the state base ($670)');
+}
+
 function testFixedIncomeStreams(): void {
   section('FIXED (NON-INDEXED) INCOME STREAMS');
 
@@ -3423,6 +3588,7 @@ function runAllTests(): void {
   testEmployerContributions();
   testContributionLimits();
   testNetInvestmentIncomeTax();
+  testUSTaxCoverage();
   testFixedIncomeStreams();
   testSpendingAmountMode();
   testReturnScenarios();
