@@ -10,10 +10,13 @@ const NEEDS_QUOTES = /[",\r\n]/;
  * Leading characters that make a spreadsheet treat a cell as a formula.
  * Account and income-stream names are user-supplied (and can arrive from an
  * imported scenario file), so they get a leading apostrophe to neutralize them.
- * '-' is deliberately excluded: it would mangle ordinary names far more often
- * than it would prevent anything, and negative numbers are written unquoted.
+ * That includes '-' ("-2+3+cmd|..." is a formula too), except for text that is
+ * just a number or percentage (a deflation rate in the metadata), which a
+ * spreadsheet reads as that number. Numbers themselves come from numeric
+ * cells and are written unquoted, so negatives are untouched.
  */
-const FORMULA_PREFIX = /^[=+@\t\r]/;
+const FORMULA_PREFIX = /^[=+\-@\t\r]/;
+const PLAIN_NUMBER = /^-?\d+(\.\d+)?%?$/;
 
 /**
  * Plain decimal notation (never scientific), no grouping. Currency rounds to
@@ -39,7 +42,7 @@ function escapeField(value: ExportCell | undefined, type?: ExportColumnType): st
   }
 
   let text = value;
-  if (FORMULA_PREFIX.test(text)) {
+  if (FORMULA_PREFIX.test(text) && !PLAIN_NUMBER.test(text)) {
     text = `'${text}`;
   }
   if (NEEDS_QUOTES.test(text) || text !== text.trim()) {

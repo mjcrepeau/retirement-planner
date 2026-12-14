@@ -215,6 +215,28 @@ function testCsvEscaping(): void {
     'Formula-leading account names are neutralized with an apostrophe'
   );
 
+  // A leading '-' starts a formula too, unless the text is just a number.
+  const dashTable: ExportTable = {
+    id: 'test',
+    title: 'Test',
+    columns: [
+      { key: 'name', label: 'Name', type: 'text' },
+      { key: 'amount', label: 'Amount', type: 'currency' },
+    ],
+    rows: [
+      { name: '-2+3+cmd|calc', amount: -1500.5 },
+      { name: '-5', amount: 0 },
+      { name: '- spare cash', amount: 1 },
+    ],
+    meta,
+  };
+  const dashBody = splitCsv(toCsv(dashTable)).body;
+  assertEqual(dashBody[0], "'-2+3+cmd|calc,-1500.5", 'A name starting with "-" is neutralized; a negative number is not');
+  assertEqual(dashBody[1], '-5,0', 'Text that is just a negative number is left as a number');
+  assertEqual(dashBody[2], "'- spare cash,1", 'A dash-led name gets the apostrophe');
+  const deflation = toCsv({ ...dashTable, meta: { ...meta, assumptions: { ...testAssumptions, inflationRate: -0.02 } } });
+  assert(deflation.includes('# Inflation rate,-2.00%'), 'A negative percentage in the metadata is left alone');
+
   // Newlines
   const newlineTable: ExportTable = {
     id: 'test',
