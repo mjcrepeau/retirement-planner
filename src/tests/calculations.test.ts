@@ -4252,6 +4252,49 @@ function testOASClawbackIncomeBase(): void {
   assert(steady, 'OAS paid does not swing back up from year to year');
 }
 
+function testStateTaxExcludesSocialSecurity(): void {
+  section('US: STATE TAX LEAVES OUT SOCIAL SECURITY');
+
+  // MFJ, $60k Social Security + $60k traditional: $45,100 of the benefit is
+  // federally taxable, but most states don't tax it, so the 5% state rate
+  // applies to $60,000 − $33,200 standard deduction = $26,800.
+  const profile: Profile = {
+    country: 'US', region: 'CA', currentAge: 66, retirementAge: 67, lifeExpectancy: 67,
+    filingStatus: 'married_filing_jointly', stateTaxRate: 0.05,
+  };
+  const taxableSS = calculateTaxableSocialSecurity(60000, 60000, 'married_filing_jointly');
+  assertApprox(taxableSS, 45100, 0.01, 'Federally taxable Social Security');
+  const direct = usConfig.calculateYearlyTaxes(60000 + taxableSS, 0, profile, 1, taxableSS);
+  assertApprox(direct.regionalTax, (60000 - 33200) * 0.05, 0.01, 'State tax is on the other income only');
+  assertApprox(
+    usConfig.calculateYearlyTaxes(60000, 0, profile, 1).regionalTax,
+    direct.regionalTax,
+    0.01,
+    'Without benefits the state tax is unchanged'
+  );
+  assertApprox(
+    usConfig.calculateYearlyTaxes(20000 + 30000, 0, profile, 1, 30000).regionalTax,
+    0,
+    0.01,
+    'The state base does not go below zero'
+  );
+
+  // End to end: the engine passes the taxable benefit through.
+  const accounts: Account[] = [{
+    id: 'ira', name: 'IRA', type: 'traditional_ira', balance: 1000000, annualContribution: 0,
+    contributionGrowthRate: 0, returnRate: 0, withdrawalRules: { startAge: 67 },
+  }];
+  const streams: IncomeStream[] = [
+    { id: 'ss', name: 'Social Security', monthlyAmount: 5000, startAge: 67, taxTreatment: 'social_security' },
+  ];
+  const assumptions: Assumptions = { inflationRate: 0, safeWithdrawalRate: 0.12, retirementReturnRate: 0 };
+  const row = calculateWithdrawals(
+    accounts, profile, assumptions, calculateAccumulation(accounts, profile, usConfig), usConfig, streams
+  ).yearlyWithdrawals[0];
+  assertApprox(row.totalWithdrawal, 60000, 0.01, 'Engine withdraws $60k on top of the benefit');
+  assertApprox(row.stateTax, 1340, 0.01, 'Engine state tax leaves out Social Security');
+}
+
 function runAllTests(): void {
   console.log('\n' + '🧪 RETIREMENT CALCULATOR MATH TESTS '.padEnd(60, '='));
   console.log('Running comprehensive tests on all calculations...\n');
@@ -4307,6 +4350,7 @@ function runAllTests(): void {
   testProvincialIndexation();
   testCanadianBenefitBreakdown();
   testOASClawbackIncomeBase();
+  testStateTaxExcludesSocialSecurity();
 
   console.log('\n' + '='.repeat(60));
   console.log('TEST SUMMARY');

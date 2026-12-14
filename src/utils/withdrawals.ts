@@ -348,7 +348,8 @@ export function calculateWithdrawals(
           ordinaryIncome,
           capitalGains,
           profile,
-          taxIndex
+          taxIndex,
+          benefitTaxable
         );
         federalTax = taxes.federalTax;
         stateTax = taxes.regionalTax;
@@ -361,8 +362,9 @@ export function calculateWithdrawals(
           profile.filingStatus || 'single',
           taxIndex
         );
+        // Most states don't tax Social Security.
         stateTax = calculateStateTax(
-          ordinaryIncome + capitalGains -
+          ordinaryIncome - benefitTaxable + capitalGains -
             getStandardDeduction(profile.filingStatus || 'single') * taxIndex,
           profile.stateTaxRate || 0
         );

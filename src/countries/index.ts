@@ -84,6 +84,12 @@ export interface CountryConfig {
    * @param indexFactor - Cumulative inflation multiplier for the simulated
    *   year; scales brackets/deductions/personal amounts, which are indexed to
    *   inflation under current law. Defaults to 1 (current tax year).
+   * @param taxableBenefitIncome - The taxable part of government retirement
+   *   benefits (US Social Security, whether entered on the profile or as an
+   *   income stream with the social_security treatment) already included in
+   *   `ordinaryIncome`, nominal dollars. The US leaves it out of the state
+   *   tax base, since most states don't tax Social Security; Canada ignores
+   *   it (CPP/OAS are fully taxable provincially). Defaults to 0.
    * @returns Federal/national tax, regional/provincial tax, and the taxable
    *   income used (ordinary income plus the included portion of capital
    *   gains, before deductions) — callers use it for benefit means-testing.
@@ -92,7 +98,8 @@ export interface CountryConfig {
     ordinaryIncome: number,
     capitalGains: number,
     profile: Profile,
-    indexFactor?: number
+    indexFactor?: number,
+    taxableBenefitIncome?: number
   ) => { federalTax: number; regionalTax: number; taxableIncome: number };
 
   /**

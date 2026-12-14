@@ -95,7 +95,8 @@ export const USConfig: CountryConfig = {
     ordinaryIncome: number,
     capitalGains: number,
     profile: Profile,
-    indexFactor: number = 1
+    indexFactor: number = 1,
+    taxableBenefitIncome: number = 0
   ): { federalTax: number; regionalTax: number; taxableIncome: number } => {
     const filingStatus = profile.filingStatus;
     // Regular income tax plus the 3.8% Net Investment Income Tax on gains
@@ -104,8 +105,10 @@ export const USConfig: CountryConfig = {
       calculateTotalFederalTax(ordinaryIncome, capitalGains, filingStatus, indexFactor) +
       calculateNetInvestmentIncomeTax(capitalGains, ordinaryIncome, filingStatus);
     const standardDeduction = getStandardDeduction(filingStatus) * indexFactor;
+    // The flat state rate applies to income less the standard deduction,
+    // leaving out Social Security, which most states don't tax.
     const regionalTax = calculateStateTax(
-      ordinaryIncome + capitalGains - standardDeduction,
+      Math.max(0, ordinaryIncome - taxableBenefitIncome + capitalGains - standardDeduction),
       profile.stateTaxRate || 0
     );
     // Capital gains are fully includable for US income measurement purposes.
