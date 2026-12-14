@@ -15,6 +15,32 @@ interface UseRetirementCalcResult {
   requiredPortfolio: number | null;
 }
 
+const EMPTY_RETIREMENT: RetirementResult = {
+  yearlyWithdrawals: [],
+  portfolioDepletionAge: null,
+  lifetimeTaxesPaid: 0,
+  sustainableMonthlyWithdrawal: 0,
+  sustainableAnnualWithdrawal: 0,
+  accountDepletionAges: {},
+};
+
+/**
+ * The retirement phase for the plan's accounts. It runs whenever there are
+ * accounts, even with nothing projected at retirement: income streams are
+ * still paid and taxed, and spending they don't cover shows as running out.
+ */
+export function calculateRetirementPhase(
+  accounts: Account[],
+  profile: Profile,
+  assumptions: Assumptions,
+  accumulation: AccumulationResult,
+  countryConfig: CountryConfig,
+  incomeStreams: IncomeStream[]
+): RetirementResult {
+  if (accounts.length === 0) return EMPTY_RETIREMENT;
+  return calculateWithdrawals(accounts, profile, assumptions, accumulation, countryConfig, incomeStreams);
+}
+
 export function useRetirementCalc(
   accounts: Account[],
   profile: Profile,
@@ -35,19 +61,10 @@ export function useRetirementCalc(
     return calculateAccumulation(accounts, profile, countryConfig);
   }, [accounts, profile, countryConfig]);
 
-  const retirement = useMemo(() => {
-    if (accounts.length === 0 || accumulation.totalAtRetirement === 0) {
-      return {
-        yearlyWithdrawals: [],
-        portfolioDepletionAge: null,
-        lifetimeTaxesPaid: 0,
-        sustainableMonthlyWithdrawal: 0,
-        sustainableAnnualWithdrawal: 0,
-        accountDepletionAges: {},
-      };
-    }
-    return calculateWithdrawals(accounts, profile, assumptions, accumulation, countryConfig, incomeStreams);
-  }, [accounts, profile, assumptions, accumulation, countryConfig, incomeStreams]);
+  const retirement = useMemo(
+    () => calculateRetirementPhase(accounts, profile, assumptions, accumulation, countryConfig, incomeStreams),
+    [accounts, profile, assumptions, accumulation, countryConfig, incomeStreams]
+  );
 
   const requiredPortfolio = useMemo(
     () =>

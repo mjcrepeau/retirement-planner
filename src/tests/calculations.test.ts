@@ -33,6 +33,7 @@ import {
   spendingStepErrors,
 } from '../utils/spending';
 import { calculateRequiredPortfolio } from '../utils/requiredPortfolio';
+import { calculateRetirementPhase } from '../hooks/useRetirementCalc';
 import { applyReturnScenario, returnAdjustment } from '../utils/returnScenarios';
 import { employerSubAccountId, withEmployerSubAccounts } from '../utils/employerSubAccounts';
 import {
@@ -3460,6 +3461,43 @@ function testAlreadyRetiredPlan(): void {
   assert(effectiveRetirementAge({ currentAge: 50, retirementAge: 60 }) === 60, 'Otherwise it is the planned age');
 }
 
+function testEmptyPortfolioRetirement(): void {
+  section('RETIREMENT WITH NOTHING SAVED');
+
+  // An account with no balance and no contributions projects $0, but the
+  // retirement phase still runs: the pension is paid and taxed, and the
+  // spending it doesn't cover runs out at once.
+  const empty: Account = {
+    id: 'empty', name: 'Empty', type: 'traditional_401k', balance: 0,
+    annualContribution: 0, contributionGrowthRate: 0, returnRate: 0.05,
+  };
+  const profile: Profile = {
+    country: 'US', region: 'CA', currentAge: 60, retirementAge: 65, lifeExpectancy: 80,
+    filingStatus: 'single', stateTaxRate: 0,
+  };
+  const assumptions: Assumptions = {
+    inflationRate: 0, safeWithdrawalRate: 0.04, retirementReturnRate: 0.05,
+    spendingMode: 'amount', annualSpending: 80000,
+  };
+  const streams: IncomeStream[] = [
+    { id: 'pension', name: 'Pension', monthlyAmount: 5000, startAge: 65, taxTreatment: 'fully_taxable' },
+  ];
+  const accum = calculateAccumulation([empty], profile, usConfig);
+  assertApprox(accum.totalAtRetirement, 0, 0.01, 'Nothing is projected at retirement');
+  const result = calculateRetirementPhase([empty], profile, assumptions, accum, usConfig, streams);
+  assert(result.yearlyWithdrawals.length === 16, 'Every retirement year is simulated');
+  assert(result.portfolioDepletionAge === 65, `Spending above income runs out at retirement (got ${result.portfolioDepletionAge})`);
+  const first = result.yearlyWithdrawals[0];
+  assertApprox(first.incomeStreamIncome, 60000, 0.01, 'The pension is still paid');
+  assert(first.totalTax > 0, `The pension is still taxed (tax $${first.totalTax.toFixed(0)})`);
+  assertApprox(first.afterTaxIncome, 60000 - first.totalTax, 0.01, 'After-tax income is the pension less its tax');
+  assert(first.spendingShortfall > 0, 'The uncovered spending is a shortfall');
+  assert(
+    calculateRetirementPhase([], profile, assumptions, accum, usConfig, streams).yearlyWithdrawals.length === 0,
+    'No accounts, no retirement phase'
+  );
+}
+
 function testRoth401kEmployerMoney(): void {
   section('ROTH 401(K) EMPLOYER MONEY');
 
@@ -3941,6 +3979,7 @@ function runAllTests(): void {
   testSpendingAmountMode();
   testReturnScenarios();
   testAlreadyRetiredPlan();
+  testEmptyPortfolioRetirement();
   testRoth401kEmployerMoney();
   testCoupleAccountSettings();
   testCanadianIncomeSplitting();
