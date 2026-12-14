@@ -81,25 +81,28 @@ export function calculateOASAdjustment(
 /**
  * Calculate OAS clawback (recovery tax).
  *
- * All amounts are in TODAY'S dollars: the threshold constants are
- * current-year figures, so the income being tested and the OAS amount must
- * be deflated to today's dollars before calling. (The clawback threshold is
- * indexed to inflation in law, so comparing deflated income against the
- * current threshold is equivalent to indexing the threshold.)
+ * All amounts are in TODAY'S dollars. OAS_CLAWBACK_THRESHOLD is a
+ * TAX_DATA_YEAR figure, so `thresholdIndex` converts it to today's dollars
+ * (taxIndexFactor for today's year: below 1 before TAX_DATA_YEAR, above it
+ * after). The threshold is indexed to inflation in law, so comparing
+ * deflated income against it in today's dollars is equivalent to indexing
+ * the threshold to the income's year.
  *
  * @param netIncome - Prior-year taxable income in today's dollars
  * @param oasAmount - Annual OAS in today's dollars
+ * @param thresholdIndex - TAX_DATA_YEAR dollars to today's dollars
  * @returns Amount of OAS that must be repaid, in today's dollars
  */
-export function calculateOASClawback(netIncome: number, oasAmount: number): number {
-  if (netIncome <= OAS_CLAWBACK_THRESHOLD) return 0;
+export function calculateOASClawback(netIncome: number, oasAmount: number, thresholdIndex = 1): number {
+  const threshold = OAS_CLAWBACK_THRESHOLD * thresholdIndex;
+  if (netIncome <= threshold) return 0;
 
   // 15% of the excess, capped at the OAS actually received. The point of
   // full elimination is not a fixed income: it depends on the pension size
   // (larger for deferred OAS, and from 75, which callers include in
   // `oasAmount`), so it falls out of this cap rather than being tested
   // directly.
-  const excessIncome = netIncome - OAS_CLAWBACK_THRESHOLD;
+  const excessIncome = netIncome - threshold;
   const clawback = excessIncome * OAS_CLAWBACK_RATE;
 
   return Math.min(clawback, oasAmount);
@@ -132,7 +135,8 @@ export interface CanadianBenefitCalculation extends BenefitCalculation {
 export function calculateCanadianRetirementBenefits(
   profile: Profile,
   currentAge: number,
-  meansTestIncome: number
+  meansTestIncome: number,
+  thresholdIndex = 1
 ): CanadianBenefitCalculation[] {
   const benefits: CanadianBenefitCalculation[] = [];
 
@@ -175,7 +179,7 @@ export function calculateCanadianRetirementBenefits(
     // Calculate clawback. The recovery tax is per person: a couple splitting
     // income is tested on half the household's income.
     const ownIncome = profile.incomeSplitting ? meansTestIncome / 2 : meansTestIncome;
-    const clawback = calculateOASClawback(ownIncome, annualOAS);
+    const clawback = calculateOASClawback(ownIncome, annualOAS, thresholdIndex);
     const netOAS = annualOAS - clawback;
 
     // Kept even when fully clawed back (paying 0), so the clawback is

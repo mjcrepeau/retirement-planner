@@ -173,15 +173,19 @@ export function calculateWithdrawals(
   const firstYearSpending = targetSpending;
 
   // Taxable income from the previous simulated year, expressed in TODAY'S
-  // dollars, used for benefit means-testing (e.g., OAS clawback). Deflating
-  // to today's dollars keeps the comparison against current-year thresholds
-  // in like units — the thresholds are indexed to inflation in law. For the
+  // dollars, used for benefit means-testing (e.g., OAS clawback). It is
+  // compared with thresholds also put in today's dollars (below), so the
+  // units match; the thresholds are indexed to inflation in law. For the
   // first retirement year, approximate using that year's target spending.
   const retirementInflationMultiplier = Math.pow(
     1 + assumptions.inflationRate,
     profile.retirementAge - profile.currentAge
   );
   let previousYearTaxableIncomeToday = targetSpending / retirementInflationMultiplier;
+  // Means-test thresholds (the OAS clawback's) are TAX_DATA_YEAR figures;
+  // this puts them in today's dollars too, like the income they're tested
+  // against.
+  const meansTestThresholdIndex = taxIndexFactor(currentYear, assumptions.inflationRate, taxDataYear);
 
   // Portion of government retirement benefit income (Social Security,
   // CPP/OAS) that counts as taxable income. US: 85%, Canada: 100%.
@@ -221,7 +225,9 @@ export function calculateWithdrawals(
       // Use the prior simulated year's taxable income, in today's dollars,
       // for means-testing (e.g., OAS clawback). For the first retirement
       // year, this is approximated using that year's target spending.
-      const benefits = countryConfig.calculateRetirementBenefits(profile, age, previousYearTaxableIncomeToday);
+      const benefits = countryConfig.calculateRetirementBenefits(
+        profile, age, previousYearTaxableIncomeToday, meansTestThresholdIndex
+      );
       governmentBenefits = benefits.reduce((sum, b) => sum + b.annualAmount, 0);
       clawbackToday = benefits.reduce((sum, b) => sum + (b.clawback ?? 0), 0);
       // Adjust for inflation

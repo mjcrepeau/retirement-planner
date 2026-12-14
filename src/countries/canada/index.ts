@@ -174,8 +174,8 @@ export const CAConfig: CountryConfig = {
     return CANADIAN_PROVINCES;
   },
 
-  calculateRetirementBenefits: (profile: Profile, currentAge: number, meansTestIncome: number) => {
-    return calculateCanadianRetirementBenefits(profile, currentAge, meansTestIncome);
+  calculateRetirementBenefits: (profile: Profile, currentAge: number, meansTestIncome: number, thresholdIndex?: number) => {
+    return calculateCanadianRetirementBenefits(profile, currentAge, meansTestIncome, thresholdIndex);
   },
 
   getMinimumWithdrawal: (age: number, balance: number, accountType: string, _birthYear?: number) => {

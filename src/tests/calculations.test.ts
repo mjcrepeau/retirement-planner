@@ -4255,6 +4255,49 @@ function testOASClawbackIncomeBase(): void {
   assert(steady, 'OAS paid does not swing back up from year to year');
 }
 
+function testOASClawbackThresholdYear(): void {
+  section('CANADA: OAS CLAWBACK THRESHOLD IN TODAY\'S DOLLARS');
+
+  // OAS_CLAWBACK_THRESHOLD is a 2027 figure; the income it is tested
+  // against is in today's dollars. In 2026 at 3% inflation the threshold in
+  // today's dollars is 97,801 / 1.03; in 2029 it is 97,801 × 1.03².
+  const thresholdIndex = (year: number) => Math.pow(1.03, year - 2027);
+  const fullOAS = OAS_MAX_MONTHLY * 12;
+  assertApprox(
+    calculateOASClawback(120000, fullOAS, thresholdIndex(2026)),
+    (120000 - OAS_CLAWBACK_THRESHOLD / 1.03) * 0.15,
+    0.01,
+    'Clawback uses the threshold deflated to 2026 dollars'
+  );
+
+  // Engine: an already-retired plan's first year tests its spending (in
+  // today's dollars) against the threshold in today's dollars.
+  const profile: Profile = {
+    country: 'CA', region: 'ON', currentAge: 70, retirementAge: 70, lifeExpectancy: 75,
+    socialSecurityBenefit: 0, secondaryBenefitStartAge: 65,
+  };
+  const accounts: Account[] = [{
+    id: 'tfsa', name: 'TFSA', type: 'tfsa', balance: 5000000, annualContribution: 0,
+    contributionGrowthRate: 0, returnRate: 0.03,
+  }];
+  const assumptions: Assumptions = {
+    inflationRate: 0.03, safeWithdrawalRate: 0.04, retirementReturnRate: 0.03,
+    spendingMode: 'amount', annualSpending: 120000,
+  };
+  const firstYearOAS = (year: number) => {
+    pinCurrentYear(year);
+    const row = calculateWithdrawals(
+      accounts, profile, assumptions, calculateAccumulation(accounts, profile, caConfig), caConfig, []
+    ).yearlyWithdrawals[0];
+    pinCurrentYear(2026);
+    return row.governmentBenefitIncome;
+  };
+  for (const year of [2026, 2027, 2029]) {
+    const clawback = (120000 - OAS_CLAWBACK_THRESHOLD * thresholdIndex(year)) * 0.15;
+    assertApprox(firstYearOAS(year), fullOAS - clawback, 0.01, `Planned in ${year}: OAS is the pension less 15% over the threshold in ${year} dollars`);
+  }
+}
+
 function testStateTaxExcludesSocialSecurity(): void {
   section('US: STATE TAX LEAVES OUT SOCIAL SECURITY');
 
@@ -4476,6 +4519,7 @@ function runAllTests(): void {
   testProvincialIndexation();
   testCanadianBenefitBreakdown();
   testOASClawbackIncomeBase();
+  testOASClawbackThresholdYear();
   testStateTaxExcludesSocialSecurity();
   testStaleSpendingSteps();
   testConvertedFundStartAges();

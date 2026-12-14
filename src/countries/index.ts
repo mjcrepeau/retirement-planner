@@ -159,14 +159,17 @@ export interface CountryConfig {
    * @param profile - User profile with benefit start ages and amounts
    * @param currentAge - Current age in the simulation
    * @param meansTestIncome - Prior-year taxable income for means-testing
-   *   (e.g., OAS clawback), expressed in TODAY'S dollars so it compares
-   *   against current-year thresholds in like units
+   *   (e.g., OAS clawback), expressed in TODAY'S dollars
+   * @param thresholdIndex - Converts means-test thresholds, published for
+   *   the tax tables' year, to today's dollars:
+   *   taxIndexFactor(today's year, inflation, tables' year). Defaults to 1.
    * @returns Array of benefit calculations (e.g., CPP and OAS for Canada)
    */
   calculateRetirementBenefits: (
     profile: Profile,
     currentAge: number,
-    meansTestIncome: number
+    meansTestIncome: number,
+    thresholdIndex?: number
   ) => BenefitCalculation[];
 
   /**
