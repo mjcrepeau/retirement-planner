@@ -243,7 +243,7 @@ export function AssumptionsForm({
             <div>
               <label className="field-label">
                 Safe withdrawal rate (%)
-                <Tooltip text="Percentage of portfolio to withdraw annually in retirement" />
+                <Tooltip text="Share of the portfolio at retirement to spend in the first year of retirement, before tax. It then rises with inflation." />
               </label>
               <NumberInput
                 value={assumptions.safeWithdrawalRate}
@@ -255,7 +255,7 @@ export function AssumptionsForm({
                 defaultValue={0.04}
                 className="field"
               />
-              <p className="field-hint">Traditional rule: 4%. Spending is this share of the portfolio at retirement, before tax.</p>
+              <p className="field-hint">Traditional rule: 4%. This is total spending before tax: income streams and benefits count toward it and reduce withdrawals, and taxes come out of it.</p>
             </div>
           </Collapse>
         </div>

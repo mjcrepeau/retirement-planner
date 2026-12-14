@@ -306,58 +306,58 @@ export function SummaryCards({
     </>
   );
 
+  // The tiles' note says which kind of spending it is: pre-tax in the "% of
+  // portfolio" mode, after tax in the amount mode.
+  const spendingNote = (nominal: number, real: number) => {
+    const kind = amountMode ? 'After tax' : 'Pre-tax';
+    const today = todayNote(nominal, real);
+    return today ? `${kind}, ${today}` : kind;
+  };
+  const firstYearIncome = firstYear ? Math.max(0, firstYear.grossIncome - firstYear.totalWithdrawal) : 0;
+  const rateDetails = (
+    <>
+      <p>
+        Spending in your first year of retirement is {formatPercent(assumptions.safeWithdrawalRate)} of your{' '}
+        {formatCurrency(totalAtRetirement)} portfolio at retirement, before tax. Each year it rises with{' '}
+        {formatPercent(assumptions.inflationRate)} inflation, so its buying power stays roughly constant: about{' '}
+        {formatCurrency(sustainableAnnualWithdrawalReal)} a year in today's dollars.
+      </p>
+      <p>
+        Income streams and benefits count toward this amount: they reduce what is withdrawn rather than being
+        added on top. Taxes come out of it too, so what is left to spend after tax is less.
+      </p>
+      {firstYear && (
+        <p>
+          In the first year, {formatCurrency(firstYear.totalWithdrawal)} comes from your accounts
+          {firstYearIncome > 0 && <> and {formatCurrency(firstYearIncome)} from income streams and benefits</>}, and{' '}
+          {formatCurrency(firstYear.totalTax)} goes to tax.
+        </p>
+      )}
+    </>
+  );
+
   const tiles: Tile[] = [
-    amountMode ? {
+    {
       id: 'monthly',
       label: 'Monthly spending',
       fullValue: formatCurrency(sustainableMonthlyWithdrawal),
       value: formatCompactCurrency(sustainableMonthlyWithdrawal),
-      note: todayNote(sustainableMonthlyWithdrawal, sustainableMonthlyWithdrawalReal),
-      formula: `${formatCurrency(sustainableAnnualWithdrawal)} ÷ 12 = ${formatCurrency(sustainableMonthlyWithdrawal)}, after tax`,
-      details: spendingDetails,
-    } : {
-      id: 'monthly',
-      label: 'Monthly withdrawal',
-      fullValue: formatCurrency(sustainableMonthlyWithdrawal),
-      value: formatCompactCurrency(sustainableMonthlyWithdrawal),
-      note: todayNote(sustainableMonthlyWithdrawal, sustainableMonthlyWithdrawalReal),
-      formula: `${formatCurrency(totalAtRetirement)} × ${formatPercent(assumptions.safeWithdrawalRate)} ÷ 12 = ${formatCurrency(sustainableMonthlyWithdrawal)}`,
-      details: (
-        <>
-          <p>
-            Based on the {formatPercent(assumptions.safeWithdrawalRate)} safe withdrawal rate applied to your{' '}
-            {formatCurrency(totalAtRetirement)} portfolio at retirement.
-          </p>
-          <p>
-            Actual withdrawals are adjusted for {formatPercent(assumptions.inflationRate)} annual inflation. In
-            today's dollars that's {formatCurrency(sustainableMonthlyWithdrawalReal)} a month, roughly constant year
-            over year.
-          </p>
-        </>
-      ),
+      note: spendingNote(sustainableMonthlyWithdrawal, sustainableMonthlyWithdrawalReal),
+      formula: amountMode
+        ? `${formatCurrency(sustainableAnnualWithdrawal)} ÷ 12 = ${formatCurrency(sustainableMonthlyWithdrawal)}, after tax`
+        : `Spending = ${formatCurrency(totalAtRetirement)} portfolio at retirement × ${formatPercent(assumptions.safeWithdrawalRate)} ÷ 12 = ${formatCurrency(sustainableMonthlyWithdrawal)}, pre-tax`,
+      details: amountMode ? spendingDetails : rateDetails,
     },
-    amountMode ? {
+    {
       id: 'annual',
       label: 'Annual spending',
       fullValue: formatCurrency(sustainableAnnualWithdrawal),
       value: formatCompactCurrency(sustainableAnnualWithdrawal),
-      note: todayNote(sustainableAnnualWithdrawal, sustainableAnnualWithdrawalReal),
-      formula: `${formatCurrency(spendingToday)} today × ${formatPercent(assumptions.inflationRate)} inflation over ${yearsToRetirement} years = ${formatCurrency(sustainableAnnualWithdrawal)}, after tax`,
-      details: spendingDetails,
-    } : {
-      id: 'annual',
-      label: 'Annual withdrawal',
-      fullValue: formatCurrency(sustainableAnnualWithdrawal),
-      value: formatCompactCurrency(sustainableAnnualWithdrawal),
-      note: todayNote(sustainableAnnualWithdrawal, sustainableAnnualWithdrawalReal),
-      formula: `${formatCurrency(totalAtRetirement)} × ${formatPercent(assumptions.safeWithdrawalRate)} = ${formatCurrency(sustainableAnnualWithdrawal)}`,
-      details: (
-        <p>
-          This is your first-year withdrawal. Each year it increases by the inflation rate (
-          {formatPercent(assumptions.inflationRate)}), so its buying power stays roughly constant: about{' '}
-          {formatCurrency(sustainableAnnualWithdrawalReal)} in today's dollars.
-        </p>
-      ),
+      note: spendingNote(sustainableAnnualWithdrawal, sustainableAnnualWithdrawalReal),
+      formula: amountMode
+        ? `${formatCurrency(spendingToday)} today × ${formatPercent(assumptions.inflationRate)} inflation over ${yearsToRetirement} years = ${formatCurrency(sustainableAnnualWithdrawal)}, after tax`
+        : `Spending = ${formatCurrency(totalAtRetirement)} portfolio at retirement × ${formatPercent(assumptions.safeWithdrawalRate)} = ${formatCurrency(sustainableAnnualWithdrawal)}, pre-tax`,
+      details: amountMode ? spendingDetails : rateDetails,
     },
     {
       id: 'longevity',
