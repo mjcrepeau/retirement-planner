@@ -105,6 +105,13 @@ export function AccountList({
     setShowForm(true);
   };
 
+  // Deleting what the open form is editing closes the form: saving it
+  // afterwards would update nothing.
+  const handleDelete = (id: string) => {
+    if (editingAccount?.id === id) setShowForm(false);
+    onDelete(id);
+  };
+
   // The form keeps its account while it animates closed, so it is only
   // replaced when the form opens again.
   const handleCancel = () => {
@@ -174,7 +181,7 @@ export function AccountList({
                     </svg>
                   </button>
                   <button
-                    onClick={() => onDelete(account.id)}
+                    onClick={() => handleDelete(account.id)}
                     className="icon-btn w-7 h-7 hover:text-bad"
                     title="Delete"
                     aria-label={`Delete ${account.name}`}

@@ -53,6 +53,13 @@ export function IncomeStreamList({ incomeStreams, onAdd, onUpdate, onDelete }: I
     setShowForm(true);
   };
 
+  // Deleting what the open form is editing closes the form: saving it
+  // afterwards would update nothing.
+  const handleDelete = (id: string) => {
+    if (editingStream?.id === id) setShowForm(false);
+    onDelete(id);
+  };
+
   // The form keeps its stream while it animates closed, so it is only
   // replaced when the form opens again.
   const handleCancel = () => {
@@ -119,7 +126,7 @@ export function IncomeStreamList({ incomeStreams, onAdd, onUpdate, onDelete }: I
                   </svg>
                 </button>
                 <button
-                  onClick={() => onDelete(stream.id)}
+                  onClick={() => handleDelete(stream.id)}
                   className="icon-btn w-7 h-7 hover:text-bad"
                   title="Delete"
                   aria-label={`Delete ${stream.name}`}
