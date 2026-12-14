@@ -26,6 +26,7 @@ import {
 } from '../utils/employerContributions';
 import { checkContributionLimits } from '../countries/usa/contributionLimits';
 import {
+  activeSpendingSteps,
   nextSpendingStep,
   orderSpendingSteps,
   sortedSpendingSteps,
@@ -4295,6 +4296,56 @@ function testStateTaxExcludesSocialSecurity(): void {
   assertApprox(row.stateTax, 1340, 0.01, 'Engine state tax leaves out Social Security');
 }
 
+function testStaleSpendingSteps(): void {
+  section('SPENDING: CHANGES AT OR BEFORE RETIREMENT ARE IGNORED');
+
+  // The form refuses these, but an imported plan or a retirement age raised
+  // later can hold them. They must not replace the base amount.
+  const assumptions: Assumptions = {
+    inflationRate: 0, safeWithdrawalRate: 0.04, retirementReturnRate: 0,
+    spendingMode: 'amount', annualSpending: 50000,
+    spendingSteps: [
+      { fromAge: 60, annualSpending: 10000 },
+      { fromAge: 65, annualSpending: 20000 },
+      { fromAge: 70, annualSpending: 30000 },
+    ],
+  };
+  assert(
+    activeSpendingSteps(assumptions, 65).map(s => s.fromAge).join() === '70',
+    'Only the change after retirement is active'
+  );
+  assertApprox(spendingAtAge(assumptions, 65, 65), 50000, 0.01, 'Base amount at retirement');
+  assertApprox(spendingAtAge(assumptions, 70, 65), 30000, 0.01, 'Later change still applies');
+  assertApprox(spendingAtAge(assumptions, 65), 20000, 0.01, 'Without a retirement age every step applies (old signature)');
+
+  const profile: Profile = {
+    country: 'US', region: 'CA', currentAge: 64, retirementAge: 65, lifeExpectancy: 72,
+    filingStatus: 'single', stateTaxRate: 0,
+  };
+  const accounts: Account[] = [{
+    id: 'roth', name: 'Roth', type: 'roth_ira', balance: 1000000, annualContribution: 0,
+    contributionGrowthRate: 0, returnRate: 0,
+  }];
+  const run = (p: Profile) => calculateWithdrawals(
+    accounts, p, assumptions, calculateAccumulation(accounts, p, usConfig), usConfig, []
+  ).yearlyWithdrawals;
+  const rows = run(profile);
+  assertApprox(rows.find(r => r.age === 65)!.targetSpending, 50000, 0.01, 'Engine spends the base amount from retirement');
+  assertApprox(rows.find(r => r.age === 69)!.targetSpending, 50000, 0.01, 'and until the next valid change');
+  assertApprox(rows.find(r => r.age === 70)!.targetSpending, 30000, 0.01, 'then the change after retirement');
+
+  // Already retired: the form accepts a change after the planned
+  // retirement age even if it is before today, and it is in effect now.
+  const retired = run({ ...profile, currentAge: 68 });
+  assertApprox(retired[0].targetSpending, 50000, 0.01, 'Already retired: changes at or before the planned retirement are still ignored');
+  assertApprox(
+    run({ ...profile, currentAge: 71 })[0].targetSpending,
+    30000,
+    0.01,
+    'Already retired: a change since the planned retirement is in effect today'
+  );
+}
+
 function runAllTests(): void {
   console.log('\n' + '🧪 RETIREMENT CALCULATOR MATH TESTS '.padEnd(60, '='));
   console.log('Running comprehensive tests on all calculations...\n');
@@ -4351,6 +4402,7 @@ function runAllTests(): void {
   testCanadianBenefitBreakdown();
   testOASClawbackIncomeBase();
   testStateTaxExcludesSocialSecurity();
+  testStaleSpendingSteps();
 
   console.log('\n' + '='.repeat(60));
   console.log('TEST SUMMARY');

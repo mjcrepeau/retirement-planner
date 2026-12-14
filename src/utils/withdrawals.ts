@@ -161,9 +161,13 @@ export function calculateWithdrawals(
   // Spending is either the withdrawal rate times the portfolio (pre-tax,
   // then grown with inflation) or an after-tax amount in today's dollars,
   // set again each year from the spending steps.
+  // Spending changes count only after the plan's retirement age, the rule
+  // the form applies; one dated at or before it is ignored rather than
+  // replacing the base amount. (In an already-retired plan a change dated
+  // between that age and today is in effect now, so it still applies.)
   const spendingIsAfterTax = spendsAmount(assumptions);
   let targetSpending = spendingIsAfterTax
-    ? spendingAtAge(assumptions, profile.retirementAge) *
+    ? spendingAtAge(assumptions, profile.retirementAge, planProfile.retirementAge) *
       Math.pow(1 + assumptions.inflationRate, profile.retirementAge - profile.currentAge)
     : totalPortfolio * assumptions.safeWithdrawalRate;
   const firstYearSpending = targetSpending;
@@ -206,7 +210,7 @@ export function calculateWithdrawals(
     // values, indexed to this calendar year.
     const taxIndex = taxIndexFactor(year, assumptions.inflationRate, taxDataYear);
     if (spendingIsAfterTax) {
-      targetSpending = spendingAtAge(assumptions, age) * inflationMultiplier;
+      targetSpending = spendingAtAge(assumptions, age, planProfile.retirementAge) * inflationMultiplier;
     }
 
     // Calculate government retirement benefits (Social Security, CPP/OAS, etc.)

@@ -19,14 +19,28 @@ export function sortedSpendingSteps(steps: SpendingStep[] = []): SpendingStep[] 
 }
 
 /**
+ * The steps the engine uses: sortedSpendingSteps without those dated at or
+ * before the retirement age. The form refuses those, but an imported plan or
+ * a retirement age raised later can still hold one, and it would otherwise
+ * silently replace the base amount from the first year of retirement.
+ */
+export function activeSpendingSteps(assumptions: Assumptions, retirementAge: number): SpendingStep[] {
+  return sortedSpendingSteps(assumptions.spendingSteps).filter(step => step.fromAge > retirementAge);
+}
+
+/**
  * Annual spending at an age in today's dollars, after tax: the base amount,
  * replaced by each step whose age has been reached (the latest one wins).
- * A step dated at or before the retirement age (which the form flags)
- * therefore replaces the base amount from the first year of retirement.
+ * Given the plan's retirement age, steps dated at or before it are
+ * ignored (activeSpendingSteps); without it every step applies, so one
+ * dated at or before retirement replaces the base amount from retirement.
  */
-export function spendingAtAge(assumptions: Assumptions, age: number): number {
+export function spendingAtAge(assumptions: Assumptions, age: number, retirementAge?: number): number {
   let spending = Math.max(0, assumptions.annualSpending ?? 0);
-  for (const step of sortedSpendingSteps(assumptions.spendingSteps)) {
+  const steps = retirementAge === undefined
+    ? sortedSpendingSteps(assumptions.spendingSteps)
+    : activeSpendingSteps(assumptions, retirementAge);
+  for (const step of steps) {
     if (age >= step.fromAge) spending = step.annualSpending;
   }
   return spending;
