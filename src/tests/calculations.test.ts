@@ -1476,10 +1476,10 @@ function testCanadianCalculations(): void {
 
   // CRA: a minimum is due every year AFTER the year the RRIF is set up,
   // at the prescribed factor for age at the beginning of the year. With
-  // conversion at 71, nothing is due at 71 and the first minimum is at 72
-  // using the age-71 factor (5.28%).
-  const rrifMin71 = caConfig.getMinimumWithdrawal(71, 100000, 'rrif');
-  assertApprox(rrifMin71, 0, 0.01, 'No RRIF minimum in the conversion year (71)');
+  // an RRSP converting at 71, nothing is due at 71 and the first minimum is
+  // at 72 using the age-71 factor (5.28%).
+  const rrspMin71 = caConfig.getMinimumWithdrawal(71, 100000, 'rrsp');
+  assertApprox(rrspMin71, 0, 0.01, 'No minimum in the RRSP conversion year (71)');
 
   const rrifMin72 = caConfig.getMinimumWithdrawal(72, 100000, 'rrif');
   assertApprox(rrifMin72, 5280, 0.01, 'RRIF min in year turning 72 = 5.28% (age 71 on Jan 1)');
@@ -1755,8 +1755,8 @@ function testCanadaProvincialFidelity(): void {
   const liraMin75 = caConfig.getMinimumWithdrawal(75, 100000, 'lira');
   assertApprox(liraMin75, 5670, 0.01, 'LIRA minimum in year turning 75 = 5.67% (modeled as converted to LIF)');
 
-  const lifMin71 = caConfig.getMinimumWithdrawal(71, 100000, 'lif');
-  assertApprox(lifMin71, 0, 0.01, 'No LIF minimum in the conversion year (71)');
+  const liraMin71 = caConfig.getMinimumWithdrawal(71, 100000, 'lira');
+  assertApprox(liraMin71, 0, 0.01, 'No minimum in the LIRA conversion year (71)');
 
   const tfsaMin = caConfig.getMinimumWithdrawal(75, 100000, 'tfsa');
   assertApprox(tfsaMin, 0, 0.01, 'TFSA has no minimum withdrawal');
@@ -3589,6 +3589,46 @@ function testCanadianOASAge75Increase(): void {
   assertApprox(oas(profile, 80, 1e7), 0, 0.01, 'A high enough income still claws back all of it');
 }
 
+function testExistingRRIFMinimums(): void {
+  section('CANADA: EXISTING RRIF/LIF MINIMUMS BEFORE 71');
+
+  // A fund that is already a RRIF or LIF owes the minimum every year, at
+  // 1 / (90 − age on January 1) below 71. Year turning 66 → age 65 on
+  // January 1 → 1/25 = 4%.
+  assertApprox(caConfig.getMinimumWithdrawal(66, 500000, 'rrif'), 20000, 0.01,
+    'RRIF of $500k in the year turning 66 (65 on Jan 1): minimum $20,000');
+  assertApprox(caConfig.getMinimumWithdrawal(66, 500000, 'lif'), 20000, 0.01,
+    'LIF follows the same minimum');
+  assertApprox(caConfig.getMinimumWithdrawal(65, 100000, 'rrif'), 100000 / 26, 0.01,
+    'RRIF in the year turning 65 (64 on Jan 1): 1/26');
+  assertApprox(caConfig.getMinimumWithdrawal(71, 100000, 'rrif'), 5000, 0.01,
+    'RRIF in the year turning 71 (70 on Jan 1): 5%');
+  assertApprox(caConfig.getMinimumWithdrawal(72, 100000, 'rrif'), 5280, 0.01,
+    'From 71 on Jan 1 the table applies as before');
+
+  // Accounts that convert at 71 keep the first minimum at 72.
+  for (const type of ['rrsp', 'employer_rrsp', 'lira', 'fhsa']) {
+    assertApprox(caConfig.getMinimumWithdrawal(66, 500000, type), 0, 0.01, `No ${type} minimum before conversion`);
+  }
+
+  // End to end: a RRIF retiree at 65 draws at least the minimum.
+  const rrif: Account = {
+    id: 'rrif', name: 'RRIF', type: 'rrif', balance: 500000,
+    annualContribution: 0, contributionGrowthRate: 0, returnRate: 0,
+  };
+  const profile: Profile = {
+    country: 'CA', currentAge: 66, retirementAge: 66, lifeExpectancy: 68, region: 'ON',
+    socialSecurityBenefit: 0, secondaryBenefitAmount: 0,
+  };
+  const result = calculateWithdrawals(
+    [rrif], profile,
+    { inflationRate: 0, safeWithdrawalRate: 0.01, retirementReturnRate: 0 },
+    calculateAccumulation([rrif], profile, caConfig), caConfig, []
+  );
+  assertApprox(result.yearlyWithdrawals[0]?.rmdAmount ?? -1, 20000, 0.01,
+    'Engine: RRIF minimum applies at 66');
+}
+
 function runAllTests(): void {
   console.log('\n' + '🧪 RETIREMENT CALCULATOR MATH TESTS '.padEnd(60, '='));
   console.log('Running comprehensive tests on all calculations...\n');
@@ -3626,6 +3666,7 @@ function runAllTests(): void {
   testCoupleAccountSettings();
   testCanadianIncomeSplitting();
   testCanadianOASAge75Increase();
+  testExistingRRIFMinimums();
 
   console.log('\n' + '='.repeat(60));
   console.log('TEST SUMMARY');

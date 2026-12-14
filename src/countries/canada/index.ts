@@ -183,7 +183,8 @@ export const CAConfig: CountryConfig = {
   },
 
   // First RRIF minimum year (conversion at 71, first minimum the year after).
-  // Does not depend on birth year in Canada.
+  // Does not depend on birth year in Canada. An account that is already a
+  // RRIF or LIF owes minimums before this (calculateRRIFMinimum).
   getRMDStartAge: (_birthYear: number) => RRIF_FIRST_MINIMUM_AGE,
 
   getDefaultProfile: () => ({
