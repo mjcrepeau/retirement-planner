@@ -1,5 +1,5 @@
 import { PieChart, Pie, Cell, ResponsiveContainer, Tooltip } from 'recharts';
-import { CHART_THEME, TOOLTIP_CLASS } from './chartTheme';
+import { CHART_THEME, TOOLTIP_CLASS, PIE_CHART_HEIGHT } from './chartTheme';
 import { Account, AccumulationResult } from '../types';
 import { useCountry } from '../contexts/CountryContext';
 import { CHART_COLORS } from '../utils/constants';
@@ -104,7 +104,7 @@ function Donut({
     <div>
       <h4 className="text-ui font-medium text-ink-2 text-center mb-1">{title}</h4>
       <div className="h-52 touch-pan-y">
-        <ResponsiveContainer width="100%" height="100%">
+        <ResponsiveContainer width="100%" height={PIE_CHART_HEIGHT}>
           <PieChart>
             <Pie
               isAnimationActive={animate}

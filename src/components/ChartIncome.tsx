@@ -10,7 +10,7 @@ import {
   Legend,
   ReferenceLine,
 } from 'recharts';
-import { AXIS_PROPS, BAR_CURSOR, CHART_THEME, TOOLTIP_CLASS, LEGEND_PROPS, currencyAxisProps } from './chartTheme';
+import { AXIS_PROPS, BAR_CURSOR, CHART_THEME, TOOLTIP_CLASS, LEGEND_PROPS, currencyAxisProps, CHART_HEIGHT } from './chartTheme';
 import { RetirementResult, IncomeStream } from '../types';
 import { CHART_COLORS } from '../utils/constants';
 import { useCountry } from '../contexts/CountryContext';
@@ -25,6 +25,9 @@ interface ChartIncomeProps {
    */
   animate?: boolean;
 }
+
+// Income bands besides withdrawals, in stacking order.
+const INCOME_KEYS = ['governmentBenefits', 'socialSecurity', 'pension', 'otherIncome', 'taxFreeIncome'];
 
 function formatTooltipValue(value: number, currency: string = 'USD'): string {
   return new Intl.NumberFormat(currency === 'CAD' ? 'en-CA' : 'en-US', {
@@ -50,13 +53,13 @@ function CustomTooltip({ active, payload, label, result, currency }: CustomToolt
 
   return (
     <div className={TOOLTIP_CLASS}>
-      <p className="text-xs text-ink-2 mb-1.5">Age {label}</p>
+      <p className="text-caption text-ink-2 mb-1.5">Age {label}</p>
       <div className="space-y-1 text-sm">
         <div className="flex justify-between gap-4">
           <span style={{ color: CHART_COLORS.pretax }}>Withdrawals</span>
           <span className="num text-ink">{formatTooltipValue(yearData.totalWithdrawal, currency)}</span>
         </div>
-        {payload?.filter(p => ['socialSecurity', 'pension', 'otherIncome', 'taxFreeIncome'].includes(p.dataKey) && p.value > 0).map(p => (
+        {payload?.filter(p => INCOME_KEYS.includes(p.dataKey) && p.value > 0).map(p => (
           <div key={p.dataKey} className="flex justify-between gap-4">
             <span style={{ color: p.color }}>{p.name}</span>
             <span className="num text-ink">{formatTooltipValue(p.value, currency)}</span>
@@ -69,9 +72,9 @@ function CustomTooltip({ active, payload, label, result, currency }: CustomToolt
         <div className="flex justify-between gap-4">
           <span style={{ color: CHART_COLORS.tax }}>Taxes</span>
           <span className="num text-bad">
-            -{formatTooltipValue(yearData.totalTax, currency)}
+            −{formatTooltipValue(yearData.totalTax, currency)}
             {yearData.totalPenalties > 0 && (
-              <span className="text-xs"> (includes {formatTooltipValue(yearData.totalPenalties, currency)} penalties)</span>
+              <span className="text-caption"> (includes {formatTooltipValue(yearData.totalPenalties, currency)} penalties)</span>
             )}
           </span>
         </div>
@@ -88,15 +91,17 @@ export function ChartIncome({ result, incomeStreams = [], animate = true }: Char
   const { country } = useCountry();
   const isCanada = country === 'CA';
   const currency = isCanada ? 'CAD' : 'USD';
-  const govBenefitLabel = isCanada ? 'CPP/OAS' : 'Social Security';
 
-  // Determine which income stream bands have data
+  // Which bands have data. CPP/OAS (Canada's benefits, entered in Personal
+  // profile) and Social Security streams are separate bands, so a Canadian
+  // with a US Social Security stream sees each under its own name.
+  const hasGovernmentBenefits = isCanada && result.yearlyWithdrawals.some(y => y.governmentBenefitIncome > 0);
+  const hasSocialSecurityStreams = incomeStreams.some(s => s.taxTreatment === 'social_security');
   const hasPensionStreams = incomeStreams.some(s => s.taxTreatment === 'fully_taxable');
   const hasOtherIncomeStreams = incomeStreams.some(s => s.taxTreatment === 'other_income');
   const hasTaxFreeStreams = incomeStreams.some(s => s.taxTreatment === 'tax_free');
 
-  // Transform data for the chart
-  // Show gross income as stacked bars (positive), taxes as separate negative bar
+  // Gross income as stacked bars by source; after-tax income and taxes as lines.
   const chartData = result.yearlyWithdrawals.map(year => {
     let ssIncome = 0;
     let pensionIncome = 0;
@@ -114,12 +119,10 @@ export function ChartIncome({ result, incomeStreams = [], animate = true }: Char
       }
     }
 
-    // Government benefits (Canada CPP/OAS) go into the SS band
-    ssIncome += year.governmentBenefitIncome;
-
     return {
       age: year.age,
       withdrawals: year.totalWithdrawal,
+      governmentBenefits: year.governmentBenefitIncome,
       socialSecurity: ssIncome,
       pension: pensionIncome,
       otherIncome: otherIncome,
@@ -132,7 +135,7 @@ export function ChartIncome({ result, incomeStreams = [], animate = true }: Char
 
   return (
     <div className="w-full h-80 touch-pan-y">
-      <ResponsiveContainer width="100%" height="100%">
+      <ResponsiveContainer width="100%" height={CHART_HEIGHT}>
         <ComposedChart data={chartData} margin={{ top: 10, right: 30, left: 0, bottom: 0 }}>
           <CartesianGrid vertical={false} stroke={CHART_THEME.grid} />
           <XAxis
@@ -155,14 +158,27 @@ export function ChartIncome({ result, incomeStreams = [], animate = true }: Char
             fill={CHART_COLORS.pretax}
             fillOpacity={0.85}
           />
-          <Bar
-            isAnimationActive={animate}
-            dataKey="socialSecurity"
-            name={govBenefitLabel}
-            stackId="income"
-            fill={CHART_COLORS.socialSecurity}
-            fillOpacity={0.85}
-          />
+          {hasGovernmentBenefits && (
+            <Bar
+              isAnimationActive={animate}
+              dataKey="governmentBenefits"
+              name="CPP/OAS"
+              stackId="income"
+              fill={CHART_COLORS.socialSecurity}
+              fillOpacity={0.85}
+            />
+          )}
+          {(hasSocialSecurityStreams || !isCanada) && (
+            <Bar
+              isAnimationActive={animate}
+              dataKey="socialSecurity"
+              name="Social Security"
+              stackId="income"
+              // In Canada the benefits' colour is CPP/OAS's.
+              fill={isCanada ? CHART_COLORS.locked : CHART_COLORS.socialSecurity}
+              fillOpacity={0.85}
+            />
+          )}
           {hasPensionStreams && (
             <Bar
               isAnimationActive={animate}
