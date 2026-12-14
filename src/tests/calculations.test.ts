@@ -3603,6 +3603,33 @@ function testDepletionMeansShortfall(): void {
   assertApprox(short.yearlyWithdrawals.find(y => y.age === 70)!.spendingShortfall, 10000, 0.01, 'The shortfall is the spending');
 }
 
+function testRMDFromLateStartAccounts(): void {
+  section('RMDS FROM ACCOUNTS SET TO START LATER');
+
+  // An imported plan can set a traditional account to start after the RMD
+  // age. The RMD covers every traditional balance, so that account must be
+  // drawn from the RMD age anyway, or the RMD goes unmet.
+  const accounts: Account[] = [
+    { id: 't1', name: 'IRA 1', type: 'traditional_ira', balance: 1000000, annualContribution: 0, contributionGrowthRate: 0, returnRate: 0, withdrawalRules: { startAge: 80 } },
+    { id: 't2', name: 'IRA 2', type: 'traditional_ira', balance: 100000, annualContribution: 0, contributionGrowthRate: 0, returnRate: 0 },
+  ];
+  const profile: Profile = {
+    country: 'US', region: 'CA', currentAge: 74, retirementAge: 74, lifeExpectancy: 85,
+    filingStatus: 'single', stateTaxRate: 0,
+  };
+  const assumptions: Assumptions = { inflationRate: 0, safeWithdrawalRate: 0.01, retirementReturnRate: 0 };
+  const result = calculateWithdrawals(accounts, profile, assumptions, calculateAccumulation(accounts, profile, usConfig), usConfig, []);
+  const y74 = result.yearlyWithdrawals[0];
+  // Age 74 today means born before 1960, so RMDs started at 73.
+  assert(y74.rmdAmount > 1100000 / 30, `An RMD is due on both IRAs (RMD $${y74.rmdAmount.toFixed(0)})`);
+  assert(y74.totalWithdrawal >= y74.rmdAmount - 0.01, `The whole RMD is taken ($${y74.totalWithdrawal.toFixed(0)} of $${y74.rmdAmount.toFixed(0)})`);
+  assert(y74.withdrawals['t1'] > 0, 'The late-start IRA is drawn for its RMD');
+  assert(
+    result.yearlyWithdrawals.every(y => y.totalWithdrawal >= y.rmdAmount - 0.01),
+    'Every year’s RMD is met'
+  );
+}
+
 function testRoth401kEmployerMoney(): void {
   section('ROTH 401(K) EMPLOYER MONEY');
 
@@ -4088,6 +4115,7 @@ function runAllTests(): void {
   testRequiredPortfolioBounds();
   testEarlyAccessOrder();
   testDepletionMeansShortfall();
+  testRMDFromLateStartAccounts();
   testRoth401kEmployerMoney();
   testCoupleAccountSettings();
   testCanadianIncomeSplitting();

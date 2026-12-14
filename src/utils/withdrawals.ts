@@ -19,7 +19,7 @@ import { getRMDDivisor, getRMDStartAge, SHORTFALL_TOLERANCE } from './constants'
 import { getLowBracketFillTarget as getUSLowBracketFillTarget } from '../countries/usa/taxes';
 import type { CountryConfig } from '../countries';
 import { calculatePenalties, type AccountWithdrawal } from './penaltyCalculator';
-import { getDefaultWithdrawalAge, birthYearFromAge } from './withdrawalDefaults';
+import { getDefaultWithdrawalAge, getMaxWithdrawalAge, birthYearFromAge } from './withdrawalDefaults';
 import { calculateIncomeStreamBenefits } from './incomeStreams';
 import { spendingAtAge, spendsAmount } from './spending';
 import { effectiveRetirementAge } from './projections';
@@ -64,6 +64,29 @@ function calculateRMD(
 }
 
 /**
+ * The age an account can be drawn from: its configured start age, or the
+ * default for its type. An account with a minimum withdrawal (US RMDs,
+ * Canadian RRIF minimums) is always available from that minimum's start age,
+ * even if a later age was configured (the form prevents that, but an
+ * imported file may not), so the minimum can be taken from it.
+ */
+function accountStartAge(
+  account: Account,
+  retirementAge: number,
+  birthYear: number,
+  countryConfig?: CountryConfig
+): number {
+  const configured = account.withdrawalRules?.startAge ??
+    (countryConfig
+      ? getDefaultWithdrawalAge(account, retirementAge, countryConfig, birthYear)
+      : retirementAge);
+  const minimumStartAge = countryConfig
+    ? getMaxWithdrawalAge(account, Infinity, countryConfig, birthYear)
+    : isTraditional(account.type) ? getRMDStartAge(birthYear) : Infinity;
+  return Math.min(configured, minimumStartAge);
+}
+
+/**
  * Filter accounts by withdrawal availability based on age
  */
 function getAvailableAccounts(
@@ -78,14 +101,7 @@ function getAvailableAccounts(
     // Find the full account object to get withdrawal rules
     const account = accounts.find(a => a.id === state.id);
     if (!account) return true; // If we can't find it, allow withdrawal
-
-    // Get withdrawal start age (from rules or default)
-    const withdrawalAge = account.withdrawalRules?.startAge ??
-      (countryConfig
-        ? getDefaultWithdrawalAge(account, retirementAge, countryConfig, birthYear)
-        : retirementAge);
-
-    return currentAge >= withdrawalAge;
+    return currentAge >= accountStartAge(account, retirementAge, birthYear, countryConfig);
   });
 }
 
@@ -676,11 +692,7 @@ function performTaxOptimizedWithdrawal(
       const account = accounts.find(a => a.id === state.id);
       if (!account) return false;
 
-      const withdrawalAge = account.withdrawalRules?.startAge ??
-        (countryConfig
-          ? getDefaultWithdrawalAge(account, profile.retirementAge, countryConfig, birthYear)
-          : profile.retirementAge);
-
+      const withdrawalAge = accountStartAge(account, profile.retirementAge, birthYear, countryConfig);
       return age < withdrawalAge && state.balance > 0;
     });
 
