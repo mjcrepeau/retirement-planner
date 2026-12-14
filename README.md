@@ -288,7 +288,12 @@ src/
 │   └── withdrawals.ts            # Withdrawal phase simulation
 ├── tests/
 │   ├── calculations.test.ts      # Calculation tests (US & CA)
-│   └── export.test.ts            # CSV, table builder & scenario tests
+│   ├── export.test.ts            # CSV, table builder & scenario tests
+│   ├── invariants.test.ts        # Randomized whole-engine property checks
+│   ├── provinces.test.ts         # Every province's tax vs. a second transcription
+│   ├── benefits.test.ts          # CPP/OAS, RRIF factors, RMD ages
+│   ├── storage.test.ts           # Saved-plan handling and number parsing
+│   └── format.test.ts            # Display helpers (compact currency, axes)
 ├── App.tsx                       # Main application component
 ├── index.css                     # Design system: theme tokens, glass, components
 └── main.tsx                      # Application entry point
@@ -372,7 +377,7 @@ The project includes comprehensive tests for all calculations and exports:
 npm test
 ```
 
-`src/tests/calculations.test.ts` covers the engine and `src/tests/export.test.ts` the exports:
+`src/tests/calculations.test.ts` covers the engine and `src/tests/export.test.ts` the exports; `invariants.test.ts` runs a few hundred seeded random plans and checks properties every plan must satisfy, `provinces.test.ts` checks each province's tax against an independent transcription of the published tables, and `benefits.test.ts`, `storage.test.ts` and `format.test.ts` cover benefits and minimum withdrawals, saved-plan handling, and display helpers:
 - Federal and state/provincial tax calculations (US & Canada), including NIIT, Social Security taxability, the Ontario surtax, Quebec abatement and provincial indexing
 - Capital gains taxation with country-specific rules
 - RMD calculations (US) and RRIF minimums (Canada), CPP/OAS start ages, the OAS 75+ increase and clawback
