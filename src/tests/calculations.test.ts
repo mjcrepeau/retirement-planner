@@ -42,6 +42,7 @@ import {
   chosenWithdrawalRules,
   getDefaultWithdrawalAge,
   getMaxWithdrawalAge,
+  owesMinimumEveryYear,
   withWithdrawalAge,
 } from '../utils/withdrawalDefaults';
 import { OAS_MAX_MONTHLY, OAS_CLAWBACK_THRESHOLD } from '../countries/canada/constants';
@@ -4379,6 +4380,15 @@ function testConvertedFundStartAges(): void {
     assertApprox(getMaxWithdrawalAge(account(type), 90, caConfig, birthYear, 65), 65, 0, `${type}: latest start is the retirement age`);
   }
   assertApprox(getMaxWithdrawalAge(account('rrif'), 90, caConfig, birthYear), 72, 0, 'Without a retirement age the old cap applies');
+  // The account form words the cap from this: retirement for these, the
+  // first minimum for the rest.
+  assert(
+    owesMinimumEveryYear(account('rrif'), caConfig, birthYear) &&
+      owesMinimumEveryYear(account('lif'), caConfig, birthYear) &&
+      !owesMinimumEveryYear(account('rrsp'), caConfig, birthYear) &&
+      !owesMinimumEveryYear({ ...account('ira'), type: 'traditional_ira' }, usConfig, birthYear),
+    'Only a RRIF or LIF owes a minimum every year'
+  );
   assertApprox(getDefaultWithdrawalAge(account('rrsp'), 75, caConfig, birthYear), 72, 0, 'An RRSP still defaults to its first minimum at 72');
   assertApprox(getMaxWithdrawalAge(account('rrsp'), 90, caConfig, birthYear, 65), 72, 0, 'An RRSP can still start as late as 72');
 

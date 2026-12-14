@@ -31,6 +31,7 @@ import {
   chosenWithdrawalRules,
   getDefaultWithdrawalAge,
   getMaxWithdrawalAge,
+  owesMinimumEveryYear,
 } from '../utils/withdrawalDefaults';
 
 interface AccountFormProps {
@@ -140,8 +141,18 @@ export function AccountForm({ account, profile, onSave, onCancel }: AccountFormP
     { ...formData, id: account?.id || '' },
     profile.lifeExpectancy,
     countryConfig,
-    birthYear
+    birthYear,
+    retireAge
   );
+  // A RRIF or LIF owes a minimum every year, so its withdrawals start by
+  // retirement: that, not the first-minimum age, is its latest start age.
+  const minimumEveryYear = owesMinimumEveryYear({ ...formData, id: account?.id || '' }, countryConfig, birthYear);
+  const typeLabel = getAccountTypeLabel(formData.type);
+  const maxAgeReason = minimumEveryYear
+    ? alreadyRetired
+      ? `a ${typeLabel} owes a minimum withdrawal every year, so withdrawals start now`
+      : `a ${typeLabel} owes a minimum withdrawal every year, so withdrawals start when you retire at ${maxWithdrawalAge}`
+    : `${country === 'CA' ? 'RRIF minimum withdrawals' : 'required minimum distributions'} from a ${typeLabel} start at ${maxWithdrawalAge}`;
 
   // The default start age for the type as it stands, which follows the
   // retirement age. Only an age that differs from it is saved.
@@ -161,7 +172,7 @@ export function AccountForm({ account, profile, onSave, onCancel }: AccountFormP
     chosenWithdrawalAge === undefined
       ? undefined
       : chosenWithdrawalAge > maxWithdrawalAge && maxWithdrawalAge < profile.lifeExpectancy
-        ? `Must be ${maxWithdrawalAge} or earlier: ${country === 'CA' ? 'RRIF minimum withdrawals' : 'required minimum distributions'} from a ${getAccountTypeLabel(formData.type)} start at ${maxWithdrawalAge}.`
+        ? `Must be ${maxWithdrawalAge} or earlier: ${maxAgeReason}.`
         : chosenWithdrawalAge > maxWithdrawalAge
           ? `Must be ${maxWithdrawalAge} or earlier, your life expectancy.`
           : chosenWithdrawalAge < minWithdrawalAge
@@ -743,9 +754,11 @@ export function AccountForm({ account, profile, onSave, onCancel }: AccountFormP
         <div>
           <label className="field-label">
             Start withdrawals at age
-            <Tooltip text={spouse
-              ? `Your age, not your spouse’s, when withdrawals from this account can start. Cannot be later than the ${country === 'CA' ? 'RRIF' : 'RMD'} age, which also follows your age.`
-              : `Age when you plan to start withdrawing from this account. Cannot be later than the ${country === 'CA' ? 'RRIF minimum' : 'RMD'} age, if the account has one.`} />
+            <Tooltip text={minimumEveryYear
+              ? `${spouse ? 'Your age, not your spouse’s,' : 'Age'} when withdrawals from this account start. A ${typeLabel} owes a minimum withdrawal every year, so this cannot be later than ${alreadyRetired ? 'your current age' : 'your retirement age'}.`
+              : spouse
+                ? `Your age, not your spouse’s, when withdrawals from this account can start. Cannot be later than the ${country === 'CA' ? 'RRIF' : 'RMD'} age, which also follows your age.`
+                : `Age when you plan to start withdrawing from this account. Cannot be later than the ${country === 'CA' ? 'RRIF minimum' : 'RMD'} age, if the account has one.`} />
           </label>
           <NumberInput
             value={currentWithdrawalAge}
@@ -779,7 +792,10 @@ export function AccountForm({ account, profile, onSave, onCancel }: AccountFormP
           )}
           <p className="field-hint">
             Default: {defaultWithdrawalAge}
-            {maxWithdrawalAge < profile.lifeExpectancy && ` (Max: ${maxWithdrawalAge} due to ${country === 'CA' ? 'RRIF minimums' : 'RMD'})`}
+            {maxWithdrawalAge < profile.lifeExpectancy &&
+              (minimumEveryYear
+                ? ` (Max: ${maxWithdrawalAge}, ${alreadyRetired ? 'your current age' : 'your retirement age'}: a minimum is due every year)`
+                : ` (Max: ${maxWithdrawalAge} due to ${country === 'CA' ? 'RRIF minimums' : 'RMD'})`)}
           </p>
         </div>
       </div>

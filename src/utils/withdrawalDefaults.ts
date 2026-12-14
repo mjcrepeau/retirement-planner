@@ -14,7 +14,7 @@ const EARLY_TEST_AGE = 50;
  * a Canadian RRIF or LIF the holder already has (an RRSP or LIRA owes none
  * until it converts at 71). Its withdrawals must start from retirement.
  */
-function owesMinimumEveryYear(account: Account, countryConfig: CountryConfig, birthYear: number): boolean {
+export function owesMinimumEveryYear(account: Account, countryConfig: CountryConfig, birthYear: number): boolean {
   return (
     countryConfig.isTraditionalAccount(account.type) &&
     countryConfig.getMinimumWithdrawal(EARLY_TEST_AGE, 100000, account.type, birthYear) > 0
