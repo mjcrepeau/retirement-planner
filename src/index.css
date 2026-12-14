@@ -561,6 +561,26 @@ body::before {
       visibility 0s linear 160ms;
   }
 
+  /* Info tooltips (Tooltip): portalled to the body and always mounted, so
+     they fade out as well as in; visibility flips after the fade. */
+  .tooltip {
+    transform-origin: center;
+    transition:
+      opacity 150ms ease,
+      transform 220ms cubic-bezier(0.3, 1.35, 0.5, 1),
+      visibility 0s linear 0s;
+  }
+
+  .tooltip:not([data-open]) {
+    opacity: 0;
+    transform: scale(0.97);
+    visibility: hidden;
+    transition:
+      opacity 120ms ease,
+      transform 120ms ease,
+      visibility 0s linear 120ms;
+  }
+
   /* Dialogs: the scrim fades and the dialog rises into place; Modal keeps
      them mounted until the close has played. */
   .modal-scrim {
