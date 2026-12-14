@@ -193,7 +193,9 @@ export const CAConfig: CountryConfig = {
     retirementAge: 65,
     lifeExpectancy: 90,
     region: 'ON', // Ontario as default
-    socialSecurityBenefit: CPP_MAX_MONTHLY * 12, // CPP (using SS field)
+    // CPP (using SS field): the January 2026 maximum, since the 2027 figure
+    // isn't out yet (see CPP_MAX_MONTHLY); the form says so.
+    socialSecurityBenefit: CPP_MAX_MONTHLY * 12,
     socialSecurityStartAge: 65,
     secondaryBenefitStartAge: 65, // OAS
     secondaryBenefitAmount: OAS_MAX_MONTHLY * 12,

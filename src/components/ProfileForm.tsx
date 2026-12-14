@@ -223,6 +223,10 @@ export function ProfileForm({ profile, onChange }: ProfileFormProps) {
               />
             </div>
           </div>
+          <p className="field-hint">
+            The default is the 2026 maximum CPP; most people get less. Use the estimate in your My Service Canada
+            account.
+          </p>
         </>
       )}
 
@@ -236,8 +240,8 @@ export function ProfileForm({ profile, onChange }: ProfileFormProps) {
           <div className="grid grid-cols-2 gap-3 items-end">
             <div>
               <label className="field-label">
-                Annual benefit (today's $)
-                <Tooltip text="Your estimated annual OAS benefit in today's dollars. Max is ~$9,200/year in 2027." />
+                Annual benefit at 65 (today's $)
+                <Tooltip text="Your estimated annual OAS pension at age 65, in today's dollars (the full pension is about $9,200/year in 2027). If you start OAS later, this amount is automatically adjusted (+0.6%/month after 65), and it rises 10% from age 75, so enter the age-65 amount, not a deferred one." />
               </label>
               <NumberInput
                 value={profile.secondaryBenefitAmount || 0}
@@ -263,6 +267,10 @@ export function ProfileForm({ profile, onChange }: ProfileFormProps) {
               />
             </div>
           </div>
+          <p className="field-hint">
+            The default is the full OAS pension, which needs 40 years in Canada after age 18; with fewer you get
+            less. Use the estimate in your My Service Canada account.
+          </p>
         </>
       )}
     </div>
