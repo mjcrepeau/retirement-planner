@@ -36,38 +36,3 @@ export function useLocalStorage<T>(
 
   return [storedValue, setStoredValue, reset];
 }
-
-export function useDarkMode(): [boolean, () => void] {
-  // Check system preference on initial load
-  const getInitialDarkMode = (): boolean => {
-    if (typeof window !== 'undefined') {
-      const stored = window.localStorage.getItem('darkMode');
-      if (stored !== null) {
-        return JSON.parse(stored);
-      }
-      return window.matchMedia('(prefers-color-scheme: dark)').matches;
-    }
-    return false;
-  };
-
-  const [isDark, setIsDark] = useLocalStorage<boolean>('darkMode', getInitialDarkMode());
-
-  // Apply dark mode class to document
-  useEffect(() => {
-    if (isDark) {
-      document.documentElement.classList.add('dark');
-    } else {
-      document.documentElement.classList.remove('dark');
-    }
-    // Browser chrome (Android's status bar, Safari's tab bar) follows the page
-    // colour of the theme chosen here, not only the system setting.
-    const paper = getComputedStyle(document.documentElement).getPropertyValue('--paper').trim();
-    if (paper) document.querySelector('meta[name="theme-color"]')?.setAttribute('content', paper);
-  }, [isDark]);
-
-  const toggleDarkMode = useCallback(() => {
-    setIsDark(prev => !prev);
-  }, [setIsDark]);
-
-  return [isDark, toggleDarkMode];
-}

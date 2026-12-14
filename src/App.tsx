@@ -11,7 +11,8 @@ import {
   type ScenarioFile,
 } from './utils/export';
 import { useRetirementCalc } from './hooks/useRetirementCalc';
-import { useLocalStorage, useDarkMode } from './hooks/useLocalStorage';
+import { useLocalStorage } from './hooks/useLocalStorage';
+import { useTheme } from './hooks/useTheme';
 import { CountryProvider, useCountry } from './contexts/CountryContext';
 import { getCountryConfig, type CountryCode } from './countries';
 import { getDefaultWithdrawalAge, birthYearFromAge } from './utils/withdrawalDefaults';
@@ -174,7 +175,7 @@ function AppContent() {
   }, [profile.country, profile.socialSecurityBenefit, profile.socialSecurityStartAge, country]);
 
   // Dark mode
-  const [isDarkMode, toggleDarkMode] = useDarkMode();
+  const theme = useTheme();
 
   // UI state (not persisted)
   const [activeTab, setActiveTab] = useState<TabType>('summary');
@@ -375,8 +376,9 @@ function AppContent() {
   return (
     <>
     <Layout
-      isDarkMode={isDarkMode}
-      onToggleDarkMode={toggleDarkMode}
+      themePreference={theme.preference}
+      isDarkMode={theme.isDark}
+      onThemeChange={theme.setPreference}
       onReset={handleReset}
       exportActions={exportActions}
       tabs={

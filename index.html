@@ -11,15 +11,21 @@
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
     <link rel="manifest" href="/manifest.webmanifest" />
     <meta name="apple-mobile-web-app-title" content="Retirement" />
-    <!-- The page colour (--paper) of the current theme; set below and by useDarkMode. -->
+    <!-- The page colour (--paper) of the current theme; set below and by useTheme. -->
     <meta name="theme-color" content="#efeeea" />
     <script>
-      // Apply the saved theme before first paint so dark mode doesn't flash
-      // light while React loads. Mirrors useDarkMode in useLocalStorage.ts.
+      // Apply the theme before first paint so dark mode doesn't flash light
+      // while React loads. Mirrors readPreference in src/hooks/useTheme.ts:
+      // 'system' (the default) follows prefers-color-scheme, and an old
+      // `darkMode` boolean counts as a choice only where it differs from it.
       try {
-        var stored = localStorage.getItem('darkMode');
-        var dark = stored !== null ? JSON.parse(stored) : matchMedia('(prefers-color-scheme: dark)').matches;
-        if (dark) {
+        var systemDark = matchMedia('(prefers-color-scheme: dark)').matches;
+        var theme = JSON.parse(localStorage.getItem('theme'));
+        if (theme !== 'system' && theme !== 'light' && theme !== 'dark') {
+          var legacy = JSON.parse(localStorage.getItem('darkMode'));
+          theme = legacy === null || legacy === systemDark ? 'system' : legacy === true ? 'dark' : 'light';
+        }
+        if (theme === 'dark' || (theme === 'system' && systemDark)) {
           document.documentElement.classList.add('dark');
           document.querySelector('meta[name="theme-color"]').content = '#1b2221';
         }
