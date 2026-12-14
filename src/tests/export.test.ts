@@ -20,8 +20,10 @@ import {
   buildWithdrawalTable,
 } from '../utils/export/tables';
 import {
+  MAX_SCENARIO_BYTES,
   SCENARIO_SCHEMA_VERSION,
   buildScenario,
+  checkScenarioFileSize,
   parseScenario,
   scenarioFilename,
 } from '../utils/export/scenario';
@@ -1032,6 +1034,183 @@ function testScenarioValidation(): void {
   }
 }
 
+function testScenarioValueValidation(): void {
+  section('SCENARIO VALUE VALIDATION');
+
+  const base = {
+    app: 'retirement-planner',
+    schemaVersion: SCENARIO_SCHEMA_VERSION,
+    exportedAt: FIXED_DATE.toISOString(),
+    country: 'US',
+    profile: testProfile,
+    accounts: testAccounts,
+    incomeStreams: testIncomeStreams,
+    assumptions: testAssumptions,
+  };
+  const rejects = (payload: unknown, description: string, fragment: string) => {
+    const result = parseScenario(JSON.stringify(payload));
+    if (result.ok) {
+      assert(false, `${description} is rejected`);
+    } else if (!result.error.toLowerCase().includes(fragment.toLowerCase())) {
+      assert(false, `${description} is rejected with a useful message (got: "${result.error}")`);
+    } else {
+      assert(true, `${description} is rejected — "${result.error}"`);
+    }
+  };
+  const accepts = (payload: unknown, description: string) => {
+    const result = parseScenario(JSON.stringify(payload));
+    assert(result.ok, `${description} is accepted${result.ok ? '' : ` (error: ${result.error})`}`);
+    return result.ok ? result.scenario : null;
+  };
+  const profile = (patch: Record<string, unknown>) => ({ ...base, profile: { ...testProfile, ...patch } });
+  const account = (patch: Record<string, unknown>) => ({
+    ...base,
+    accounts: [{ ...testAccounts[0], ...patch }, testAccounts[1]],
+  });
+  const stream = (patch: Record<string, unknown>) => ({
+    ...base,
+    incomeStreams: [{ ...testIncomeStreams[0], ...patch }],
+  });
+  const assume = (patch: Record<string, unknown>) => ({
+    ...base,
+    assumptions: { ...testAssumptions, ...patch },
+  });
+
+  // Ages
+  rejects(profile({ lifeExpectancy: 1e7 }), 'A life expectancy of 10 million', 'lifeExpectancy');
+  rejects(profile({ currentAge: 35.5 }), 'A fractional current age', 'whole number');
+  rejects(profile({ currentAge: 17 }), 'A current age under 18', 'currentAge');
+  rejects(profile({ currentAge: 101 }), 'A current age over the form limit of 100', 'currentAge');
+  rejects(profile({ retirementAge: 101 }), 'A retirement age over 100', 'retirementAge');
+  rejects(profile({ lifeExpectancy: 121 }), 'A life expectancy over 120', 'lifeExpectancy');
+  rejects(profile({ lifeExpectancy: 60 }), 'A life expectancy before retirement', 'retirement age');
+  rejects(
+    profile({ currentAge: 70, retirementAge: 65, lifeExpectancy: 68 }),
+    'A life expectancy before the current age',
+    'current age'
+  );
+  accepts(
+    profile({ currentAge: 70, retirementAge: 65, lifeExpectancy: 90 }),
+    'A retirement age below the current age (already retired)'
+  );
+  rejects(account({ withdrawalRules: { startAge: 59.5 } }), 'A fractional withdrawal start age', 'startAge');
+  rejects(account({ withdrawalRules: { startAge: 500 } }), 'A withdrawal start age over 120', 'startAge');
+  rejects(account({ contributionEndAge: -1 }), 'A negative contribution end age', 'contributionEndAge');
+  rejects(stream({ startAge: 121 }), 'A stream start age over 120', 'startAge');
+  rejects(stream({ endAge: 70.25 }), 'A fractional stream end age', 'endAge');
+  rejects(profile({ socialSecurityStartAge: 1000 }), 'A benefit start age over 120', 'socialSecurityStartAge');
+
+  // Amounts
+  rejects(account({ balance: -1 }), 'A negative balance', 'balance');
+  rejects(account({ annualContribution: -500 }), 'A negative contribution', 'annualContribution');
+  rejects(account({ costBasis: -1 }), 'A negative cost basis', 'costBasis');
+  rejects(account({ salary: -50000 }), 'A negative account salary', 'salary');
+  rejects(account({ balance: 1e300 }), 'An absurd balance', 'too large');
+  rejects(profile({ salary: -1 }), 'A negative salary', 'profile.salary');
+  rejects(stream({ monthlyAmount: -2500 }), 'A negative stream amount', 'monthlyAmount');
+  rejects(assume({ annualSpending: -1 }), 'Negative spending', 'annualSpending');
+
+  // Rates
+  rejects(assume({ inflationRate: -1 }), 'Inflation of -100%', 'inflationRate');
+  rejects(assume({ inflationRate: 1.5 }), 'Inflation over 100%', 'inflationRate');
+  accepts(assume({ inflationRate: -0.02 }), 'Mild deflation');
+  rejects(account({ returnRate: -1 }), 'A -100% return', 'returnRate');
+  accepts(account({ returnRate: -0.99 }), 'A -99% return (the scenario floor)');
+  rejects(assume({ retirementReturnRate: -2 }), 'A retirement return below -99%', 'retirementReturnRate');
+  rejects(assume({ safeWithdrawalRate: 4 }), 'A withdrawal rate of 400% (percent typed as a whole number)', 'safeWithdrawalRate');
+  rejects(account({ contributionMode: 'salaryPercent', contributionPercent: 1.5 }), 'A contribution of 150% of pay', 'contributionPercent');
+  rejects(
+    account({ employer: { flatPercent: 3, matchTiers: [] } }),
+    'An employer flat contribution of 300% of pay',
+    'flatPercent'
+  );
+  rejects(
+    account({ employer: { flatPercent: 0, matchTiers: [{ rate: 1, upToPercent: -0.1 }] } }),
+    'A negative match tier ceiling',
+    'upToPercent'
+  );
+  rejects(profile({ stateTaxRate: 5 }), 'A state tax rate of 500%', 'stateTaxRate');
+  rejects(assume({ conservativeReturnSpread: -0.02 }), 'A negative scenario spread', 'conservativeReturnSpread');
+
+  // Spending steps
+  rejects(
+    assume({ spendingMode: 'amount', spendingSteps: [{ fromAge: 75, annualSpending: 1 }, { fromAge: 75, annualSpending: 2 }] }),
+    'Two spending steps at the same age',
+    'spendingSteps'
+  );
+  rejects(
+    assume({ spendingSteps: [{ fromAge: 75.5, annualSpending: 1 }] }),
+    'A fractional step age',
+    'fromAge'
+  );
+  rejects(assume({ spendingSteps: [{ fromAge: 75, annualSpending: -1 }] }), 'A negative step amount', 'annualSpending');
+
+  // Ids
+  rejects(
+    { ...base, accounts: [testAccounts[0], { ...testAccounts[1], id: testAccounts[0].id }] },
+    'Two accounts with the same id',
+    'more than once'
+  );
+  rejects(
+    { ...base, incomeStreams: [testIncomeStreams[0], { ...testIncomeStreams[0] }] },
+    'Two income streams with the same id',
+    'more than once'
+  );
+  rejects(account({ id: 'acc-401k~employer' }), 'An id with the generated employer marker', 'reserved');
+  ['__proto__', 'constructor', 'prototype', 'total', 'age', 'year'].forEach(reserved => {
+    rejects(account({ id: reserved }), `An account id of "${reserved}"`, 'reserved');
+  });
+  rejects(stream({ id: 'total' }), 'A stream id of "total"', 'reserved');
+  rejects(account({ id: '' }), 'An empty id', 'empty');
+  accepts(
+    { ...base, incomeStreams: [{ ...testIncomeStreams[0], id: testAccounts[0].id }] },
+    'A stream id equal to an account id (separate tables)'
+  );
+
+  // Country membership
+  rejects(account({ type: 'rrsp' }), 'A Canadian account type in a US file', 'not an account type');
+  rejects(
+    { ...base, country: 'CA', profile: { ...testProfile, region: 'ON' }, accounts: [testAccounts[1]] },
+    'A US account type in a Canadian file',
+    'not an account type'
+  );
+  rejects(profile({ region: 'ON' }), 'A province in a US file', 'region');
+  rejects(
+    { ...base, country: 'CA', profile: { ...testProfile, region: 'TX' }, accounts: [] },
+    'A state in a Canadian file',
+    'region'
+  );
+
+  // Legacy files without a region take the country's default.
+  const noRegion = { ...testProfile } as Partial<Profile>;
+  delete noRegion.region;
+  const usLegacy = accepts({ ...base, schemaVersion: 1, profile: noRegion }, 'A US file with no region');
+  assertEqual(usLegacy?.profile.region, getCountryDefaultPlan('US').profile.region, 'It takes the US default region');
+  const caLegacy = accepts(
+    { ...base, schemaVersion: 1, country: 'CA', profile: noRegion, accounts: [], incomeStreams: [] },
+    'A Canadian file with no region'
+  );
+  assertEqual(caLegacy?.profile.region, 'ON', 'It takes the Canadian default province');
+  const emptyRegion = accepts(profile({ region: '' }), 'An empty region');
+  assertEqual(emptyRegion?.profile.region, 'CA', 'It takes the default region too');
+
+  // Every schema version's shape still loads.
+  for (let version = 1; version <= SCENARIO_SCHEMA_VERSION; version++) {
+    accepts({ ...base, schemaVersion: version }, `A valid schema v${version} file`);
+  }
+  rejects({ ...base, schemaVersion: 2.5 }, 'A fractional schema version', 'version');
+
+  // Size cap
+  assertEqual(checkScenarioFileSize(20_000), null, 'A normal-sized file may be read');
+  assert(
+    checkScenarioFileSize(MAX_SCENARIO_BYTES + 1)?.includes('too large') ?? false,
+    'A file over the size cap is refused before reading'
+  );
+  const huge = JSON.stringify({ ...base, padding: 'x'.repeat(MAX_SCENARIO_BYTES) });
+  const hugeResult = parseScenario(huge);
+  assert(!hugeResult.ok && hugeResult.error.includes('too large'), 'parseScenario also refuses oversized text');
+}
+
 function testScenarioCountrySwitch(): void {
   section('SCENARIO COUNTRY HANDLING');
 
@@ -1041,7 +1220,7 @@ function testScenarioCountrySwitch(): void {
     exportedAt: FIXED_DATE.toISOString(),
     country: 'CA',
     // A profile whose stored country disagrees with the file's country.
-    profile: { ...testProfile, country: 'US' },
+    profile: { ...testProfile, country: 'US', region: 'ON' },
     accounts: [
       {
         id: 'acc-tfsa',
@@ -1140,6 +1319,7 @@ function runAllTests(): void {
   testScenarioSalaryFields();
   testScenarioSpendingFields();
   testReturnScenarioExports();
+  testScenarioValueValidation();
   testScenarioCountrySwitch();
   testCountryDefaultPlan();
   testCompactCurrency();
