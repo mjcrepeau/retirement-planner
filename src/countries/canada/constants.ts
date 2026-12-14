@@ -222,6 +222,12 @@ export const OAS_START_AGE_MIN = 65;
 export const OAS_START_AGE_MAX = 70;
 export const OAS_START_AGE_DEFAULT = 65;
 export const OAS_DEFERRAL_INCREASE_RATE = 0.006; // 0.6% per month
+// From the month after the 75th birthday the pension is 10% higher (since
+// July 2022). The increase applies to the pension as paid, so a deferred
+// pension gets 10% of its deferred amount. Modeled from the year the
+// holder turns 75.
+export const OAS_AGE_75_INCREASE_AGE = 75;
+export const OAS_AGE_75_INCREASE_RATE = 0.10;
 export const OAS_CLAWBACK_THRESHOLD = 97801; // 2027 income year threshold
 export const OAS_CLAWBACK_RATE = 0.15; // 15% recovery tax
 // Full elimination point for a non-deferred pension at ages 65-74 (reference

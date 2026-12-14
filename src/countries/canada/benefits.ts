@@ -8,6 +8,8 @@ import {
   OAS_MAX_MONTHLY,
   OAS_START_AGE_DEFAULT,
   OAS_DEFERRAL_INCREASE_RATE,
+  OAS_AGE_75_INCREASE_AGE,
+  OAS_AGE_75_INCREASE_RATE,
   OAS_CLAWBACK_THRESHOLD,
   OAS_CLAWBACK_RATE,
 } from './constants';
@@ -38,26 +40,30 @@ export function calculateCPPAdjustment(
 }
 
 /**
- * Calculate OAS benefit based on start age
+ * Calculate OAS benefit based on start age and, optionally, current age
  * @param startAge - Age when OAS starts (65-70)
  * @param baseMonthlyAmount - Base OAS amount at age 65
+ * @param currentAge - Age in the year being paid. From 75 the pension is
+ *   10% higher; omitted, the amount at the start age is returned.
  * @returns Adjusted monthly OAS amount
  */
 export function calculateOASAdjustment(
   startAge: number,
-  baseMonthlyAmount: number = OAS_MAX_MONTHLY
+  baseMonthlyAmount: number = OAS_MAX_MONTHLY,
+  currentAge: number = startAge
 ): number {
   if (startAge < 65) return 0; // OAS not available before 65
 
   const monthsDeferred = (startAge - OAS_START_AGE_DEFAULT) * 12;
 
-  if (monthsDeferred > 0) {
-    // Deferral: increase by 0.6% per month
-    const increaseFactor = 1 + (monthsDeferred * OAS_DEFERRAL_INCREASE_RATE);
-    return baseMonthlyAmount * increaseFactor;
-  }
+  // Deferral: increase by 0.6% per month
+  const deferralFactor = monthsDeferred > 0 ? 1 + monthsDeferred * OAS_DEFERRAL_INCREASE_RATE : 1;
 
-  return baseMonthlyAmount;
+  // The 75+ increase is 10% of the pension as paid, deferral included, so
+  // the two multiply.
+  const age75Factor = currentAge >= OAS_AGE_75_INCREASE_AGE ? 1 + OAS_AGE_75_INCREASE_RATE : 1;
+
+  return baseMonthlyAmount * deferralFactor * age75Factor;
 }
 
 /**
@@ -78,8 +84,9 @@ export function calculateOASClawback(netIncome: number, oasAmount: number): numb
 
   // 15% of the excess, capped at the OAS actually received. The point of
   // full elimination is not a fixed income: it depends on the pension size
-  // (larger for deferred OAS, and for the 75+ increase), so it falls out of
-  // this cap rather than being tested directly.
+  // (larger for deferred OAS, and from 75, which callers include in
+  // `oasAmount`), so it falls out of this cap rather than being tested
+  // directly.
   const excessIncome = netIncome - OAS_CLAWBACK_THRESHOLD;
   const clawback = excessIncome * OAS_CLAWBACK_RATE;
 
@@ -130,7 +137,9 @@ export function calculateCanadianRetirementBenefits(
     : OAS_MAX_MONTHLY;
 
   if (currentAge >= oasStartAge) {
-    const adjustedOASMonthly = calculateOASAdjustment(oasStartAge, oasBaseMonthly);
+    // Gross pension for this age (deferral and 75+ increase), before the
+    // clawback, so the clawback is capped at the larger pension.
+    const adjustedOASMonthly = calculateOASAdjustment(oasStartAge, oasBaseMonthly, currentAge);
     const annualOAS = adjustedOASMonthly * 12;
 
     // Calculate clawback. The recovery tax is per person: a couple splitting

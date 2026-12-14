@@ -1951,7 +1951,8 @@ function testInflationIndexing(): void {
   assert(age85 !== undefined, 'Has data at age 85');
   if (age85) {
     const oasReal85 = age85.governmentBenefitIncome / Math.pow(1.03, 85 - 35);
-    assertApprox(oasReal85, fullOAS, 1, `Mid-income retiree keeps full OAS at 85 (real $${oasReal85.toFixed(0)})`);
+    // Full OAS, with the 10% increase from 75
+    assertApprox(oasReal85, fullOAS * 1.1, 1, `Mid-income retiree keeps full OAS at 85 (real $${oasReal85.toFixed(0)})`);
   }
 
   // A genuinely high-real-income retiree ($200k+ real) must still be
@@ -3559,6 +3560,35 @@ function testCanadianIncomeSplitting(): void {
   );
 }
 
+function testCanadianOASAge75Increase(): void {
+  section('CANADA: OAS 10% INCREASE FROM 75');
+
+  const profile: Profile = {
+    country: 'CA', currentAge: 64, retirementAge: 65, lifeExpectancy: 90, region: 'ON',
+    socialSecurityBenefit: 0, secondaryBenefitStartAge: 65,
+  };
+  const oas = (p: Profile, age: number, income = 0) =>
+    calculateCanadianRetirementBenefits(p, age, income).reduce((sum, b) => sum + b.annualAmount, 0);
+  const fullOAS = OAS_MAX_MONTHLY * 12;
+
+  assertApprox(oas(profile, 70), fullOAS, 0.01, 'Full OAS at 70 is the age-65 amount');
+  assertApprox(oas(profile, 74), fullOAS, 0.01, 'No increase at 74');
+  assertApprox(oas(profile, 75), fullOAS * 1.1, 0.01, 'OAS is 10% higher from 75');
+  assertApprox(oas(profile, 80), oas(profile, 70) * 1.1, 0.01, 'OAS from 65 at 80 is 1.10× the age-70 amount');
+
+  // The 10% applies to the deferred pension: the two increases multiply.
+  const deferred: Profile = { ...profile, secondaryBenefitStartAge: 70 };
+  assertApprox(oas(deferred, 72), fullOAS * 1.36, 0.01, 'Deferred to 70: 36% more before 75');
+  assertApprox(oas(deferred, 76), fullOAS * 1.36 * 1.1, 0.01, 'Deferred to 70: 10% on top of the deferred amount from 75');
+
+  // The clawback is capped at the larger pension: at the income that
+  // removes a 65–74 pension, the 10% increase is still paid at 75+.
+  const eliminationIncome = OAS_CLAWBACK_THRESHOLD + fullOAS / 0.15;
+  assertApprox(oas(profile, 74, eliminationIncome), 0, 0.01, 'At 74 this income claws back all OAS');
+  assertApprox(oas(profile, 80, eliminationIncome), fullOAS * 0.1, 0.01, 'At 80 the same income leaves the 10% increase');
+  assertApprox(oas(profile, 80, 1e7), 0, 0.01, 'A high enough income still claws back all of it');
+}
+
 function runAllTests(): void {
   console.log('\n' + '🧪 RETIREMENT CALCULATOR MATH TESTS '.padEnd(60, '='));
   console.log('Running comprehensive tests on all calculations...\n');
@@ -3595,6 +3625,7 @@ function runAllTests(): void {
   testRoth401kEmployerMoney();
   testCoupleAccountSettings();
   testCanadianIncomeSplitting();
+  testCanadianOASAge75Increase();
 
   console.log('\n' + '='.repeat(60));
   console.log('TEST SUMMARY');
