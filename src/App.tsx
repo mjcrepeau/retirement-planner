@@ -578,6 +578,15 @@ function AppContent() {
                 </span>
               </div>
 
+              {/* Keyed by tab, so a new tab mounts with the rise-in. While a
+                  newly tapped tab waits for the lens (see visibleTab), the
+                  old one dims, so the change reads as one motion instead of
+                  the old tab sitting still and then popping. */}
+              <div
+                key={visibleTab}
+                className="tab-panel space-y-12"
+                data-pending={activeTab !== visibleTab || undefined}
+              >
               {visibleTab === 'summary' && (
                 <>
                   <SummaryCards
@@ -657,6 +666,7 @@ function AppContent() {
               {visibleTab === 'methodology' && (
                 <MethodologyPanel profile={profile} assumptions={shown.assumptions} />
               )}
+              </div>
             </>
           )}
         </div>

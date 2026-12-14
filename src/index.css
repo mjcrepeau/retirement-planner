@@ -498,6 +498,21 @@ body::before {
     opacity: 0;
   }
 
+  /* Results tab content (App). A new tab rises in when it mounts; the old one
+     dims while the strip's lens slides to the new tab, before the new one is
+     rendered. Both are opacity and transform, which the compositor runs even
+     while the main thread is busy building the new tab. The fill is
+     backwards only, so the animation lets go of opacity when it ends and the
+     dim can transition it. */
+  .tab-panel {
+    animation: tab-in 320ms cubic-bezier(0.2, 0.8, 0.2, 1) backwards;
+    transition: opacity 200ms ease;
+  }
+
+  .tab-panel[data-pending] {
+    opacity: 0.35;
+  }
+
   .fade-in {
     animation: fade-in 240ms ease both;
   }
@@ -826,6 +841,13 @@ body::before {
   .seg-sm .seg-option {
     padding: 0.25rem 0.75rem;
     font-size: var(--text-caption);
+  }
+}
+
+@keyframes tab-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
   }
 }
 
