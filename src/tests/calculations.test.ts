@@ -3709,6 +3709,46 @@ function testGrossUpAtHighMarginalRates(): void {
   assertApprox(y52.afterTaxIncome, 60000 * Math.pow(1.03, 2), 0.5, 'Age 52 spends its amount after tax');
 }
 
+function testEmployerSubAccountStartAge(): void {
+  section('ROTH 401(K) EMPLOYER BALANCE START AGE');
+
+  const roth: Account = {
+    id: 'roth401k', name: 'Roth 401(k)', type: 'roth_401k', balance: 50000,
+    annualContribution: 0, contributionGrowthRate: 0, returnRate: 0,
+    employer: { flatPercent: 0.03, matchTiers: [] },
+  };
+  const subFor = (account: Account) => withEmployerSubAccounts([account])[1];
+
+  // No age chosen: the pre-tax balance has none either, so it gets a
+  // traditional 401(k)'s default, the penalty-free age, not the Roth's.
+  const unset = subFor(roth);
+  assert(unset.withdrawalRules === undefined, 'No start age chosen, none copied');
+  const birthYear = 2026 - 50;
+  assert(getDefaultWithdrawalAge(unset, 50, usConfig, birthYear) === 60, 'It defaults to 60 like any traditional 401(k)');
+  assert(getDefaultWithdrawalAge(roth, 50, usConfig, birthYear) === 50, 'The Roth 401(k) itself defaults to retirement');
+
+  // A chosen age past the penalty-free age applies to the whole plan.
+  assert(subFor({ ...roth, withdrawalRules: { startAge: 65 } }).withdrawalRules?.startAge === 65, 'A chosen 65 is shared');
+  // An earlier one would draw the pre-tax money with the penalty: not copied.
+  assert(subFor({ ...roth, withdrawalRules: { startAge: 55 } }).withdrawalRules === undefined, 'A chosen 55 is not copied');
+
+  // Retiring at 50 with the Roth set to start then (as plans saved its
+  // default age): before 60 only the Roth is drawn, so no penalty is paid.
+  const profile: Profile = {
+    country: 'US', region: 'CA', currentAge: 40, retirementAge: 50, lifeExpectancy: 70,
+    filingStatus: 'single', stateTaxRate: 0, salary: 100000, salaryGrowthRate: 0,
+  };
+  const expanded = withEmployerSubAccounts([{ ...roth, withdrawalRules: { startAge: 50 } }]);
+  const assumptions: Assumptions = {
+    inflationRate: 0, safeWithdrawalRate: 0.04, retirementReturnRate: 0,
+    spendingMode: 'amount', annualSpending: 5000,
+  };
+  const result = calculateWithdrawals(expanded, profile, assumptions, calculateAccumulation(expanded, profile, usConfig), usConfig, []);
+  const early = result.yearlyWithdrawals.filter(y => y.age < 60);
+  assert(early.every(y => (y.withdrawals[employerSubAccountId('roth401k')] ?? 0) === 0), 'The employer balance waits until 60');
+  assertApprox(early.reduce((sum, y) => sum + y.totalPenalties, 0), 0, 0.01, 'No early-withdrawal penalty');
+}
+
 function testRoth401kEmployerMoney(): void {
   section('ROTH 401(K) EMPLOYER MONEY');
 
@@ -4197,6 +4237,7 @@ function runAllTests(): void {
   testRMDFromLateStartAccounts();
   testTaxTableYear();
   testGrossUpAtHighMarginalRates();
+  testEmployerSubAccountStartAge();
   testRoth401kEmployerMoney();
   testCoupleAccountSettings();
   testCanadianIncomeSplitting();
