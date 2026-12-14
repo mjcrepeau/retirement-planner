@@ -1,6 +1,12 @@
 import type { CountryConfig, AccountTypeConfig, Region, AccountGroup, PenaltyInfo } from '../index';
 import type { Profile } from '../../types';
-import { calculateTotalFederalTax, getStandardDeduction, getLowBracketFillTarget, calculateTaxableSocialSecurity } from './taxes';
+import {
+  calculateTotalFederalTax,
+  calculateNetInvestmentIncomeTax,
+  getStandardDeduction,
+  getLowBracketFillTarget,
+  calculateTaxableSocialSecurity,
+} from './taxes';
 import { calculateSocialSecurityBenefits } from './benefits';
 import { calculateRMD } from './withdrawals';
 import { US_STATES, getRMDStartAge } from './constants';
@@ -92,7 +98,11 @@ export const USConfig: CountryConfig = {
     indexFactor: number = 1
   ): { federalTax: number; regionalTax: number; taxableIncome: number } => {
     const filingStatus = profile.filingStatus;
-    const federalTax = calculateTotalFederalTax(ordinaryIncome, capitalGains, filingStatus, indexFactor);
+    // Regular income tax plus the 3.8% Net Investment Income Tax on gains
+    // once MAGI passes its (unindexed) threshold.
+    const federalTax =
+      calculateTotalFederalTax(ordinaryIncome, capitalGains, filingStatus, indexFactor) +
+      calculateNetInvestmentIncomeTax(capitalGains, ordinaryIncome, filingStatus);
     const standardDeduction = getStandardDeduction(filingStatus) * indexFactor;
     const regionalTax = calculateStateTax(
       ordinaryIncome + capitalGains - standardDeduction,

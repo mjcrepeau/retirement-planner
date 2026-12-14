@@ -15,7 +15,7 @@ import {
   calculateCapitalGainsTax,
   getStandardDeduction,
 } from '../utils/taxes';
-import { calculateTaxableSocialSecurity } from '../countries/usa/taxes';
+import { calculateTaxableSocialSecurity, calculateNetInvestmentIncomeTax } from '../countries/usa/taxes';
 import { getRMDDivisor } from '../utils/constants';
 import { Account, Profile, Assumptions, IncomeStream } from '../types';
 import { getCountryConfig } from '../countries';
@@ -2830,6 +2830,71 @@ function testContributionLimits(): void {
   assert(outgrows.length === 1 && outgrows[0].firstAge === 31, 'Contributions growing faster than the limit go over');
 }
 
+function testNetInvestmentIncomeTax(): void {
+  section('NET INVESTMENT INCOME TAX (US)');
+
+  const mfj: Profile = {
+    country: 'US', currentAge: 65, retirementAge: 65, lifeExpectancy: 90,
+    filingStatus: 'married_filing_jointly', stateTaxRate: 0,
+  };
+  const single: Profile = { ...mfj, filingStatus: 'single' };
+
+  console.log('\n--- 3.8% of the lesser of gains and MAGI over the threshold ---');
+
+  // MFJ: MAGI = $100k + $300k = $400k, $150k over $250k; gains $300k.
+  // NIIT = 3.8% x min($300k, $150k) = $5,700
+  assertApprox(calculateNetInvestmentIncomeTax(300000, 100000, 'married_filing_jointly'), 5700, 0.01,
+    'MFJ $100k ordinary + $300k gains: NIIT = 3.8% x $150k excess');
+
+  // MFJ: MAGI = $150k + $90k = $240k, under $250k -> 0
+  assertApprox(calculateNetInvestmentIncomeTax(90000, 150000, 'married_filing_jointly'), 0, 0.01,
+    'MFJ MAGI below $250k: no NIIT');
+
+  // MFJ: MAGI = $280k + $20k = $300k, $50k over; gains $20k are smaller.
+  // NIIT = 3.8% x $20k = $760
+  assertApprox(calculateNetInvestmentIncomeTax(20000, 280000, 'married_filing_jointly'), 760, 0.01,
+    'MFJ gains smaller than the excess: NIIT = 3.8% x gains');
+
+  // Single threshold is $200k: $150k + $100k = $250k, $50k over -> $1,900
+  assertApprox(calculateNetInvestmentIncomeTax(100000, 150000, 'single'), 1900, 0.01,
+    'Single: NIIT = 3.8% x $50k over $200k');
+
+  // No gains, no NIIT however high ordinary income is
+  assertApprox(calculateNetInvestmentIncomeTax(0, 1000000, 'single'), 0, 0.01,
+    'No investment income: no NIIT');
+
+  console.log('\n--- Included in calculateYearlyTaxes federal tax ---');
+
+  // Regular tax on $100k ordinary + $300k gains (MFJ), by hand:
+  // taxable ordinary = $100,000 - $33,200 = $66,800
+  //   $25,600 x 10% = $2,560; $41,200 x 12% = $4,944 -> $7,504
+  // gains stack from $66,800: $35,300 at 0% (to $102,100), $264,700 at 15%
+  //   = $39,705
+  // regular = $47,209; + NIIT $5,700 = $52,909
+  const withNiit = usConfig.calculateYearlyTaxes(100000, 300000, mfj);
+  assertApprox(withNiit.federalTax, 52909, 0.01,
+    'Federal tax = regular $47,209 + NIIT $5,700');
+  assertApprox(withNiit.federalTax - calculateTotalFederalTax(100000, 300000, 'married_filing_jointly'),
+    5700, 0.01, 'calculateYearlyTaxes adds exactly the NIIT to the regular tax');
+  assertApprox(usConfig.calculateYearlyTaxes(100000, 100000, single).federalTax -
+    calculateTotalFederalTax(100000, 100000, 'single'), 0, 0.01,
+    'Single MAGI exactly $200k: nothing added');
+
+  console.log('\n--- Thresholds are not indexed ---');
+
+  // At indexFactor 2 the threshold is still $250k: same $5,700
+  assertApprox(calculateNetInvestmentIncomeTax(300000, 100000, 'married_filing_jointly'), 5700, 0.01,
+    'NIIT takes no index factor');
+  const indexed = usConfig.calculateYearlyTaxes(100000, 300000, mfj, 2);
+  assertApprox(indexed.federalTax - calculateTotalFederalTax(100000, 300000, 'married_filing_jointly', 2),
+    5700, 0.01, 'calculateYearlyTaxes at indexFactor 2: NIIT still on MAGI over $250k');
+  // $240k of income is under the threshold today; at indexFactor 2 a real
+  // $240k is nominal $480k, now $230k over a threshold that did not move.
+  const realBelow = usConfig.calculateYearlyTaxes(160000, 160000, mfj, 2);
+  assertApprox(realBelow.federalTax - calculateTotalFederalTax(160000, 160000, 'married_filing_jointly', 2),
+    0.038 * 70000, 0.01, 'Doubled nominal income crosses the frozen threshold: 3.8% x $70k');
+}
+
 function testFixedIncomeStreams(): void {
   section('FIXED (NON-INDEXED) INCOME STREAMS');
 
@@ -3357,6 +3422,7 @@ function runAllTests(): void {
   testIncomeStreamWithdrawals();
   testEmployerContributions();
   testContributionLimits();
+  testNetInvestmentIncomeTax();
   testFixedIncomeStreams();
   testSpendingAmountMode();
   testReturnScenarios();
