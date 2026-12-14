@@ -497,10 +497,10 @@ export function SummaryCards({
   // required minimum withdrawals begin if any traditional account exists.
   const events: TimelineEvent[] = incomeStreams.map(s => ({ age: s.startAge, label: s.name }));
   if (isCanada && (profile.socialSecurityBenefit ?? 0) > 0) {
-    events.push({ age: profile.socialSecurityStartAge ?? 65, label: 'CPP' });
+    events.push({ age: profile.socialSecurityStartAge || 65, label: 'CPP' });
   }
   if (isCanada && (profile.secondaryBenefitAmount ?? 0) > 0) {
-    events.push({ age: profile.secondaryBenefitStartAge ?? 65, label: 'OAS' });
+    events.push({ age: profile.secondaryBenefitStartAge || 65, label: 'OAS' });
   }
   if (accounts.some(a => countryConfig.isTraditionalAccount(a.type))) {
     events.push({

@@ -104,6 +104,13 @@ function testCPP(): void {
   assertApprox(calculateCanadianRetirementBenefits(late, 69, 0).length, 0, 0, 'Start age 72 clamps to 70: nothing at 69');
   assertApprox(calculateCanadianRetirementBenefits(late, 70, 0)[0]?.annualAmount ?? 0, 12000 * 1.42, 1e-6,
     'Start age 72 clamps to 70: paid at 70 at the age-70 rate');
+
+  // No start age (an older or imported plan): the form shows 65, so the
+  // engine pays from 65 at the age-65 amount rather than never.
+  const unset = { ...profile, socialSecurityStartAge: undefined };
+  assertApprox(calculateCanadianRetirementBenefits(unset, 64, 0).length, 0, 0, 'No start age: nothing at 64');
+  assertApprox(calculateCanadianRetirementBenefits(unset, 65, 0)[0]?.annualAmount ?? 0, 12000, 1e-6,
+    'No start age: paid from 65, as the form shows');
 }
 
 function testOAS(): void {

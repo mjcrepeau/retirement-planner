@@ -141,13 +141,10 @@ export function calculateCanadianRetirementBenefits(
   const benefits: CanadianBenefitCalculation[] = [];
 
   // CPP Calculation
-  // Using socialSecurityBenefit and socialSecurityStartAge as CPP fields
-  if (
-    profile.socialSecurityBenefit &&
-    profile.socialSecurityStartAge &&
-    currentAge >= clampCPPStartAge(profile.socialSecurityStartAge)
-  ) {
-    const cppStartAge = clampCPPStartAge(profile.socialSecurityStartAge);
+  // Using socialSecurityBenefit and socialSecurityStartAge as CPP fields. A
+  // missing start age is 65, as the form shows it (and as OAS does below).
+  const cppStartAge = clampCPPStartAge(profile.socialSecurityStartAge || CPP_START_AGE_DEFAULT);
+  if (profile.socialSecurityBenefit && currentAge >= cppStartAge) {
     const baseMonthly = profile.socialSecurityBenefit / 12; // Assume stored as annual
     const adjustedMonthly = calculateCPPAdjustment(cppStartAge, baseMonthly);
 
