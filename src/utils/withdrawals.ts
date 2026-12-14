@@ -21,6 +21,7 @@ import { calculatePenalties, type AccountWithdrawal } from './penaltyCalculator'
 import { getDefaultWithdrawalAge, birthYearFromAge } from './withdrawalDefaults';
 import { calculateIncomeStreamBenefits } from './incomeStreams';
 import { spendingAtAge, spendsAmount } from './spending';
+import { effectiveRetirementAge } from './projections';
 
 interface AccountState {
   id: string;
@@ -92,12 +93,15 @@ function getAvailableAccounts(
  */
 export function calculateWithdrawals(
   accounts: Account[],
-  profile: Profile,
+  planProfile: Profile,
   assumptions: Assumptions,
   accumulationResult: AccumulationResult,
   countryConfig?: CountryConfig,
   incomeStreams?: IncomeStream[]
 ): RetirementResult {
+  // An already-retired plan (retirement age in the past) starts drawing
+  // today; everything below, account start-age defaults included, uses it.
+  const profile: Profile = { ...planProfile, retirementAge: effectiveRetirementAge(planProfile) };
   const retirementYears = profile.lifeExpectancy - profile.retirementAge;
   const currentYear = new Date().getFullYear();
   const retirementStartYear = currentYear + (profile.retirementAge - profile.currentAge);

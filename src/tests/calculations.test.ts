@@ -5,7 +5,7 @@
  * Run with: npx tsx src/tests/calculations.test.ts
  */
 
-import { calculateAccumulation } from '../utils/projections';
+import { calculateAccumulation, effectiveRetirementAge } from '../utils/projections';
 import { calculateWithdrawals } from '../utils/withdrawals';
 import { calculateIncomeStreamBenefits } from '../utils/incomeStreams';
 import {
@@ -3432,6 +3432,34 @@ function testReturnScenarios(): void {
   assert(low < mid && mid < high, `Portfolio at retirement rises with returns (${low.toFixed(0)} < ${mid.toFixed(0)} < ${high.toFixed(0)})`);
 }
 
+function testAlreadyRetiredPlan(): void {
+  section('ALREADY-RETIRED PLAN');
+
+  // A retirement age in the past starts the withdrawal phase today, not in
+  // past calendar years with spending deflated below today's amount.
+  const roth: Account = {
+    id: 'roth', name: 'Roth IRA', type: 'roth_ira', balance: 1000000,
+    annualContribution: 0, contributionGrowthRate: 0, returnRate: 0.05,
+  };
+  const profile: Profile = {
+    country: 'US', region: 'CA', currentAge: 70, retirementAge: 65, lifeExpectancy: 75,
+    filingStatus: 'single', stateTaxRate: 0,
+  };
+  const assumptions: Assumptions = {
+    inflationRate: 0.03, safeWithdrawalRate: 0.04, retirementReturnRate: 0.05,
+    spendingMode: 'amount', annualSpending: 40000,
+  };
+  const accum = calculateAccumulation([roth], profile, usConfig);
+  const result = calculateWithdrawals([roth], profile, assumptions, accum, usConfig, []);
+  const first = result.yearlyWithdrawals[0];
+  assert(first.age === 70, `First retirement row is today's age (got ${first.age})`);
+  assert(first.year === accum.yearlyBalances[0].year, `First retirement row is this year (got ${first.year})`);
+  assertApprox(first.targetSpending, 40000, 0.01, 'First year spends the amount in today’s dollars');
+  assert(result.yearlyWithdrawals.length === 6, 'One row per year from 70 to 75');
+  assert(effectiveRetirementAge(profile) === 70, 'Effective retirement age is today’s age once retired');
+  assert(effectiveRetirementAge({ currentAge: 50, retirementAge: 60 }) === 60, 'Otherwise it is the planned age');
+}
+
 function testRoth401kEmployerMoney(): void {
   section('ROTH 401(K) EMPLOYER MONEY');
 
@@ -3912,6 +3940,7 @@ function runAllTests(): void {
   testFixedIncomeStreams();
   testSpendingAmountMode();
   testReturnScenarios();
+  testAlreadyRetiredPlan();
   testRoth401kEmployerMoney();
   testCoupleAccountSettings();
   testCanadianIncomeSplitting();

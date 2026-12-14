@@ -9,6 +9,15 @@ import type { CountryConfig } from '../countries';
 import { calculateEmployerContribution, usesSalaryPercent } from './employerContributions';
 import { DEFAULT_SALARY_GROWTH } from './constants';
 
+/**
+ * The age the withdrawal phase starts: the planned retirement age, or today's
+ * age for a plan that is already retired (a retirement age in the past would
+ * otherwise put the first retirement years in past calendar years).
+ */
+export function effectiveRetirementAge(profile: Pick<Profile, 'currentAge' | 'retirementAge'>): number {
+  return Math.max(profile.retirementAge, profile.currentAge);
+}
+
 /** Projected salary for the year `yearIndex` years from now (0 = this year). */
 export function salaryForYear(profile: Profile, yearIndex: number): number {
   const salary = profile.salary ?? 0;
@@ -59,7 +68,7 @@ export function calculateAccumulation(
   profile: Profile,
   countryConfig: CountryConfig
 ): AccumulationResult {
-  const yearsToRetirement = Math.max(0, profile.retirementAge - profile.currentAge);
+  const yearsToRetirement = effectiveRetirementAge(profile) - profile.currentAge;
   const currentYear = new Date().getFullYear();
 
   const balances: Record<string, number> = {};
