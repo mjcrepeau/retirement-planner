@@ -8,7 +8,7 @@
     "build": "tsc -b && vite build",
     "lint": "eslint .",
     "preview": "vite preview",
-    "test": "tsx src/tests/calculations.test.ts && tsx src/tests/export.test.ts && tsx src/tests/invariants.test.ts && tsx src/tests/provinces.test.ts",
+    "test": "tsx src/tests/calculations.test.ts && tsx src/tests/export.test.ts && tsx src/tests/invariants.test.ts && tsx src/tests/provinces.test.ts && tsx src/tests/benefits.test.ts",
     "test:watch": "tsx watch src/tests/calculations.test.ts"
   },
   "dependencies": {
