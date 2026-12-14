@@ -14,7 +14,7 @@ import { useRetirementCalc } from './hooks/useRetirementCalc';
 import { useLocalStorage } from './hooks/useLocalStorage';
 import { useTheme } from './hooks/useTheme';
 import { CountryProvider, useCountry } from './contexts/CountryContext';
-import { type CountryCode } from './countries';
+import { type CountryCode, type CountryConfig } from './countries';
 import { withWithdrawalAge } from './utils/withdrawalDefaults';
 import { Layout } from './components/Layout';
 import { AccountList } from './components/AccountList';
@@ -50,6 +50,23 @@ import {
 } from './utils/returnScenarios';
 import type { ReturnScenario } from './types';
 
+/** Fill in a stored profile's missing country and region. */
+function withProfileCountry(
+  profile: Profile,
+  country: CountryCode,
+  countryConfig: CountryConfig
+): Profile {
+  if (profile.country && profile.region) return profile;
+  return {
+    ...profile,
+    country: profile.country ?? country,
+    region:
+      profile.region ||
+      countryConfig.getDefaultProfile().region ||
+      (country === 'US' ? DEFAULT_PROFILE.region : ''),
+  };
+}
+
 /**
  * Persist a country's default accounts, profile and income streams. Callers
  * reload afterwards so every hook and provider re-initializes from storage.
@@ -74,9 +91,15 @@ function AppContent() {
   const { country, config: countryConfig } = useCountry();
 
   // Load profile first (needed for account normalization)
-  const [profile, setProfile] = useLocalStorage<Profile>(
+  const [storedProfile, setProfile] = useLocalStorage<Profile>(
     'retirement-planner-profile',
     DEFAULT_PROFILE
+  );
+  // Plans saved before Canada support have no country or region: take the
+  // country from the context and that country's default region.
+  const profile = useMemo(
+    () => withProfileCountry(storedProfile, country, countryConfig),
+    [storedProfile, country, countryConfig]
   );
 
   // The accounts as stored (and as saved to a plan file).

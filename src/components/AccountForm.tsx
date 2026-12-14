@@ -30,7 +30,6 @@ import {
   getDefaultWithdrawalAge,
   getMaxWithdrawalAge,
 } from '../utils/withdrawalDefaults';
-import { getCountryConfig } from '../countries';
 
 interface AccountFormProps {
   account?: Account;
@@ -126,9 +125,7 @@ export function AccountForm({ account, profile, onSave, onCancel }: AccountFormP
   const [ownPayOpen, setOwnPayOpen] = useState(() => ownSalary > 0);
   const ownPayShown = workplace && (ownPayOpen || spouse);
 
-  // Get country config for penalty info and defaults
-  const fullCountryConfig = getCountryConfig(profile.country);
-  const penaltyInfo = fullCountryConfig.getPenaltyInfo(formData.type);
+  const penaltyInfo = countryConfig.getPenaltyInfo(formData.type);
 
   // Calculate min/max withdrawal ages
   const minWithdrawalAge = profile.currentAge;
@@ -136,7 +133,7 @@ export function AccountForm({ account, profile, onSave, onCancel }: AccountFormP
   const maxWithdrawalAge = getMaxWithdrawalAge(
     { ...formData, id: account?.id || '' },
     profile.lifeExpectancy,
-    fullCountryConfig,
+    countryConfig,
     birthYear
   );
 
@@ -145,7 +142,7 @@ export function AccountForm({ account, profile, onSave, onCancel }: AccountFormP
   const defaultWithdrawalAge = getDefaultWithdrawalAge(
     { ...formData, id: account?.id || '' },
     profile.retirementAge,
-    fullCountryConfig,
+    countryConfig,
     birthYear
   );
   const currentWithdrawalAge = formData.withdrawalRules?.startAge ?? defaultWithdrawalAge;
