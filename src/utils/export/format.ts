@@ -1,14 +1,14 @@
 import type { ExportCell, ExportColumnType } from './types';
 
-/** Human-readable rendering of an export cell — used by the print report. */
+/** Human-readable rendering of an export cell, used by the print report. Empty cells read as an en dash. */
 export function formatCell(
   value: ExportCell | undefined,
   type: ExportColumnType,
   currency: string
 ): string {
-  if (value === null || value === undefined) return '—';
+  if (value === null || value === undefined) return '–';
   if (typeof value === 'string') return value;
-  if (!Number.isFinite(value)) return '—';
+  if (!Number.isFinite(value)) return '–';
 
   switch (type) {
     case 'currency':

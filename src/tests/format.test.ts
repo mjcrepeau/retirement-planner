@@ -14,6 +14,7 @@ import { calculateAccumulation } from '../utils/projections';
 import { checkContributionLimits } from '../countries/usa/contributionLimits';
 import { isCouplePlan, isSpouseAccount } from '../utils/couple';
 import { formatAxisCurrency, formatCompactCurrency, niceTicks } from '../utils/format';
+import { formatCell } from '../utils/export/format';
 
 let passedTests = 0;
 let failedTests = 0;
@@ -61,6 +62,9 @@ function testCompactCurrency(): void {
   assertEqual(formatCompactCurrency(-2500), '-$2.5k', 'Negatives keep their sign');
   assertEqual(formatCompactCurrency(-999950), '-$1.00M', 'Negatives switch units the same way');
   assertEqual(formatCompactCurrency(NaN), '–', 'Not a number reads as an en dash');
+  // The print report's table cells follow the same convention.
+  assertEqual(formatCell(null, 'currency', 'USD'), '–', 'An empty report cell reads as an en dash');
+  assertEqual(formatCell(Infinity, 'number', 'USD'), '–', 'A non-finite report cell reads as an en dash');
 }
 
 function testAxisCurrency(): void {
