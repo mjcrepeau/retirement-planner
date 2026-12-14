@@ -1,7 +1,12 @@
 import { useState } from 'react';
-import { Account, AccumulationResult, Assumptions, Profile, getTaxTreatment } from '../types';
+import { Account, AccumulationResult, Assumptions, Profile, TaxTreatment, getTaxTreatment } from '../types';
 import { useCountry } from '../contexts/CountryContext';
-import { accumulationYearFlows, buildAccumulationTable, buildExportMeta } from '../utils/export';
+import {
+  accumulationYearFlows,
+  buildAccumulationTable,
+  buildExportMeta,
+  taxTreatmentLegend,
+} from '../utils/export';
 import { CsvDownloadButton } from './CsvDownloadButton';
 import { Figure } from './Figure';
 import { SegmentedControl } from './SegmentedControl';
@@ -21,6 +26,13 @@ function formatCurrencyWithCode(value: number, currency: string = 'USD'): string
     maximumFractionDigits: 0,
   }).format(value);
 }
+
+const LEGEND_SWATCH: Record<TaxTreatment, string> = {
+  pretax: 'bg-pretax',
+  roth: 'bg-roth',
+  taxable: 'bg-taxable',
+  hsa: 'bg-hsa',
+};
 
 type ViewMode = 'summary' | 'balances' | 'contributions';
 
@@ -61,7 +73,7 @@ export function DataTableAccumulation({
   profile,
   assumptions,
 }: DataTableAccumulationProps) {
-  const { country } = useCountry();
+  const { country, config } = useCountry();
   const currency = country === 'CA' ? 'CAD' : 'USD';
   const formatCurrency = (value: number) => formatCurrencyWithCode(value, currency);
 
@@ -287,22 +299,12 @@ export function DataTableAccumulation({
 
         {/* Legend */}
         <div className="mt-4 flex flex-wrap gap-x-4 gap-y-2 text-ui text-ink-2">
-          <div className="flex items-center gap-1.5">
-            <span className="w-3 h-3 rounded-sm bg-pretax" aria-hidden="true"></span>
-            <span>Pre-tax</span>
-          </div>
-          <div className="flex items-center gap-1.5">
-            <span className="w-3 h-3 rounded-sm bg-roth" aria-hidden="true"></span>
-            <span>Roth</span>
-          </div>
-          <div className="flex items-center gap-1.5">
-            <span className="w-3 h-3 rounded-sm bg-taxable" aria-hidden="true"></span>
-            <span>Taxable</span>
-          </div>
-          <div className="flex items-center gap-1.5">
-            <span className="w-3 h-3 rounded-sm bg-hsa" aria-hidden="true"></span>
-            <span>HSA</span>
-          </div>
+          {taxTreatmentLegend(config).map(({ treatment, label }) => (
+            <div key={treatment} className="flex items-center gap-1.5">
+              <span className={`w-3 h-3 rounded-sm ${LEGEND_SWATCH[treatment]}`} aria-hidden="true"></span>
+              <span>{label}</span>
+            </div>
+          ))}
         </div>
       </Collapse>
     </Figure>

@@ -5,11 +5,12 @@ import {
   IncomeStream,
   Profile,
   RetirementResult,
+  TaxTreatment,
   YearlyWithdrawal,
   getAccountTypeLabel,
   getIncomeTaxTreatmentLabel,
 } from '../../types';
-import type { CountryCode } from '../../countries';
+import type { CountryCode, CountryConfig } from '../../countries';
 import { inflationFactor } from './realDollars';
 import type { ExportColumn, ExportMeta, ExportRow, ExportTable } from './types';
 
@@ -23,6 +24,60 @@ export type WithdrawalTableId =
 
 export function currencyForCountry(country: CountryCode): string {
   return country === 'CA' ? 'CAD' : 'USD';
+}
+
+// ---------------------------------------------------------------------------
+// Country wording, shared by the on-screen tables and the exports
+// ---------------------------------------------------------------------------
+
+/** The yearly minimum withdrawal from pre-tax accounts. */
+export function minimumWithdrawalLabel(country: CountryCode): string {
+  return country === 'CA' ? 'RRIF minimum' : 'RMD';
+}
+
+/**
+ * The profile's government benefits (governmentBenefitIncome): CPP and OAS in
+ * Canada. US Social Security is an income stream, so a US plan rarely has any.
+ */
+export function governmentBenefitsLabel(country: CountryCode): string {
+  return country === 'CA' ? 'CPP/OAS' : 'Government benefits';
+}
+
+/** Income streams plus government benefits, as one column. */
+export const INCOME_STREAMS_AND_BENEFITS_LABEL = 'Income streams & benefits';
+
+const TREATMENT_ORDER: TaxTreatment[] = ['pretax', 'roth', 'taxable', 'hsa'];
+
+const TREATMENT_WORDS: Record<CountryCode, Record<TaxTreatment, [string, string]>> = {
+  // [name, how it is withdrawn]
+  US: {
+    pretax: ['Pre-tax', 'RMD required'],
+    roth: ['Roth', 'tax-free'],
+    taxable: ['Taxable', 'capital gains'],
+    hsa: ['HSA', ''],
+  },
+  CA: {
+    pretax: ['Registered', 'RRIF minimum'],
+    roth: ['TFSA', 'tax-free'],
+    taxable: ['Non-registered', 'capital gains'],
+    hsa: ['HSA', ''],
+  },
+};
+
+/**
+ * Legend entries for tables coloured by tax treatment: one per treatment the
+ * country's account types use (so no HSA in Canada), in the country's terms.
+ * `withdrawal` adds how each is taxed or withdrawn.
+ */
+export function taxTreatmentLegend(
+  config: Pick<CountryConfig, 'code' | 'accountTypes'>,
+  withdrawal = false
+): { treatment: TaxTreatment; label: string }[] {
+  const used = new Set(config.accountTypes.map(type => type.taxTreatment));
+  return TREATMENT_ORDER.filter(treatment => used.has(treatment)).map(treatment => {
+    const [name, detail] = TREATMENT_WORDS[config.code][treatment];
+    return { treatment, label: withdrawal && detail ? `${name} (${detail})` : name };
+  });
 }
 
 export function buildExportMeta(
@@ -48,6 +103,11 @@ function accountColumns(accounts: Account[], suffix = ''): ExportColumn[] {
     label: `${account.name}${suffix}`,
     type: 'currency' as const,
   }));
+}
+
+/** Export headers are title case ("RRIF Minimum"); the screen uses sentence case. */
+function titleCase(label: string): string {
+  return label.replace(/(^|\s)([a-z])/g, (_, space: string, letter: string) => space + letter.toUpperCase());
 }
 
 const AGE_COLUMNS: ExportColumn[] = [
@@ -328,7 +388,7 @@ export function buildWithdrawalTable(
         { key: 'targetSpending', label: spendingLabel, type: 'currency' },
         { key: 'targetSpendingReal', label: `${spendingLabel} (Real)`, type: 'currency' },
         { key: 'totalWithdrawal', label: 'Withdrawals', type: 'currency' },
-        { key: 'retirementIncome', label: 'Retirement Income', type: 'currency' },
+        { key: 'retirementIncome', label: titleCase(INCOME_STREAMS_AND_BENEFITS_LABEL), type: 'currency' },
         { key: 'grossIncome', label: 'Gross Income', type: 'currency' },
         { key: 'totalTax', label: 'Total Taxes', type: 'currency' },
         { key: 'afterTaxIncome', label: 'After-Tax Income', type: 'currency' },
@@ -363,7 +423,7 @@ export function buildWithdrawalTable(
       title: 'Retirement — Withdrawals by Account',
       columns: [
         ...AGE_COLUMNS,
-        { key: 'rmd', label: 'RMD', type: 'currency' },
+        { key: 'rmd', label: titleCase(minimumWithdrawalLabel(meta.country)), type: 'currency' },
         ...accountColumns(accounts),
         { key: 'total', label: 'Total', type: 'currency' },
         { key: 'penalties', label: 'Early Withdrawal Penalties', type: 'currency' },
@@ -471,7 +531,7 @@ export function buildWithdrawalTable(
       ? [
           {
             key: 'governmentBenefits',
-            label: 'Government Benefits',
+            label: titleCase(governmentBenefitsLabel(meta.country)),
             type: 'currency' as const,
           },
         ]

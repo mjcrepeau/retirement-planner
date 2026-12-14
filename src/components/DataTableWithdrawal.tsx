@@ -6,11 +6,19 @@ import {
   IncomeStream,
   IncomeTaxTreatment,
   Profile,
+  TaxTreatment,
   getTaxTreatment,
 } from '../types';
 import { CHART_COLORS } from '../utils/constants';
 import { useCountry } from '../contexts/CountryContext';
-import { buildExportMeta, buildWithdrawalTable } from '../utils/export';
+import {
+  INCOME_STREAMS_AND_BENEFITS_LABEL,
+  buildExportMeta,
+  buildWithdrawalTable,
+  governmentBenefitsLabel,
+  minimumWithdrawalLabel,
+  taxTreatmentLegend,
+} from '../utils/export';
 import { CsvDownloadButton } from './CsvDownloadButton';
 import { Figure } from './Figure';
 import { SegmentedControl } from './SegmentedControl';
@@ -36,6 +44,13 @@ function formatPercent(value: number): string {
   if (!isFinite(value) || isNaN(value)) return '–';
   return `${(value * 100).toFixed(1)}%`;
 }
+
+const LEGEND_SWATCH: Record<TaxTreatment, string> = {
+  pretax: 'bg-pretax',
+  roth: 'bg-roth',
+  taxable: 'bg-taxable',
+  hsa: 'bg-hsa',
+};
 
 type ViewMode = 'income' | 'withdrawals' | 'balances' | 'taxes' | 'incomeStreams';
 
@@ -79,9 +94,11 @@ export function DataTableWithdrawal({
   profile,
   assumptions,
 }: DataTableWithdrawalProps) {
-  const { country } = useCountry();
+  const { country, config } = useCountry();
   const currency = country === 'CA' ? 'CAD' : 'USD';
   const formatCurrency = (value: number) => formatCurrencyWithCode(value, currency);
+  const hasGovernmentBenefits = result.yearlyWithdrawals.some(y => y.governmentBenefitIncome > 0);
+  const hasIncomeTable = incomeStreams.length > 0 || hasGovernmentBenefits;
 
   const [isExpanded, setIsExpanded] = useState(false);
   const [viewMode, setViewMode] = useState<ViewMode>('income');
@@ -185,7 +202,7 @@ export function DataTableWithdrawal({
                     {assumptions.spendingMode === 'amount' ? 'Spending (after tax)' : 'Target spending'}
                   </th>
                   <th className={`${TH} text-right text-ink-2`}>Withdrawals</th>
-                  <th className={`${TH} text-right`} style={{ color: CHART_COLORS.retirementIncome }}>Retirement income</th>
+                  <th className={`${TH} text-right`} style={{ color: CHART_COLORS.retirementIncome }}>{INCOME_STREAMS_AND_BENEFITS_LABEL}</th>
                   <th className={`${TH} text-right text-ink-2`}>Gross income</th>
                   <th className={`${TH} text-right text-tax`}>Total taxes</th>
                   <th className={`${TH} text-right text-spending`}>After-tax income</th>
@@ -235,7 +252,7 @@ export function DataTableWithdrawal({
               <thead>
                 <tr>
                   <th className={TH_AGE}>Age</th>
-                  <th className={`${TH} text-right text-pretax`}>RMD</th>
+                  <th className={`${TH} text-right text-pretax`}>{minimumWithdrawalLabel(country)}</th>
                   {accounts.map(acc => (
                     <th key={acc.id} className={`${TH} text-right ${getColorClass(acc.type)}`}>
                       {acc.name}
@@ -407,7 +424,7 @@ export function DataTableWithdrawal({
             </table>
           )}
 
-          {viewMode === 'incomeStreams' && incomeStreams.length > 0 && (
+          {viewMode === 'incomeStreams' && hasIncomeTable && (
             <table className={TABLE}>
               <thead>
                 <tr>
@@ -417,9 +434,9 @@ export function DataTableWithdrawal({
                       {stream.name}
                     </th>
                   ))}
-                  {result.yearlyWithdrawals.some(y => y.governmentBenefitIncome > 0) && (
+                  {hasGovernmentBenefits && (
                     <th className={`${TH} text-right`} style={{ color: CHART_COLORS.socialSecurity }}>
-                      Gov. benefits
+                      {governmentBenefitsLabel(country)}
                     </th>
                   )}
                   <th className={`${TH} text-right text-ink-2`}>Total</th>
@@ -441,7 +458,7 @@ export function DataTableWithdrawal({
                           </td>
                         );
                       })}
-                      {result.yearlyWithdrawals.some(y => y.governmentBenefitIncome > 0) && (
+                      {hasGovernmentBenefits && (
                         <td className={`${TD} text-right text-ink-2`}>
                           {yearData.governmentBenefitIncome > 0 ? formatCurrency(yearData.governmentBenefitIncome) : '–'}
                         </td>
@@ -469,7 +486,7 @@ export function DataTableWithdrawal({
                       </td>
                     );
                   })}
-                  {result.yearlyWithdrawals.some(y => y.governmentBenefitIncome > 0) && (
+                  {hasGovernmentBenefits && (
                     <td className={`${TF} text-right text-ink-2`}>
                       {formatCurrency(result.yearlyWithdrawals.reduce((sum, y) => sum + y.governmentBenefitIncome, 0))}
                     </td>
@@ -482,34 +499,26 @@ export function DataTableWithdrawal({
             </table>
           )}
 
-          {viewMode === 'incomeStreams' && incomeStreams.length === 0 && (
+          {viewMode === 'incomeStreams' && !hasIncomeTable && (
             <p className="text-ink-2 text-sm py-8 text-center">
-              No income streams configured. Add Social Security, pensions, or other income in the Income streams panel.
+              {country === 'CA'
+                ? 'No income streams or CPP/OAS configured. Add pensions or other income in the Income streams panel.'
+                : 'No income streams configured. Add Social Security, pensions, or other income in the Income streams panel.'}
             </p>
           )}
         </div>
 
         {/* Legend */}
         <div className="mt-4 flex flex-wrap gap-x-4 gap-y-2 text-ui text-ink-2">
-          <div className="flex items-center gap-1.5">
-            <span className="w-3 h-3 rounded-sm bg-pretax" aria-hidden="true"></span>
-            <span>Pre-tax (RMD required)</span>
-          </div>
-          <div className="flex items-center gap-1.5">
-            <span className="w-3 h-3 rounded-sm bg-roth" aria-hidden="true"></span>
-            <span>Roth (tax-free)</span>
-          </div>
-          <div className="flex items-center gap-1.5">
-            <span className="w-3 h-3 rounded-sm bg-taxable" aria-hidden="true"></span>
-            <span>Taxable (capital gains)</span>
-          </div>
-          <div className="flex items-center gap-1.5">
-            <span className="w-3 h-3 rounded-sm bg-hsa" aria-hidden="true"></span>
-            <span>HSA</span>
-          </div>
+          {taxTreatmentLegend(config, true).map(({ treatment, label }) => (
+            <div key={treatment} className="flex items-center gap-1.5">
+              <span className={`w-3 h-3 rounded-sm ${LEGEND_SWATCH[treatment]}`} aria-hidden="true"></span>
+              <span>{label}</span>
+            </div>
+          ))}
           <div className="flex items-center gap-1.5">
             <span className="w-3 h-3 rounded-sm" style={{ backgroundColor: CHART_COLORS.socialSecurity }} aria-hidden="true"></span>
-            <span>Social Security</span>
+            <span>{country === 'CA' ? 'CPP/OAS' : 'Social Security'}</span>
           </div>
           {incomeStreams.some(s => s.taxTreatment === 'fully_taxable') && (
             <div className="flex items-center gap-1.5">

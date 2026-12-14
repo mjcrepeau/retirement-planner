@@ -19,6 +19,9 @@ import {
   buildAccumulationTable,
   buildExportMeta,
   buildWithdrawalTable,
+  governmentBenefitsLabel,
+  minimumWithdrawalLabel,
+  taxTreatmentLegend,
 } from '../utils/export/tables';
 import {
   MAX_SCENARIO_BYTES,
@@ -600,6 +603,38 @@ function testRegionalTaxLabel(): void {
     'Canadian tax table labels the regional column "Provincial Tax"'
   );
   assertEqual(caMeta.currency, 'CAD', 'Canadian exports are denominated in CAD');
+}
+
+function testCountryWording(): void {
+  section('COUNTRY WORDING IN TABLES');
+
+  const usLabels = (id: 'income' | 'withdrawals') =>
+    buildWithdrawalTable(id, testAccounts, retirement, testIncomeStreams, meta).columns.map(c => c.label);
+  assert(usLabels('withdrawals').includes('RMD'), 'US withdrawals table has an RMD column');
+  assert(
+    usLabels('income').includes('Income Streams & Benefits'),
+    'The income column is "Income Streams & Benefits"'
+  );
+  assert(!usLabels('income').includes('Retirement Income'), 'The old "Retirement Income" label is gone');
+
+  assertEqual(minimumWithdrawalLabel('CA'), 'RRIF minimum', 'Canada calls the minimum a RRIF minimum');
+  assertEqual(governmentBenefitsLabel('CA'), 'CPP/OAS', 'Canada names its benefits CPP/OAS');
+  assertEqual(governmentBenefitsLabel('US'), 'Government benefits', 'US benefits are spelled out');
+
+  const legend = (code: 'US' | 'CA', withdrawal: boolean) =>
+    taxTreatmentLegend(getCountryConfig(code), withdrawal).map(entry => entry.label);
+  assertEqual(
+    legend('US', true).join('|'),
+    'Pre-tax (RMD required)|Roth (tax-free)|Taxable (capital gains)|HSA',
+    'US withdrawal legend'
+  );
+  assertEqual(
+    legend('CA', true).join('|'),
+    'Registered (RRIF minimum)|TFSA (tax-free)|Non-registered (capital gains)',
+    'Canadian withdrawal legend uses Canadian terms and has no HSA'
+  );
+  assertEqual(legend('CA', false).join('|'), 'Registered|TFSA|Non-registered', 'Canadian accumulation legend');
+  assertEqual(legend('US', false).join('|'), 'Pre-tax|Roth|Taxable|HSA', 'US accumulation legend');
 }
 
 // =============================================================================
@@ -1360,6 +1395,7 @@ function runAllTests(): void {
   testInvestmentGrowth();
   testEmployerMatchColumns();
   testRegionalTaxLabel();
+  testCountryWording();
   testScenarioRoundTrip();
   testScenarioDropsUnknownFields();
   testScenarioCoupleFields();
