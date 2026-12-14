@@ -661,6 +661,229 @@ function testCountryWording(): void {
   assertEqual(legend('US', false).join('|'), 'Pre-tax|Roth|Taxable|HSA', 'US accumulation legend');
 }
 
+/** Sum of the given keys in a row (missing or null cells count as zero). */
+function sumKeys(row: Record<string, unknown>, keys: string[]): number {
+  return keys.reduce((sum, key) => sum + (typeof row[key] === 'number' ? (row[key] as number) : 0), 0);
+}
+
+function testRoth401kEmployerExports(): void {
+  section('ROTH 401(K) EMPLOYER SUB-ACCOUNT IN EXPORTS');
+
+  const roth401k: Account = {
+    id: 'acc-roth401k',
+    name: 'Roth 401(k)',
+    type: 'roth_401k',
+    balance: 60000,
+    annualContribution: 12000,
+    contributionGrowthRate: 0.02,
+    returnRate: 0.07,
+    employerMatchPercent: 0.5,
+    employerMatchLimit: 4000,
+    withdrawalRules: { startAge: 60 },
+  };
+  const shown = withEmployerSubAccounts([roth401k, testAccounts[1]]);
+  const subId = shown[1].id;
+  assertEqual(shown.length, 3, 'The Roth 401(k) gets a generated pre-tax employer balance');
+  const acc = calculateAccumulation(shown, testProfile, usConfig);
+  const ret = calculateWithdrawals(shown, testProfile, testAssumptions, acc, usConfig, testIncomeStreams);
+  const ids = shown.map(account => account.id);
+
+  const balances = buildAccumulationTable('balances', shown, acc, meta);
+  assert(
+    balances.rows.every(row => Math.abs(sumKeys(row, ids) - (row.total as number)) < 0.01),
+    'Accumulation balances: account columns sum to the total on every row'
+  );
+
+  const contributions = buildAccumulationTable('contributions', shown, acc, meta);
+  const contributionKeys = contributions.columns
+    .filter(column => column.type === 'currency' && column.key !== 'total')
+    .map(column => column.key);
+  assert(
+    contributions.rows.every(row => Math.abs(sumKeys(row, contributionKeys) - (row.total as number)) < 0.01),
+    'Contributions: own and employer columns sum to the total on every row'
+  );
+  assert(
+    !contributionKeys.includes(`${roth401k.id}:employer`) && contributionKeys.includes(`${subId}:employer`),
+    'Employer money is reported once, under the generated balance it is paid into'
+  );
+  const employerPaid = acc.yearlyBalances.reduce((sum, year) => sum + (year.employerContributions[subId] || 0), 0);
+  assert(employerPaid > 0, 'The generated balance receives employer contributions');
+
+  // Without a return, balances grow only by contributions: no double counting.
+  const flat = shown.map(account => ({ ...account, returnRate: 0 }));
+  const flatAcc = calculateAccumulation(flat, testProfile, usConfig);
+  const flatContrib = buildAccumulationTable('contributions', flat, flatAcc, meta);
+  assertApprox(
+    flatContrib.footer!.total as number,
+    flatAcc.totalAtRetirement - flat.reduce((sum, account) => sum + account.balance, 0),
+    1,
+    'Lifetime contributions equal the balance they added (employer money counted once)'
+  );
+  const summary = buildAccumulationTable('summary', shown, acc, meta);
+  assert(
+    summary.rows.every((row, index) => {
+      const next = summary.rows[index + 1];
+      if (!next) return row.growth === null;
+      const sum = (row.totalBalance as number) + (row.totalContributions as number) + (row.growth as number);
+      return Math.abs(sum - (next.totalBalance as number)) < 0.01;
+    }),
+    'Summary: balance + contributions + growth = next balance with the generated account'
+  );
+
+  const withdrawals = buildWithdrawalTable('withdrawals', shown, ret, testIncomeStreams, meta);
+  assert(
+    withdrawals.rows.every(row => Math.abs(sumKeys(row, ids) - (row.total as number)) < 0.01),
+    'Withdrawals: account columns sum to the total on every row'
+  );
+  const remaining = buildWithdrawalTable('balances', shown, ret, testIncomeStreams, meta);
+  assert(
+    remaining.rows.every(row => Math.abs(sumKeys(row, ids) - (row.total as number)) < 0.01),
+    'Remaining balances: account columns sum to the total on every row'
+  );
+  assert(
+    remaining.columns.some(column => column.key === subId),
+    'The generated balance has its own column'
+  );
+}
+
+function testCanadaWithdrawalLabels(): void {
+  section('CANADIAN WITHDRAWAL TABLE LABELS');
+
+  const caConfig = getCountryConfig('CA');
+  const caPlan = getCountryDefaultPlan('CA');
+  const caProfile: Profile = { ...caPlan.profile, currentAge: 60, retirementAge: 65, lifeExpectancy: 90 };
+  const caAccounts = caPlan.accounts.map(account => ({ ...account, withdrawalRules: { startAge: 65 } }));
+  const caAcc = calculateAccumulation(caAccounts, caProfile, caConfig);
+  const caRet = calculateWithdrawals(caAccounts, caProfile, testAssumptions, caAcc, caConfig, []);
+  const caMeta = buildExportMeta(caProfile, testAssumptions, 'CA', FIXED_DATE);
+  const labels = (id: 'income' | 'withdrawals' | 'taxes' | 'incomeStreams') =>
+    buildWithdrawalTable(id, caAccounts, caRet, [], caMeta).columns.map(column => column.label);
+
+  assert(labels('withdrawals').includes('RRIF Minimum'), 'Withdrawals: "RRIF Minimum", not RMD');
+  assert(!labels('withdrawals').includes('RMD'), 'Withdrawals: no RMD column');
+  assert(labels('income').includes('Income Streams & Benefits'), 'Income: "Income Streams & Benefits"');
+  assert(labels('taxes').includes('Provincial Tax'), 'Taxes: "Provincial Tax"');
+  assert(!labels('taxes').includes('State Tax'), 'Taxes: no "State Tax"');
+  assert(labels('incomeStreams').includes('CPP/OAS'), 'Income streams: CPP and OAS are labelled "CPP/OAS"');
+  assert(caRet.yearlyWithdrawals.some(year => year.rmdAmount > 0), 'The plan does take RRIF minimums');
+}
+
+function testEveryOptionalFieldRoundTrips(): void {
+  section('ROUND TRIP WITH EVERY OPTIONAL FIELD');
+
+  // Required<...> lists every field, so typechecking this file (tests are
+  // outside `npm run build`; an editor does it) flags a new optional field
+  // here until it is added, and the parser must then carry it through.
+  const account: Required<Account> = {
+    id: 'acc-full',
+    name: 'Everything 401(k)',
+    type: 'roth_401k',
+    balance: 123456.78,
+    annualContribution: 9000,
+    contributionGrowthRate: 0.025,
+    returnRate: 0.065,
+    contributionMode: 'salaryPercent',
+    contributionPercent: 0.08,
+    employer: {
+      flatPercent: 0.03,
+      matchTiers: [
+        { rate: 1, upToPercent: 0.03 },
+        { rate: 0.5, upToPercent: 0.05 },
+      ],
+      annualMatchCap: 6000,
+    },
+    employerMatchPercent: 0.5,
+    employerMatchLimit: 3000,
+    hsaCoverage: 'family',
+    salary: 95000,
+    salaryGrowthRate: 0.02,
+    contributionEndAge: 58,
+    spouse: true,
+    employerContributionsRoth: true,
+    employerFundsFor: 'never-stored',
+    withdrawalRules: { startAge: 62 },
+    costBasis: 50000,
+  };
+  const profile: Required<Profile> = {
+    country: 'US',
+    currentAge: 40,
+    retirementAge: 63,
+    lifeExpectancy: 95,
+    region: 'NY',
+    filingStatus: 'single',
+    stateTaxRate: 0.0685,
+    socialSecurityBenefit: 18000,
+    socialSecurityStartAge: 67,
+    secondaryBenefitStartAge: 65,
+    secondaryBenefitAmount: 8000,
+    salary: 120000,
+    salaryGrowthRate: 0.03,
+    incomeSplitting: true,
+  };
+  const stream: Required<IncomeStream> = {
+    id: 'stream-full',
+    name: 'Pension',
+    monthlyAmount: 1500,
+    startAge: 65,
+    endAge: 85,
+    taxTreatment: 'fully_taxable',
+    inflationAdjusted: false,
+  };
+  const assumptions: Required<Assumptions> = {
+    inflationRate: 0.025,
+    safeWithdrawalRate: 0.035,
+    retirementReturnRate: 0.05,
+    spendingMode: 'amount',
+    annualSpending: 70000,
+    spendingSteps: [
+      { fromAge: 75, annualSpending: 60000 },
+      { fromAge: 85, annualSpending: 50000 },
+    ],
+    conservativeReturnSpread: 0.03,
+    optimisticReturnSpread: 0.015,
+    appliedReturnScenario: { scenario: 'conservative', adjustment: -0.03 },
+  };
+
+  const first = buildScenario(
+    { country: 'US', profile, accounts: [account], incomeStreams: [stream], assumptions },
+    FIXED_DATE
+  );
+  const parsed = parseScenario(JSON.stringify(first));
+  if (!parsed.ok) {
+    assert(false, `The full plan parses (error: ${parsed.error})`);
+    return;
+  }
+  const second = buildScenario(parsed.scenario, FIXED_DATE);
+  const reparsed = parseScenario(JSON.stringify(second));
+  if (!reparsed.ok) {
+    assert(false, `The re-exported plan parses (error: ${reparsed.error})`);
+    return;
+  }
+  const third = buildScenario(reparsed.scenario, FIXED_DATE);
+  assertEqual(JSON.stringify(third), JSON.stringify(second), 'Export → import → export is identical');
+
+  // Everything stored survives the first import; only never-stored fields go.
+  const { employerFundsFor: _dropAccount, ...storedAccount } = account;
+  const { appliedReturnScenario: _dropScenario, ...storedAssumptions } = assumptions;
+  void _dropAccount;
+  void _dropScenario;
+  const expected = { ...first, accounts: [storedAccount], assumptions: storedAssumptions };
+  // Key order may differ from the fixture's; the values may not.
+  const canonical = (value: unknown): string =>
+    JSON.stringify(value, (_key, inner) =>
+      inner && typeof inner === 'object' && !Array.isArray(inner)
+        ? Object.fromEntries(Object.entries(inner).sort(([a], [b]) => a.localeCompare(b)))
+        : inner
+    );
+  assertEqual(
+    canonical(second),
+    canonical(expected),
+    'Every stored optional field survives the round trip'
+  );
+  assertEqual(parsed.scenario.accounts[0].employerFundsFor, undefined, 'The generated-account marker is never imported');
+  assertEqual(parsed.scenario.assumptions.appliedReturnScenario, undefined, 'The applied scenario is never imported');
+}
+
 // =============================================================================
 // SCENARIO SAVE / LOAD
 // =============================================================================
@@ -1463,6 +1686,8 @@ function runAllTests(): void {
   testEmployerMatchColumns();
   testRegionalTaxLabel();
   testCountryWording();
+  testRoth401kEmployerExports();
+  testCanadaWithdrawalLabels();
   testScenarioRoundTrip();
   testScenarioDropsUnknownFields();
   testScenarioCoupleFields();
@@ -1471,6 +1696,7 @@ function runAllTests(): void {
   testScenarioSpendingFields();
   testReturnScenarioExports();
   testPrintReportInputs();
+  testEveryOptionalFieldRoundTrips();
   testScenarioValueValidation();
   testScenarioCountrySwitch();
   testCountryDefaultPlan();
