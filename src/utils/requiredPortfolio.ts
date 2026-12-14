@@ -10,8 +10,12 @@ import { calculateWithdrawals } from './withdrawals';
 import { spendingAtAge, spendsAmount } from './spending';
 import { effectiveRetirementAge } from './projections';
 
-/** The search stops once the bracket is within this share of the answer. */
+/**
+ * The search stops once the bracket is within this share of the answer, or
+ * within MIN_PRECISION dollars of it for a small answer.
+ */
 const PRECISION = 0.0005;
+const MIN_PRECISION = 1;
 /**
  * The search gives up past this many times the lifetime spending (nominal,
  * summed over the retirement years), grown further for a negative retirement
@@ -113,8 +117,10 @@ export function calculateRequiredPortfolio(
     high *= 2;
     if (high * baseTotal > limit) return null;
   }
-  // Relative precision, with a floor so an answer near zero still settles.
-  while (high - low > PRECISION * Math.max(high, 0.01)) {
+  // Precision relative to the answer in dollars, with a $1 floor so an
+  // answer near zero still settles. (A floor on the scale instead fixed it
+  // at a share of the projection, several percent of a small answer.)
+  while ((high - low) * baseTotal > Math.max(PRECISION * high * baseTotal, MIN_PRECISION)) {
     const mid = (low + high) / 2;
     if (lasts(mid)) high = mid;
     else low = mid;

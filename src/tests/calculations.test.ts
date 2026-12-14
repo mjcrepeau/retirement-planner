@@ -3535,6 +3535,15 @@ function testRequiredPortfolioBounds(): void {
   const pairNeed = calculateRequiredPortfolio(pair, profile, assumptions, calculateAccumulation(pair, profile, usConfig), usConfig, []);
   assertApprox(pairNeed ?? -1, 1040000, 1040000 * 0.001, 'Several empty accounts still get an answer');
 
+  // Far below the projection: $2,000 a year needs $52,000 against a $60M
+  // projection. The search's precision is relative to the answer, not the
+  // projection, so it is still within 0.1%.
+  const large = { ...roth, balance: 60000000 };
+  const smallNeed = calculateRequiredPortfolio(
+    [large], profile, { ...assumptions, annualSpending: 2000 }, calculateAccumulation([large], profile, usConfig), usConfig, []
+  );
+  assertApprox(smallNeed ?? -1, 52000, 52, 'A need far below the projection is found to within 0.1%');
+
   // A return of -100% empties the portfolio after the first year, whatever
   // its size: no portfolio lasts.
   assert(

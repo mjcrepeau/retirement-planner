@@ -484,13 +484,9 @@ function checkRequiredPortfolio(plan: Plan, run: Run): void {
   check(at.retirement.portfolioDepletionAge === null,
     () => `portfolio needed ${required} still runs out at ${at.retirement.portfolioDepletionAge}`);
   checkRetirement(plan, run, at.retirement, 'at portfolio needed', at.finalBalances);
-  // Narrowed: the search stops once its bracket is within 0.05% of
-  // max(scale, 0.01) times the projected portfolio, so for an answer under
-  // 1% of the projection its precision is a fixed 0.0005% of the projection
-  // ($300 on $60M), which can be more than 2% of a small answer. The 98%
-  // check only holds where the search's precision is relative.
-  const base = run.accumulation.totalAtRetirement > 0 ? run.accumulation.totalAtRetirement : required;
-  if (required > 0 && required >= 0.01 * base) {
+  // The search's precision is relative to the answer (0.05%, or $1), so 98%
+  // of it runs out however small it is next to the projection.
+  if (required > 0) {
     const below = runAtTotal(plan, run, required * 0.98).retirement;
     check(below.portfolioDepletionAge !== null,
       () => `98% of portfolio needed (${required * 0.98}) does not run out`);
