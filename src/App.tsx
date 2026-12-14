@@ -419,7 +419,14 @@ function AppContent() {
       maximumFractionDigits: 0,
     }).format(value);
   const totalBalance = accounts.reduce((sum, acc) => sum + acc.balance, 0);
-  const totalMonthlyIncome = incomeStreams.reduce((sum, s) => sum + s.monthlyAmount, 0);
+  // One stream reads as its amount; several start and stop at different
+  // ages, so their sum may never be paid at once: count them instead.
+  const incomeSummary =
+    incomeStreams.length === 0
+      ? 'None'
+      : incomeStreams.length === 1
+        ? `${formatMoney(incomeStreams[0].monthlyAmount)}/mo`
+        : `${incomeStreams.length} streams`;
 
   const hasAccounts = accounts.length > 0;
 
@@ -647,7 +654,7 @@ function AppContent() {
 
           <SidebarSection
             title="Income streams"
-            summary={totalMonthlyIncome > 0 ? `${formatMoney(totalMonthlyIncome)}/mo` : 'None'}
+            summary={incomeSummary}
             isOpen={expandedSection === 'incomeStreams'}
             onToggle={() => toggleSection('incomeStreams')}
           >
