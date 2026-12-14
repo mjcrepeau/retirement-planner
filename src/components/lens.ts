@@ -20,3 +20,12 @@ export function lensEdgeTransition(edge: Edge, atWall: boolean): string {
 
 /** The lens fading and scaling in or out where it stands. */
 export const LENS_APPEAR_TRANSITION = `opacity 200ms ease, transform ${LENS_DURATION} ${LENS_SPRING}`;
+
+/**
+ * When a lens sliding between options has, for practical purposes, arrived:
+ * LENS_SPRING is within 1% of its end from about 84% of LENS_DURATION
+ * (354ms), after peaking 4% past it. Heavy work a selection causes waits
+ * until then (see useSettledValue), because the lens moves by layout on the
+ * main thread and a long render mid-slide freezes it and makes it jump.
+ */
+export const LENS_REST_MS = 340;

@@ -1,4 +1,4 @@
-import { useState, useCallback, useDeferredValue, useEffect, useMemo, useRef } from 'react';
+import { useState, useCallback, useEffect, useMemo, useRef } from 'react';
 import { Account, Profile, Assumptions, IncomeStream } from './types';
 import { DEFAULT_PROFILE, DEFAULT_ASSUMPTIONS, DEFAULT_INCOME_STREAMS } from './utils/constants';
 import { createDefaultAccounts, getCountryDefaultPlan } from './utils/defaultPlan';
@@ -36,6 +36,8 @@ import { SidebarSection } from './components/SidebarSection';
 import { Figure } from './components/Figure';
 import { Modal } from './components/Modal';
 import { useRetained } from './hooks/useRetained';
+import { useSettledValue } from './hooks/useSettledValue';
+import { LENS_REST_MS } from './components/lens';
 import { v4 as uuidv4 } from 'uuid';
 import { checkContributionLimits } from './countries/usa/contributionLimits';
 import { withEmployerSubAccounts } from './utils/employerSubAccounts';
@@ -180,10 +182,10 @@ function AppContent() {
   // UI state (not persisted)
   const [activeTab, setActiveTab] = useState<TabType>('summary');
   // The tab strip follows activeTab at once; the results below follow this
-  // deferred copy. A results tab is heavy to build (charts, tables), and as a
-  // background render React can drop it for a newer tap instead of holding
-  // the page until it finishes.
-  const visibleTab = useDeferredValue(activeTab);
+  // copy, once the strip's lens has slid into place. A results tab is heavy
+  // to build (charts, tables): rendered mid-slide it froze the lens, and as a
+  // background render React can drop it for a newer tap.
+  const visibleTab = useSettledValue(activeTab, LENS_REST_MS);
   const [expandedSection, setExpandedSection] = useState<string | null>('accounts');
   const [showResetConfirm, setShowResetConfirm] = useState(false);
   const [pendingImport, setPendingImport] = useState<ScenarioFile | null>(null);
@@ -197,10 +199,10 @@ function AppContent() {
   // Return scenario: a view of the plan with every return shifted, not part
   // of the plan itself, so it isn't saved. Results and exports compute from
   // `shown`; the inputs panel edits the plan as entered.
-  // The scenario strip follows returnScenario at once; the results follow a
-  // deferred copy, rebuilt in the background (see visibleTab).
+  // The scenario strip follows returnScenario at once; the results follow
+  // once its lens is in place (see visibleTab).
   const [returnScenario, setReturnScenario] = useState<ReturnScenario>('expected');
-  const shownScenario = useDeferredValue(returnScenario);
+  const shownScenario = useSettledValue(returnScenario, LENS_REST_MS);
   const shown = useMemo(
     () => applyReturnScenario(withEmployerSubAccounts(accounts), assumptions, shownScenario),
     [accounts, assumptions, shownScenario]
