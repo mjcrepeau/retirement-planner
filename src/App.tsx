@@ -241,9 +241,9 @@ function AppContent() {
   const limitIssues = useMemo(
     () =>
       country === 'US'
-        ? checkContributionLimits(shown.accounts, accumulation, assumptions.inflationRate)
+        ? checkContributionLimits(shown.accounts, accumulation, assumptions.inflationRate, profile)
         : [],
-    [country, shown.accounts, accumulation, assumptions.inflationRate]
+    [country, shown.accounts, accumulation, assumptions.inflationRate, profile]
   );
 
   const handleAddAccount = (account: Account) => {

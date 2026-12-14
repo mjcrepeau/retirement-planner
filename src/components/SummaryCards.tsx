@@ -18,6 +18,7 @@ import { useCountry } from '../contexts/CountryContext';
 import { presentValue } from '../utils/export/realDollars';
 import { formatCompactCurrency, formatCurrency as formatCurrencyWithCode } from '../utils/format';
 import { effectiveRetirementAge } from '../utils/projections';
+import { isCouplePlan, isSpouseAccount } from '../utils/couple';
 import { sortedSpendingSteps, spendingAtAge, spendsAmount } from '../utils/spending';
 import { RetirementTimeline, type TimelineEvent } from './RetirementTimeline';
 import { Collapse } from './Collapse';
@@ -94,6 +95,7 @@ export function SummaryCards({
 }: SummaryCardsProps) {
   const { country, config: countryConfig } = useCountry();
   const isCanada = country === 'CA';
+  const couple = isCouplePlan(profile, country);
   const currency = isCanada ? 'CAD' : 'USD';
   const formatCurrency = (value: number) => formatCurrencyWithCode(value, currency);
   const [openTile, setOpenTile] = useState<string | null>(null);
@@ -514,7 +516,7 @@ export function SummaryCards({
   endingByAge.forEach((ending, age) => {
     events.push({
       age,
-      label: ending.every(a => a.spouse) ? 'Spouse stops contributing' : 'Contributions end',
+      label: ending.every(a => isSpouseAccount(a, couple)) ? 'Spouse stops contributing' : 'Contributions end',
     });
   });
 

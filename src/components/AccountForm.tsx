@@ -16,6 +16,7 @@ import { EmployerContributionFields } from './EmployerContributionFields';
 import { formatCurrency } from '../utils/format';
 import { DEFAULT_SALARY_GROWTH } from '../utils/constants';
 import { effectiveRetirementAge } from '../utils/projections';
+import { isCouplePlan, isSpouseAccount } from '../utils/couple';
 import {
   acceptsEmployerContributions,
   convertLegacyMatch,
@@ -111,14 +112,14 @@ export function AccountForm({ account, profile, onSave, onCancel }: AccountFormP
   const hasSalary = salary > 0;
   // A spouse's account (US) reads as theirs throughout the form: their
   // contribution, pay and employer. Ages stay yours, the plan's timeline.
-  const spouse = !!formData.spouse;
   // Whose account is asked of couples (US: married filing jointly; Canada:
-  // taxed as a couple), near the top, so the rest of the form reads right;
-  // an account already marked a spouse's keeps the question. In Canada it
-  // only changes the wording: no contribution room is checked there.
-  const couple =
-    country === 'US' ? profile.filingStatus === 'married_filing_jointly' : !!profile.incomeSplitting;
-  const showOwner = couple || !!account?.spouse || spouse;
+  // taxed as a couple), near the top, so the rest of the form reads right.
+  // In Canada it only changes the wording: no contribution room is checked
+  // there. A flag left from when the plan was a couple's is kept on save but
+  // ignored, here as everywhere else, until the plan is a couple's again.
+  const couple = isCouplePlan(profile, country);
+  const spouse = isSpouseAccount(formData, couple);
+  const showOwner = couple;
 
   // The account's own salary sits under its contribution, behind a link
   // until it is used. A spouse's workplace account always shows it: the

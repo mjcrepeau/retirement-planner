@@ -1,4 +1,5 @@
-import type { Account, AccountType, AccumulationResult, HsaCoverage } from '../../types';
+import type { Account, AccountType, AccumulationResult, HsaCoverage, Profile } from '../../types';
+import { isCouplePlan } from '../../utils/couple';
 import { formatCurrency } from '../../utils/format';
 import { TAX_DATA_YEAR } from './constants';
 
@@ -139,10 +140,18 @@ function limitGroups(kind: LimitKind, accounts: Account[]): LimitGroup[] {
  * the rest are yours. Catch-up ages use the plan's age for both people.
  */
 export function checkContributionLimits(
-  accounts: Account[],
+  planAccounts: Account[],
   accumulation: AccumulationResult,
-  inflationRate: number
+  inflationRate: number,
+  /** Without one, accounts marked `spouse` are always the spouse's. */
+  profile?: Pick<Profile, 'filingStatus'>
 ): ContributionLimitIssue[] {
+  // A spouse flag left from when the plan was a couple's is ignored: a
+  // single filer's accounts are all checked as one person's.
+  const accounts =
+    profile && !isCouplePlan(profile, 'US')
+      ? planAccounts.map(account => (account.spouse ? { ...account, spouse: undefined } : account))
+      : planAccounts;
   const issues: ContributionLimitIssue[] = [];
   const years = accumulation.yearlyBalances;
   if (years.length === 0) return issues;
