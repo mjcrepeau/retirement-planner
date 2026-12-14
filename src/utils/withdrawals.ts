@@ -211,12 +211,15 @@ export function calculateWithdrawals(
 
     // Calculate government retirement benefits (Social Security, CPP/OAS, etc.)
     let governmentBenefits = 0;
+    // This year's benefit clawback (OAS recovery tax), in today's dollars.
+    let clawbackToday = 0;
     if (countryConfig) {
       // Use the prior simulated year's taxable income, in today's dollars,
       // for means-testing (e.g., OAS clawback). For the first retirement
       // year, this is approximated using that year's target spending.
       const benefits = countryConfig.calculateRetirementBenefits(profile, age, previousYearTaxableIncomeToday);
       governmentBenefits = benefits.reduce((sum, b) => sum + b.annualAmount, 0);
+      clawbackToday = benefits.reduce((sum, b) => sum + (b.clawback ?? 0), 0);
       // Adjust for inflation
       governmentBenefits *= inflationMultiplier;
     } else {
@@ -473,8 +476,14 @@ export function calculateWithdrawals(
     // Track this year's taxable income, deflated to today's dollars, for
     // next year's benefit means-testing (e.g., OAS clawback). Taxable
     // income — not gross — so tax-free withdrawals (TFSA, Roth) don't
-    // trigger clawback.
-    previousYearTaxableIncomeToday = yearTaxableIncome / inflationMultiplier;
+    // trigger clawback. The recovery tax is assessed on net income before
+    // its own repayment is deducted, i.e. with the whole pension, but the
+    // taxable income above holds only the OAS left after the clawback, so
+    // add the clawback back. (Without it the next year's clawback is
+    // understated and swings from year to year.) A couple splitting income
+    // is tested on half of this household figure, which is then half the
+    // household income with the whole pension in it.
+    previousYearTaxableIncomeToday = yearTaxableIncome / inflationMultiplier + clawbackToday;
 
     // Inflate target spending for next year
     targetSpending *= (1 + assumptions.inflationRate);

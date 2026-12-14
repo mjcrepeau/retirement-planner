@@ -17,8 +17,18 @@ export interface AccountTypeConfig {
 
 export interface BenefitCalculation {
   age: number;
+  /** What is paid, after any clawback. */
   monthlyAmount: number;
+  /** What is paid, after any clawback. */
   annualAmount: number;
+  /** Annual amount before any clawback, where the benefit has one. */
+  grossAnnualAmount?: number;
+  /**
+   * Annual clawback (e.g. the OAS recovery tax), in the same dollars as
+   * annualAmount. The engine adds it back to the income it means-tests the
+   * next year, since the clawback is assessed on income before it.
+   */
+  clawback?: number;
 }
 
 export interface PenaltyInfo {

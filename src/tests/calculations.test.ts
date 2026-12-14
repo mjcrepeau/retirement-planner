@@ -4205,6 +4205,53 @@ function testCanadianBenefitBreakdown(): void {
   assertApprox(clawedBack?.clawback ?? -1, fullOAS, 0.01, 'and reports the whole pension as clawback');
 }
 
+function testOASClawbackIncomeBase(): void {
+  section('CANADA: OAS CLAWBACK TESTS INCOME BEFORE THE REPAYMENT');
+
+  // A large RRIF keeps income over the threshold every year. The recovery
+  // tax is assessed on income with the whole pension in it, so each year's
+  // clawback is 15% of (last year's withdrawals + last year's gross OAS −
+  // threshold): it must not use the OAS left after last year's clawback.
+  const profile: Profile = {
+    country: 'CA', region: 'ON', currentAge: 71, retirementAge: 72, lifeExpectancy: 82,
+    socialSecurityBenefit: 0, secondaryBenefitStartAge: 65,
+  };
+  const accounts: Account[] = [{
+    id: 'rrif', name: 'RRIF', type: 'rrif', balance: 2300000, annualContribution: 0,
+    contributionGrowthRate: 0, returnRate: 0.05, withdrawalRules: { startAge: 72 },
+  }];
+  const assumptions: Assumptions = { inflationRate: 0, safeWithdrawalRate: 0.04, retirementReturnRate: 0.05 };
+  const rows = calculateWithdrawals(
+    accounts, profile, assumptions, calculateAccumulation(accounts, profile, caConfig), caConfig, []
+  ).yearlyWithdrawals;
+  const grossOAS = (age: number) => OAS_MAX_MONTHLY * 12 * (age >= 75 ? 1.1 : 1);
+
+  let matches = true;
+  for (let i = 1; i < rows.length; i++) {
+    const prev = rows[i - 1];
+    const clawback = Math.min(
+      grossOAS(rows[i].age),
+      Math.max(0, (prev.totalWithdrawal + grossOAS(prev.age) - OAS_CLAWBACK_THRESHOLD) * 0.15)
+    );
+    if (Math.abs(rows[i].governmentBenefitIncome - (grossOAS(rows[i].age) - clawback)) > 1) matches = false;
+  }
+  assert(matches, 'Every year\'s OAS is the gross less 15% of last year\'s income with the gross OAS over the threshold');
+  const at74 = rows.find(r => r.age === 74)!;
+  const at73 = rows.find(r => r.age === 73)!;
+  assertApprox(
+    at74.governmentBenefitIncome,
+    grossOAS(74) - (at73.totalWithdrawal + grossOAS(73) - OAS_CLAWBACK_THRESHOLD) * 0.15,
+    1,
+    'Hand computation for 74'
+  );
+  // Withdrawals rise every year, so the clawback does too: OAS paid only
+  // falls, except where the pension itself rises 10% at 75.
+  const steady = rows.slice(1).every((r, i) =>
+    r.age === 75 || r.governmentBenefitIncome <= rows[i].governmentBenefitIncome + 0.01
+  );
+  assert(steady, 'OAS paid does not swing back up from year to year');
+}
+
 function runAllTests(): void {
   console.log('\n' + '🧪 RETIREMENT CALCULATOR MATH TESTS '.padEnd(60, '='));
   console.log('Running comprehensive tests on all calculations...\n');
@@ -4259,6 +4306,7 @@ function runAllTests(): void {
   testBenefitStartAgeClamping();
   testProvincialIndexation();
   testCanadianBenefitBreakdown();
+  testOASClawbackIncomeBase();
 
   console.log('\n' + '='.repeat(60));
   console.log('TEST SUMMARY');
