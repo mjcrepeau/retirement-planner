@@ -3710,6 +3710,30 @@ function testProvincialIndexation(): void {
     'Ontario income below the fixed thresholds is indexed as before');
 }
 
+function testCanadianBenefitBreakdown(): void {
+  section('CANADA: OAS GROSS AND CLAWBACK REPORTED');
+
+  const profile: Profile = {
+    country: 'CA', currentAge: 64, retirementAge: 65, lifeExpectancy: 90, region: 'ON',
+    socialSecurityBenefit: 12000, socialSecurityStartAge: 65, secondaryBenefitStartAge: 65,
+  };
+  const fullOAS = OAS_MAX_MONTHLY * 12;
+  const income = OAS_CLAWBACK_THRESHOLD + 20000;
+  const benefits = calculateCanadianRetirementBenefits(profile, 70, income);
+  const cpp = benefits.find(b => b.benefit === 'cpp');
+  const oas = benefits.find(b => b.benefit === 'oas');
+  assertApprox(cpp?.clawback ?? -1, 0, 0.01, 'CPP has no clawback');
+  assertApprox(cpp?.grossAnnualAmount ?? -1, 12000, 0.01, 'CPP gross is what is paid');
+  assertApprox(oas?.grossAnnualAmount ?? -1, fullOAS, 0.01, 'OAS gross is the pension before clawback');
+  assertApprox(oas?.clawback ?? -1, 3000, 0.01, 'OAS clawback is 15% of the excess');
+  assertApprox(oas?.annualAmount ?? -1, fullOAS - 3000, 0.01, 'OAS paid is gross less clawback');
+
+  // A full clawback still reports the entry, paying nothing.
+  const clawedBack = calculateCanadianRetirementBenefits(profile, 70, 1e7).find(b => b.benefit === 'oas');
+  assertApprox(clawedBack?.annualAmount ?? -1, 0, 0.01, 'Fully clawed back OAS pays nothing');
+  assertApprox(clawedBack?.clawback ?? -1, fullOAS, 0.01, 'and reports the whole pension as clawback');
+}
+
 function runAllTests(): void {
   console.log('\n' + '🧪 RETIREMENT CALCULATOR MATH TESTS '.padEnd(60, '='));
   console.log('Running comprehensive tests on all calculations...\n');
@@ -3750,6 +3774,7 @@ function runAllTests(): void {
   testExistingRRIFMinimums();
   testBenefitStartAgeClamping();
   testProvincialIndexation();
+  testCanadianBenefitBreakdown();
 
   console.log('\n' + '='.repeat(60));
   console.log('TEST SUMMARY');

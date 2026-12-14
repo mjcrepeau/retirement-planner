@@ -106,6 +106,21 @@ export function calculateOASClawback(netIncome: number, oasAmount: number): numb
 }
 
 /**
+ * A CPP or OAS entry. `annualAmount` / `monthlyAmount` are what is paid
+ * (OAS net of the clawback); the extra fields say which benefit it is and,
+ * for OAS, the pension before the clawback and the clawback itself, all in
+ * today's dollars. Callers that only know BenefitCalculation read it as
+ * before.
+ */
+export interface CanadianBenefitCalculation extends BenefitCalculation {
+  benefit: 'cpp' | 'oas';
+  /** Annual amount before the OAS clawback (equal to annualAmount for CPP). */
+  grossAnnualAmount: number;
+  /** Annual OAS recovery tax (0 for CPP). */
+  clawback: number;
+}
+
+/**
  * Calculate CPP and OAS benefits for a given year.
  *
  * Returns amounts in today's dollars; the engine inflates them afterwards.
@@ -118,8 +133,8 @@ export function calculateCanadianRetirementBenefits(
   profile: Profile,
   currentAge: number,
   meansTestIncome: number
-): BenefitCalculation[] {
-  const benefits: BenefitCalculation[] = [];
+): CanadianBenefitCalculation[] {
+  const benefits: CanadianBenefitCalculation[] = [];
 
   // CPP Calculation
   // Using socialSecurityBenefit and socialSecurityStartAge as CPP fields
@@ -136,6 +151,9 @@ export function calculateCanadianRetirementBenefits(
       age: currentAge,
       monthlyAmount: adjustedMonthly,
       annualAmount: adjustedMonthly * 12,
+      benefit: 'cpp',
+      grossAnnualAmount: adjustedMonthly * 12,
+      clawback: 0,
     });
   }
 
@@ -160,11 +178,16 @@ export function calculateCanadianRetirementBenefits(
     const clawback = calculateOASClawback(ownIncome, annualOAS);
     const netOAS = annualOAS - clawback;
 
-    if (netOAS > 0) {
+    // Kept even when fully clawed back (paying 0), so the clawback is
+    // still reported.
+    if (annualOAS > 0) {
       benefits.push({
         age: currentAge,
         monthlyAmount: netOAS / 12,
         annualAmount: netOAS,
+        benefit: 'oas',
+        grossAnnualAmount: annualOAS,
+        clawback,
       });
     }
   }
