@@ -37,6 +37,7 @@ import {
   calculateCPPAdjustment,
   calculateOASAdjustment,
 } from '../countries/canada/benefits';
+import { parseNumberInput } from '../utils/parseNumber';
 
 // Get US config for tests
 const usConfig = getCountryConfig('US');
@@ -2439,6 +2440,40 @@ function testIncomeStreamCalculator(): void {
 }
 
 // =============================================================================
+// NUMBER FIELD PARSING TESTS
+// =============================================================================
+
+function testNumberInputParsing(): void {
+  section('NUMBER FIELD PARSING');
+
+  console.log('\n--- Plain numbers and separators ---');
+  assert(parseNumberInput('150000') === 150000, 'Plain digits parse');
+  assert(parseNumberInput('150,000') === 150000, 'Thousands separators are ignored');
+  assert(parseNumberInput(' $1,234.50 ') === 1234.5, 'Dollar sign and spaces are ignored');
+  assert(parseNumberInput('5.5%') === 5.5, 'Percent sign is ignored');
+  assert(parseNumberInput('-12') === -12, 'Negative numbers parse');
+  assert(parseNumberInput('.5') === 0.5, 'Leading decimal point parses');
+
+  console.log('\n--- k / m / b suffixes ---');
+  assert(parseNumberInput('150k') === 150000, '"150k" is 150,000');
+  assert(parseNumberInput('150K') === 150000, '"150K" is 150,000 (any case)');
+  assert(parseNumberInput('1.5m') === 1500000, '"1.5m" is 1,500,000');
+  assert(parseNumberInput('2M') === 2000000, '"2M" is 2,000,000');
+  assert(parseNumberInput('1.1k') === 1100, '"1.1k" is exactly 1,100');
+  assert(parseNumberInput('$1.2b') === 1200000000, '"$1.2b" is 1.2 billion');
+  assert(parseNumberInput('1,500k') === 1500000, 'Separators and a suffix together');
+
+  console.log('\n--- Rejected input (field keeps its previous value) ---');
+  assert(parseNumberInput('1e9') === null, '"1e9" is rejected, not read as 19');
+  assert(parseNumberInput('abc') === null, 'Letters are rejected');
+  assert(parseNumberInput('150x') === null, 'An unknown suffix is rejected');
+  assert(parseNumberInput('15k0') === null, 'A suffix in the middle is rejected');
+  assert(parseNumberInput('12-3') === null, 'A stray minus is rejected');
+  assert(parseNumberInput('') === null, 'Blank returns null (the field decides what blank means)');
+  assert(parseNumberInput('k') === null, 'A suffix alone is rejected');
+}
+
+// =============================================================================
 // INCOME STREAM WITHDRAWAL INTEGRATION TESTS
 // =============================================================================
 
@@ -3759,6 +3794,7 @@ function runAllTests(): void {
   testWithdrawalDefaults();
   testEarlyWithdrawalPenalties();
   testIncomeStreamCalculator();
+  testNumberInputParsing();
   testIncomeStreamWithdrawals();
   testEmployerContributions();
   testContributionLimits();

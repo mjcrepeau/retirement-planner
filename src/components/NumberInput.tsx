@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback, useLayoutEffect, useRef } from 'react';
+import { parseNumberInput } from '../utils/parseNumber';
 
 interface NumberInputProps {
   /** Undefined shows an empty field (with `onClear`, for optional values). */
@@ -60,10 +61,13 @@ export function NumberInput({
     return decimals > 0 ? displayVal.toFixed(decimals) : String(Math.round(displayVal));
   }, [isPercentage, decimals]);
 
-  // Convert display value back to actual value (separators are ignored).
-  const toActualValue = useCallback((displayVal: string): number => {
-    const parsed = parseFloat(displayVal.replace(/[^0-9.-]/g, ''));
-    if (isNaN(parsed)) return defaultValue;
+  // Convert display value back to actual value (separators are ignored, and
+  // k/m/b suffixes scale it). Null when the text isn't a number at all;
+  // blank is the default value.
+  const toActualValue = useCallback((displayVal: string): number | null => {
+    if (displayVal.trim() === '') return defaultValue;
+    const parsed = parseNumberInput(displayVal);
+    if (parsed === null) return null;
     return isPercentage ? parsed / 100 : parsed;
   }, [isPercentage, defaultValue]);
 
@@ -103,7 +107,9 @@ export function NumberInput({
     const fromPointer = performance.now() - pointerDownAt.current < 1000;
     pointerDownAt.current = -Infinity;
     if (localValue.trim() === '') return;
-    const editValue = toEditValue(toActualValue(localValue));
+    const actual = toActualValue(localValue);
+    if (actual === null) return;
+    const editValue = toEditValue(actual);
     if (editValue === localValue) return;
     selectAfterSwap.current = !fromPointer;
     setLocalValue(editValue);
@@ -116,7 +122,13 @@ export function NumberInput({
       return;
     }
     // On blur, parse and commit the value
-    let actualValue = toActualValue(localValue);
+    const parsed = toActualValue(localValue);
+    if (parsed === null) {
+      // Not a number ("abc", "1e9"): keep the previous value rather than guess.
+      setLocalValue(toDisplayValue(value));
+      return;
+    }
+    let actualValue = parsed;
 
     // Round to nearest integer when no decimals requested (for age inputs, etc.)
     if (decimals === 0 && !isPercentage) {
