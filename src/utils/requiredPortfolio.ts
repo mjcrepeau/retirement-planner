@@ -7,14 +7,19 @@ import type {
 } from '../types';
 import type { CountryConfig } from '../countries';
 import { calculateWithdrawals } from './withdrawals';
-import { spendsAmount } from './spending';
+import { spendingAtAge, spendsAmount } from './spending';
+import { effectiveRetirementAge } from './projections';
 
 /** The search stops once the bracket is within this share of the answer. */
 const PRECISION = 0.0005;
 /** Dollars of shortfall treated as rounding, not as running out. */
 const SHORTFALL_TOLERANCE = 1;
-/** Beyond this many times the projected portfolio, report no answer. */
-const MAX_SCALE = 1000;
+/**
+ * The search gives up past this many times the lifetime spending (nominal,
+ * summed over the retirement years), grown further for a negative retirement
+ * return. A portfolio that large not lasting means no portfolio would.
+ */
+const MAX_NEED_MULTIPLE = 100;
 
 function scaleAccumulation(result: AccumulationResult, scale: number): AccumulationResult {
   const scaleRecord = (record: Record<string, number> = {}) =>
@@ -27,6 +32,33 @@ function scaleAccumulation(result: AccumulationResult, scale: number): Accumulat
   };
 }
 
+/** Spending summed over the retirement years, in each year's dollars. */
+function lifetimeSpending(profile: Profile, assumptions: Assumptions): number {
+  let total = 0;
+  for (let age = effectiveRetirementAge(profile); age <= profile.lifeExpectancy; age++) {
+    total += spendingAtAge(assumptions, age) *
+      Math.pow(1 + assumptions.inflationRate, age - profile.currentAge);
+  }
+  return total;
+}
+
+/**
+ * The balances the search scales. Normally the projection itself. With
+ * nothing projected there is no mix to keep, so the total is split equally
+ * across the plan's accounts (taxable ones taken as all basis, no gains).
+ */
+function baseMix(accounts: Account[], accumulation: AccumulationResult, total: number): AccumulationResult {
+  if (accumulation.totalAtRetirement > 0) return accumulation;
+  const share = total / accounts.length;
+  const finalBalances = Object.fromEntries(accounts.map(account => [account.id, share]));
+  return {
+    ...accumulation,
+    finalBalances,
+    finalCostBasis: { ...finalBalances },
+    totalAtRetirement: total,
+  };
+}
+
 /**
  * The portfolio needed at retirement (nominal dollars) for spending to last
  * through life expectancy, in the "amount" spending mode.
@@ -35,9 +67,8 @@ function scaleAccumulation(result: AccumulationResult, scale: number): Accumulat
  * income streams, account start ages) with the projected balances scaled up
  * or down, keeping the same mix of accounts, and finds the smallest scale
  * with no year short of its spending. Returns null outside the amount mode,
- * with no projected portfolio to scale, or when no portfolio up to
- * MAX_SCALE times the projection would last (accounts that can't be drawn
- * in time, for instance).
+ * without accounts, or when even a portfolio many times the lifetime
+ * spending would not last (MAX_NEED_MULTIPLE).
  */
 export function calculateRequiredPortfolio(
   accounts: Account[],
@@ -47,9 +78,10 @@ export function calculateRequiredPortfolio(
   countryConfig: CountryConfig,
   incomeStreams: IncomeStream[]
 ): number | null {
-  if (!spendsAmount(assumptions)) return null;
-  const projected = accumulation.totalAtRetirement;
-  if (projected <= 0) return null;
+  if (!spendsAmount(assumptions) || accounts.length === 0) return null;
+  const need = lifetimeSpending(profile, assumptions);
+  const base = baseMix(accounts, accumulation, need);
+  const baseTotal = base.totalAtRetirement;
 
   // "Lasts" means no year falls short of its spending. (The engine's
   // depletion age also flags a year that starts with an empty portfolio,
@@ -59,19 +91,25 @@ export function calculateRequiredPortfolio(
       accounts,
       profile,
       assumptions,
-      scaleAccumulation(accumulation, scale),
+      scaleAccumulation(base, scale),
       countryConfig,
       incomeStreams
     ).yearlyWithdrawals.every(year => year.spendingShortfall <= SHORTFALL_TOLERANCE);
 
   if (lasts(0)) return 0; // Income alone covers spending.
+  if (baseTotal <= 0) return null;
+
+  // A negative return shrinks what's left each year, so allow for it.
+  const years = Math.max(0, profile.lifeExpectancy - effectiveRetirementAge(profile));
+  const growth = Math.pow(1 + assumptions.retirementReturnRate, years);
+  const limit = MAX_NEED_MULTIPLE * need / Math.min(1, Math.max(growth, 1e-6));
 
   let low = 0;
   let high = 1;
   while (!lasts(high)) {
     low = high;
     high *= 2;
-    if (high > MAX_SCALE) return null;
+    if (high * baseTotal > limit) return null;
   }
   // Relative precision, with a floor so an answer near zero still settles.
   while (high - low > PRECISION * Math.max(high, 0.01)) {
@@ -79,5 +117,5 @@ export function calculateRequiredPortfolio(
     if (lasts(mid)) high = mid;
     else low = mid;
   }
-  return high * projected;
+  return high * baseTotal;
 }

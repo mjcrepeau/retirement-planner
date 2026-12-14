@@ -3498,6 +3498,45 @@ function testEmptyPortfolioRetirement(): void {
   );
 }
 
+function testRequiredPortfolioBounds(): void {
+  section('PORTFOLIO NEEDED FAR ABOVE THE PROJECTION');
+
+  // With no return, inflation or tax the need is the spending itself:
+  // 26 years (65 to 90) of $40,000. The projection ($500, or nothing) is
+  // thousands of times too small, which used to give no answer.
+  const roth: Account = {
+    id: 'roth', name: 'Roth IRA', type: 'roth_ira', balance: 500,
+    annualContribution: 0, contributionGrowthRate: 0, returnRate: 0,
+  };
+  const profile: Profile = {
+    country: 'US', region: 'CA', currentAge: 60, retirementAge: 65, lifeExpectancy: 90,
+    filingStatus: 'single', stateTaxRate: 0,
+  };
+  const assumptions: Assumptions = {
+    inflationRate: 0, safeWithdrawalRate: 0.04, retirementReturnRate: 0,
+    spendingMode: 'amount', annualSpending: 40000,
+  };
+  const required = (account: Account) =>
+    calculateRequiredPortfolio([account], profile, assumptions, calculateAccumulation([account], profile, usConfig), usConfig, []);
+  assertApprox(required(roth) ?? -1, 1040000, 1040000 * 0.001, 'A tiny projection still gets an answer');
+  assertApprox(required({ ...roth, balance: 0 }) ?? -1, 1040000, 1040000 * 0.001, 'A $0 projection still gets an answer');
+
+  // With several empty accounts the need is split equally between them.
+  const pair: Account[] = [
+    { ...roth, balance: 0 },
+    { ...roth, id: 'roth2', balance: 0 },
+  ];
+  const pairNeed = calculateRequiredPortfolio(pair, profile, assumptions, calculateAccumulation(pair, profile, usConfig), usConfig, []);
+  assertApprox(pairNeed ?? -1, 1040000, 1040000 * 0.001, 'Several empty accounts still get an answer');
+
+  // A return of -100% empties the portfolio after the first year, whatever
+  // its size: no portfolio lasts.
+  assert(
+    calculateRequiredPortfolio([roth], profile, { ...assumptions, retirementReturnRate: -1 }, calculateAccumulation([roth], profile, usConfig), usConfig, []) === null,
+    'A plan no portfolio can meet has no answer'
+  );
+}
+
 function testRoth401kEmployerMoney(): void {
   section('ROTH 401(K) EMPLOYER MONEY');
 
@@ -3980,6 +4019,7 @@ function runAllTests(): void {
   testReturnScenarios();
   testAlreadyRetiredPlan();
   testEmptyPortfolioRetirement();
+  testRequiredPortfolioBounds();
   testRoth401kEmployerMoney();
   testCoupleAccountSettings();
   testCanadianIncomeSplitting();
