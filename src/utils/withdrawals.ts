@@ -7,6 +7,7 @@ import {
   YearlyWithdrawal,
   getTaxTreatment,
   isTraditional,
+  type TaxTreatment,
 } from '../types';
 import type { IncomeStream } from '../types';
 import {
@@ -672,8 +673,10 @@ function performTaxOptimizedWithdrawal(
     }
   }
 
-  // Step 7: Last resort - use unavailable accounts if we still need money
-  // (This triggers early withdrawal penalties)
+  // Step 7: Last resort - draw accounts before their start age if we still
+  // need money. Penalty-free ones go first (Roth, taxable, HSA, then
+  // traditional accounts past the penalty age); accounts that would incur an
+  // early-withdrawal penalty (US traditional before 59.5) go last.
   if (remainingNeed > 0) {
     // Get accounts that are NOT yet available
     const unavailableAccounts = accountStates.filter(state => {
@@ -688,30 +691,18 @@ function performTaxOptimizedWithdrawal(
       return age < withdrawalAge && state.balance > 0;
     });
 
-    // Use unavailable traditional accounts first (they have penalties)
-    const unavailableTraditional = unavailableAccounts.filter(acc =>
-      isTraditionalAccount(acc.type)
-    );
-    for (const acc of unavailableTraditional) {
-      if (remainingNeed <= 0) break;
-      const withdrawal = Math.min(remainingNeed, acc.balance);
-      acc.balance -= withdrawal;
-      result.byAccount[acc.id] += withdrawal;
-      result.traditionalWithdrawal += withdrawal;
-      result.total += withdrawal;
-      remainingNeed -= withdrawal;
-      recordWithdrawal(acc, withdrawal);
+    const isPenalized = (type: string) => {
+      if (!countryConfig) return false; // Penalties are only computed with a country
+      const info = countryConfig.getPenaltyInfo(type);
+      return info.appliesToAccountType && age < info.penaltyAge;
+    };
+    const treatmentOrder: Record<TaxTreatment, number> = { roth: 0, taxable: 1, hsa: 2, pretax: 3 };
+    const rank = (acc: AccountState) =>
+      (isPenalized(acc.type) ? 10 : 0) +
+      (isTraditionalAccount(acc.type) ? 3 : treatmentOrder[getTaxTreatment(acc.type)]);
+    const fallbackOrder = [...unavailableAccounts].sort((a, b) => rank(a) - rank(b));
 
-      if (acc.balance <= 0 && accountDepletionAges[acc.id] === null) {
-        accountDepletionAges[acc.id] = age;
-      }
-    }
-
-    // Then use other unavailable accounts if still needed
-    const unavailableOthers = unavailableAccounts.filter(acc =>
-      !isTraditionalAccount(acc.type)
-    );
-    for (const acc of unavailableOthers) {
+    for (const acc of fallbackOrder) {
       if (remainingNeed <= 0) break;
       const withdrawal = Math.min(remainingNeed, acc.balance);
       // Gain ratio must be read from the pre-withdrawal balance, as in step 4
@@ -720,7 +711,9 @@ function performTaxOptimizedWithdrawal(
       result.byAccount[acc.id] += withdrawal;
 
       const treatment = getTaxTreatment(acc.type);
-      if (treatment === 'roth') {
+      if (isTraditionalAccount(acc.type)) {
+        result.traditionalWithdrawal += withdrawal;
+      } else if (treatment === 'roth') {
         result.rothWithdrawal += withdrawal;
       } else if (treatment === 'taxable') {
         result.taxableWithdrawal += withdrawal;

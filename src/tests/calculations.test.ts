@@ -3537,6 +3537,34 @@ function testRequiredPortfolioBounds(): void {
   );
 }
 
+function testEarlyAccessOrder(): void {
+  section('EARLY ACCESS: PENALTY-FREE ACCOUNTS FIRST');
+
+  // Retired at 50 with nothing available yet: the 401(k) opens at 60 (its
+  // default, the penalty-free age) and the Roth IRA at 55. Before 55 the
+  // spending must come from an account before its start age, and the Roth
+  // carries no penalty while the 401(k) carries 10%.
+  const accounts: Account[] = [
+    { id: 'k', name: '401(k)', type: 'traditional_401k', balance: 1000000, annualContribution: 0, contributionGrowthRate: 0, returnRate: 0 },
+    { id: 'r', name: 'Roth IRA', type: 'roth_ira', balance: 1000000, annualContribution: 0, contributionGrowthRate: 0, returnRate: 0, withdrawalRules: { startAge: 55 } },
+  ];
+  const profile: Profile = {
+    country: 'US', region: 'CA', currentAge: 50, retirementAge: 50, lifeExpectancy: 80,
+    filingStatus: 'single', stateTaxRate: 0,
+  };
+  const assumptions: Assumptions = {
+    inflationRate: 0, safeWithdrawalRate: 0.04, retirementReturnRate: 0,
+    spendingMode: 'amount', annualSpending: 50000,
+  };
+  const result = calculateWithdrawals(accounts, profile, assumptions, calculateAccumulation(accounts, profile, usConfig), usConfig, []);
+  const y50 = result.yearlyWithdrawals[0];
+  assertApprox(y50.withdrawals['r'], 50000, 1, 'The Roth IRA is drawn early, tax- and penalty-free');
+  assertApprox(y50.withdrawals['k'], 0, 0.01, 'The 401(k) is left alone');
+  assertApprox(y50.totalPenalties, 0, 0.01, 'No early-withdrawal penalty');
+  const penalties = result.yearlyWithdrawals.reduce((sum, y) => sum + y.totalPenalties, 0);
+  assertApprox(penalties, 0, 0.01, 'No penalty in any year');
+}
+
 function testRoth401kEmployerMoney(): void {
   section('ROTH 401(K) EMPLOYER MONEY');
 
@@ -4020,6 +4048,7 @@ function runAllTests(): void {
   testAlreadyRetiredPlan();
   testEmptyPortfolioRetirement();
   testRequiredPortfolioBounds();
+  testEarlyAccessOrder();
   testRoth401kEmployerMoney();
   testCoupleAccountSettings();
   testCanadianIncomeSplitting();
