@@ -1,5 +1,5 @@
 import type { ExportCell, ExportColumnType, ExportMeta, ExportTable } from './types';
-import { RETURN_SCENARIO_LABELS, describeAdjustment } from '../returnScenarios';
+import { returnScenarioNote } from './tables';
 
 const CRLF = '\r\n';
 
@@ -59,6 +59,7 @@ function row(fields: (ExportCell | undefined)[], types?: ExportColumnType[]): st
 function metaRows(title: string, meta: ExportMeta): string[] {
   const { profile, assumptions } = meta;
   const pct = (value: number) => `${(value * 100).toFixed(2)}%`;
+  const scenarioNote = returnScenarioNote(assumptions);
 
   return [
     row(['# Retirement Planner export']),
@@ -91,14 +92,7 @@ function metaRows(title: string, meta: ExportMeta): string[] {
         ]
       : [row(['# Safe withdrawal rate', pct(assumptions.safeWithdrawalRate)])]),
     row(['# Retirement return rate', pct(assumptions.retirementReturnRate)]),
-    ...(assumptions.appliedReturnScenario
-      ? [
-          row([
-            '# Return scenario',
-            `${RETURN_SCENARIO_LABELS[assumptions.appliedReturnScenario.scenario]}: ${describeAdjustment(assumptions.appliedReturnScenario.adjustment).toLowerCase()} than entered (included in the rates above)`,
-          ]),
-        ]
-      : []),
+    ...(scenarioNote ? [row(['# Return scenario', scenarioNote])] : []),
     row(['# Current age', profile.currentAge]),
     row(['# Retirement age', profile.retirementAge]),
     row(['# Life expectancy', profile.lifeExpectancy]),

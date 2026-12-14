@@ -21,6 +21,7 @@ import {
   buildWithdrawalTable,
   governmentBenefitsLabel,
   minimumWithdrawalLabel,
+  returnScenarioNote,
   taxTreatmentLegend,
 } from '../utils/export/tables';
 import {
@@ -35,6 +36,7 @@ import type { ExportTable } from '../utils/export/types';
 import { formatCompactCurrency } from '../utils/format';
 import { getCountryDefaultPlan } from '../utils/defaultPlan';
 import { applyReturnScenario } from '../utils/returnScenarios';
+import { withEmployerSubAccounts } from '../utils/employerSubAccounts';
 
 // Test utilities
 let passedTests = 0;
@@ -1021,6 +1023,49 @@ function testReturnScenarioExports(): void {
   );
 }
 
+function testPrintReportInputs(): void {
+  section('PRINT REPORT INPUTS');
+
+  const view = applyReturnScenario(testAccounts, testAssumptions, 'conservative');
+  assertEqual(
+    returnScenarioNote(view.assumptions),
+    'Conservative: every return 2 points lower than entered (already included in the rates shown)',
+    'The scenario note says the shift is already in the rates shown'
+  );
+  assertEqual(returnScenarioNote(testAssumptions), null, 'Returns as entered need no note');
+
+  const roth401k: Account = {
+    id: 'acc-roth401k',
+    name: 'Roth 401(k)',
+    type: 'roth_401k',
+    balance: 50000,
+    annualContribution: 10000,
+    contributionGrowthRate: 0,
+    returnRate: 0.07,
+    employerMatchPercent: 0.5,
+    employerMatchLimit: 3000,
+  };
+  const shown = withEmployerSubAccounts([roth401k]);
+  const shownAccumulation = calculateAccumulation(shown, testProfile, usConfig);
+  const accountsTable = buildAccountsTable(shown, meta, shownAccumulation);
+  assertEqual(accountsTable.rows.length, 2, 'The generated employer balance is listed');
+  assertEqual(accountsTable.rows[0].type, 'Roth 401(k)', 'The entered account keeps its type');
+  assertEqual(
+    accountsTable.rows[1].type,
+    'Generated: Roth 401(k)’s employer money, pre-tax',
+    'The generated balance is marked as generated, naming its account'
+  );
+
+  const ca = getCountryDefaultPlan('CA');
+  assert(
+    !('filingStatus' in ca.profile) && !('stateTaxRate' in ca.profile),
+    'A Canadian default plan carries no US filing status or state tax rate'
+  );
+  const us = getCountryDefaultPlan('US');
+  assertEqual(us.profile.filingStatus, 'married_filing_jointly', 'The US default keeps its filing status');
+  assertEqual(us.profile.stateTaxRate, 0.05, 'The US default keeps its state tax rate');
+}
+
 function testScenarioValidation(): void {
   section('SCENARIO VALIDATION');
 
@@ -1403,6 +1448,7 @@ function runAllTests(): void {
   testScenarioSalaryFields();
   testScenarioSpendingFields();
   testReturnScenarioExports();
+  testPrintReportInputs();
   testScenarioValueValidation();
   testScenarioCountrySwitch();
   testCountryDefaultPlan();

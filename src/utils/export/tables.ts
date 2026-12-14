@@ -12,6 +12,7 @@ import {
 } from '../../types';
 import type { CountryCode, CountryConfig } from '../../countries';
 import { inflationFactor } from './realDollars';
+import { RETURN_SCENARIO_LABELS, describeAdjustment } from '../returnScenarios';
 import type { ExportColumn, ExportMeta, ExportRow, ExportTable } from './types';
 
 export type AccumulationTableId = 'summary' | 'balances' | 'contributions';
@@ -78,6 +79,18 @@ export function taxTreatmentLegend(
     const [name, detail] = TREATMENT_WORDS[config.code][treatment];
     return { treatment, label: withdrawal && detail ? `${name} (${detail})` : name };
   });
+}
+
+/**
+ * Says which return scenario a set of results shows, or null for returns as
+ * entered. Every rate an export prints is already shifted, so the note says so.
+ */
+export function returnScenarioNote(assumptions: Assumptions): string | null {
+  const applied = assumptions.appliedReturnScenario;
+  if (!applied) return null;
+  return `${RETURN_SCENARIO_LABELS[applied.scenario]}: ${describeAdjustment(
+    applied.adjustment
+  ).toLowerCase()} than entered (already included in the rates shown)`;
 }
 
 export function buildExportMeta(
@@ -600,12 +613,20 @@ export function buildAccountsTable(
 ): ExportTable {
   const firstYear = accumulation?.yearlyBalances[0];
   const rows: ExportRow[] = accounts.map(account => {
+    // The pre-tax balance generated for a Roth 401(k)'s employer money is not
+    // an account the user entered; say so rather than list it like one.
+    const parent = account.employerFundsFor
+      ? accounts.find(other => other.id === account.employerFundsFor)
+      : undefined;
+    const typeLabel = account.employerFundsFor
+      ? `Generated: ${parent ? `${parent.name}’s` : 'Roth 401(k)'} employer money, pre-tax`
+      : getAccountTypeLabel(account.type);
     const percentOfPay =
       account.contributionMode === 'salaryPercent' &&
       ((firstYear?.salary ?? 0) > 0 || (account.salary ?? 0) > 0);
     return {
       name: account.name,
-      type: `${getAccountTypeLabel(account.type)}${account.spouse ? ', spouse’s' : ''}`,
+      type: `${typeLabel}${account.spouse ? ', spouse’s' : ''}`,
       ownSalary: account.salary && account.salary > 0 ? account.salary : null,
       contributionEndAge: account.contributionEndAge ?? null,
       balance: account.balance,

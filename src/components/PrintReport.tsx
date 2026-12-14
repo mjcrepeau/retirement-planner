@@ -6,7 +6,7 @@ import {
   Profile,
   RetirementResult,
 } from '../types';
-import type { CountryCode } from '../countries';
+import { getCountryConfig, type CountryCode } from '../countries';
 import { TAX_DATA_YEAR } from '../utils/constants';
 import {
   buildAccountsTable,
@@ -15,6 +15,7 @@ import {
   buildIncomeStreamsTable,
   buildWithdrawalTable,
   formatCell,
+  returnScenarioNote,
 } from '../utils/export';
 import type { ExportTable } from '../utils/export';
 import { SummaryCards } from './SummaryCards';
@@ -24,7 +25,6 @@ import { ChartComposition } from './ChartComposition';
 import { ChartDrawdown } from './ChartDrawdown';
 import { ChartIncome } from './ChartIncome';
 import { ChartTax } from './ChartTax';
-import { RETURN_SCENARIO_LABELS, describeAdjustment } from '../utils/returnScenarios';
 
 interface PrintReportProps {
   accounts: Account[];
@@ -129,6 +129,10 @@ export function PrintReport({
 }: PrintReportProps) {
   const meta = buildExportMeta(profile, assumptions, country, generatedAt);
   const percent = (value: number) => `${(value * 100).toFixed(1)}%`;
+  const scenarioNote = returnScenarioNote(assumptions);
+  const provinceName =
+    getCountryConfig(country).getRegions().find(region => region.code === profile.region)?.name ??
+    profile.region;
 
   const dateLabel = generatedAt.toLocaleDateString(country === 'CA' ? 'en-CA' : 'en-US', {
     year: 'numeric',
@@ -169,26 +173,30 @@ export function PrintReport({
             <Field label="Retirement age" value={String(profile.retirementAge)} />
             <Field label="Life expectancy" value={String(profile.lifeExpectancy)} />
             {/* US state tax is a flat rate the user enters; `region` is an
-                unused default there, so print the rate the engine applies. */}
+                unused default there, so print the rate the engine applies.
+                Filing status is US only (a Canadian plan may still carry the
+                old US default). */}
             {country === 'CA' ? (
               <>
-                <Field label="Province" value={profile.region} />
+                <Field label="Province" value={provinceName} />
                 {profile.incomeSplitting && (
                   <Field label="Taxed as" value="A couple, splitting income" />
                 )}
               </>
             ) : (
-              <Field label="State tax rate" value={percent(profile.stateTaxRate ?? 0)} />
-            )}
-            {profile.filingStatus && (
-              <Field
-                label="Filing status"
-                value={
-                  profile.filingStatus === 'married_filing_jointly'
-                    ? 'Married filing jointly'
-                    : 'Single'
-                }
-              />
+              <>
+                <Field label="State tax rate" value={percent(profile.stateTaxRate ?? 0)} />
+                {profile.filingStatus && (
+                  <Field
+                    label="Filing status"
+                    value={
+                      profile.filingStatus === 'married_filing_jointly'
+                        ? 'Married filing jointly'
+                        : 'Single'
+                    }
+                  />
+                )}
+              </>
             )}
           </div>
           <div>
@@ -217,14 +225,13 @@ export function PrintReport({
               label="Retirement return"
               value={percent(assumptions.retirementReturnRate)}
             />
-            {assumptions.appliedReturnScenario && (
-              <Field
-                label="Return scenario"
-                value={`${RETURN_SCENARIO_LABELS[assumptions.appliedReturnScenario.scenario]} (${describeAdjustment(assumptions.appliedReturnScenario.adjustment).toLowerCase()})`}
-              />
-            )}
           </div>
         </div>
+        {scenarioNote && (
+          <p className="text-sm text-gray-700 mb-6">
+            <span className="font-semibold">Return scenario:</span> {scenarioNote}.
+          </p>
+        )}
 
         <PrintTable table={buildAccountsTable(accounts, meta, accumulation)} />
         {incomeStreams.length > 0 && (
