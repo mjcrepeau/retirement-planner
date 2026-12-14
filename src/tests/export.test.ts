@@ -14,6 +14,7 @@ import { calculateWithdrawals } from '../utils/withdrawals';
 import { inflationFactor, presentValue } from '../utils/export/realDollars';
 import { csvFilename, toCsv } from '../utils/export/csv';
 import {
+  accumulationYearFlows,
   buildAccountsTable,
   buildAccumulationTable,
   buildExportMeta,
@@ -236,7 +237,7 @@ function testCsvStructure(): void {
   const { header, body, metaLines } = splitCsv(csv);
   assertEqual(
     header,
-    'Age,Year,Total Balance,Total Balance (Real),Year Growth,Total Contributions,Total Contributions (Real),Inflation Factor',
+    'Age,Year,Total Balance,Total Balance (Real),Total Contributions,Total Contributions (Real),Investment Growth,Inflation Factor',
     'Header row is the first line, so spreadsheets auto-detect it'
   );
   assertEqual(
@@ -287,7 +288,8 @@ function testCsvNumbersAreRaw(): void {
     1,
     'Year 0 total balance matches the starting balances'
   );
-  assertEqual(firstRow[4], '', 'Year 0 growth is blank rather than a bogus zero');
+  const lastRow = body[body.length - 1].split(',');
+  assertEqual(lastRow[6], '', 'The retirement-age row has no growth year, so it is blank rather than a bogus zero');
 }
 
 /** Parse a simple (unquoted) CSV data block into rows keyed by header label. */
@@ -472,6 +474,51 @@ function testFooterTotals(): void {
     1,
     'Lifetime contributions (with match) equal the balance they added'
   );
+}
+
+function testInvestmentGrowth(): void {
+  section('ACCUMULATION INVESTMENT GROWTH');
+
+  const simple: Account[] = [
+    {
+      id: 'acc-simple',
+      name: 'Brokerage',
+      type: 'taxable',
+      balance: 100000,
+      annualContribution: 10000,
+      contributionGrowthRate: 0,
+      returnRate: 0.07,
+    },
+  ];
+  const simpleAccumulation = calculateAccumulation(simple, testProfile, usConfig);
+  const table = buildAccumulationTable('summary', simple, simpleAccumulation, meta);
+  assertApprox(table.rows[0].growth as number, 7000, 0.01, 'Year one grows $7,000 (7% of $100k)');
+  assertApprox(
+    table.rows[1].growth as number,
+    8190,
+    0.01,
+    'Year two grows $8,190 (7% of $117k), not counting the $10k contribution'
+  );
+  assertEqual(table.rows[0].totalContributions, 10000, 'Contributions are the row’s own year');
+
+  // On every row: balance + contributions + growth = next row's balance.
+  const flows = accumulationYearFlows(testAccounts, accumulation);
+  const balances = accumulation.yearlyBalances;
+  let worst = 0;
+  flows.forEach((flow, index) => {
+    if (flow.growth === null) return;
+    worst = Math.max(
+      worst,
+      Math.abs(balances[index].totalBalance + flow.contributions + flow.growth - balances[index + 1].totalBalance)
+    );
+  });
+  assert(worst < 0.001, 'Balance + contributions + growth equals the next row’s balance on every row');
+  assertEqual(flows[flows.length - 1].growth, null, 'The final retirement-age row has no growth');
+
+  // The CSV carries the same numbers.
+  const records = csvRecords(toCsv(table));
+  assertEqual(records[1]['Investment Growth'], '8190', 'The CSV shows the same growth');
+  assertEqual(records[records.length - 1]['Investment Growth'], '', 'The CSV leaves the last growth blank');
 }
 
 function testEmployerMatchColumns(): void {
@@ -1310,6 +1357,7 @@ function runAllTests(): void {
   testRealColumnsMatchNominal();
   testTableCoverage();
   testFooterTotals();
+  testInvestmentGrowth();
   testEmployerMatchColumns();
   testRegionalTaxLabel();
   testScenarioRoundTrip();

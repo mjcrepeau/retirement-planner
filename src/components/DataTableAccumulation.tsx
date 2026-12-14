@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Account, AccumulationResult, Assumptions, Profile, getTaxTreatment } from '../types';
 import { useCountry } from '../contexts/CountryContext';
-import { buildAccumulationTable, buildExportMeta } from '../utils/export';
+import { accumulationYearFlows, buildAccumulationTable, buildExportMeta } from '../utils/export';
 import { CsvDownloadButton } from './CsvDownloadButton';
 import { Figure } from './Figure';
 import { SegmentedControl } from './SegmentedControl';
@@ -72,6 +72,8 @@ export function DataTableAccumulation({
 
   if (!result.yearlyBalances.length) return null;
 
+  const flows = accumulationYearFlows(accounts, result);
+
   const buildCsvTable = () =>
     buildAccumulationTable(
       viewMode,
@@ -137,44 +139,45 @@ export function DataTableAccumulation({
           className="fade-in overflow-x-auto"
         >
           {viewMode === 'summary' && (
-            <table className={TABLE}>
-              <thead>
-                <tr>
-                  <th className={TH_AGE}>Age</th>
-                  <th className={`${TH} text-left text-ink-2`}>Year</th>
-                  <th className={`${TH} text-right text-ink-2`}>Total balance</th>
-                  <th className={`${TH} text-right text-ink-2`}>Year growth</th>
-                  <th className={`${TH} text-right text-ink-2`}>Total contributions</th>
-                </tr>
-              </thead>
-              <tbody className={TBODY}>
-                {result.yearlyBalances.map((yearData, index) => {
-                  const prevBalance = index > 0 ? result.yearlyBalances[index - 1].totalBalance : yearData.totalBalance;
-                  const totalContrib = accounts.reduce(
-                    (sum, acc) =>
-                      sum +
-                      (yearData.contributions[acc.id] || 0) +
-                      (yearData.employerContributions[acc.id] || 0),
-                    0
-                  );
-                  const growth = yearData.totalBalance - prevBalance;
-
-                  return (
-                    <tr key={yearData.age} className={ROW}>
-                      <td className={TD_AGE}>{yearData.age}</td>
-                      <td className={`${TD} text-left text-ink-2`}>{yearData.year}</td>
-                      <td className={`${TD} text-right text-ink`}>{formatCurrency(yearData.totalBalance)}</td>
-                      <td className={`${TD} text-right ${growth >= 0 ? 'text-good' : 'text-bad'}`}>
-                        {index === 0 ? '–' : (growth >= 0 ? '+' : '') + formatCurrency(growth)}
-                      </td>
-                      <td className={`${TD} text-right text-ink-2`}>
-                        {formatCurrency(totalContrib)}
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
+            <>
+              <table className={TABLE}>
+                <thead>
+                  <tr>
+                    <th className={TH_AGE}>Age</th>
+                    <th className={`${TH} text-left text-ink-2`}>Year</th>
+                    <th className={`${TH} text-right text-ink-2`}>Total balance</th>
+                    <th className={`${TH} text-right text-ink-2`}>Contributions</th>
+                    <th className={`${TH} text-right text-ink-2`}>Investment growth</th>
+                  </tr>
+                </thead>
+                <tbody className={TBODY}>
+                  {result.yearlyBalances.map((yearData, index) => {
+                    const { contributions, growth } = flows[index];
+                    return (
+                      <tr key={yearData.age} className={ROW}>
+                        <td className={TD_AGE}>{yearData.age}</td>
+                        <td className={`${TD} text-left text-ink-2`}>{yearData.year}</td>
+                        <td className={`${TD} text-right text-ink`}>{formatCurrency(yearData.totalBalance)}</td>
+                        <td className={`${TD} text-right text-ink-2`}>
+                          {formatCurrency(contributions)}
+                        </td>
+                        <td
+                          className={`${TD} text-right ${
+                            growth === null ? 'text-ink-3' : growth >= 0 ? 'text-good' : 'text-bad'
+                          }`}
+                        >
+                          {growth === null ? '–' : (growth >= 0 ? '+' : '') + formatCurrency(growth)}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+              <p className="text-caption text-ink-2 mt-2 max-w-[72ch]">
+                Contributions and investment growth are for the year starting at each age; with
+                the balance, they make the next row’s balance.
+              </p>
+            </>
           )}
 
           {viewMode === 'balances' && (

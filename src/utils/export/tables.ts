@@ -65,6 +65,43 @@ const FACTOR_COLUMN: ExportColumn = {
 // Accumulation phase
 // ---------------------------------------------------------------------------
 
+export interface AccumulationYearFlow {
+  /** Your and employer contributions for the year starting at this age. */
+  contributions: number;
+  /**
+   * Investment growth over the same year, or null on the last (retirement-age)
+   * row, which has no next balance. Balance + contributions + growth is the
+   * next row's balance.
+   */
+  growth: number | null;
+}
+
+/**
+ * What changes a row's balance into the next row's: the year's contributions
+ * (which land in the next balance; see YearlyAccountBalance) and the rest,
+ * investment growth. Shared by the on-screen table and the CSV.
+ */
+export function accumulationYearFlows(
+  accounts: Account[],
+  result: AccumulationResult
+): AccumulationYearFlow[] {
+  const years = result.yearlyBalances;
+  return years.map((yearData, index) => {
+    const contributions = accounts.reduce(
+      (sum, account) =>
+        sum +
+        (yearData.contributions[account.id] || 0) +
+        (yearData.employerContributions[account.id] || 0),
+      0
+    );
+    const next = years[index + 1];
+    return {
+      contributions,
+      growth: next ? next.totalBalance - yearData.totalBalance - contributions : null,
+    };
+  });
+}
+
 export function buildAccumulationTable(
   tableId: AccumulationTableId,
   accounts: Account[],
@@ -76,16 +113,9 @@ export function buildAccumulationTable(
   const factorFor = (age: number) => inflationFactor(age - currentAge, inflationRate);
 
   if (tableId === 'summary') {
+    const flows = accumulationYearFlows(accounts, result);
     const rows: ExportRow[] = result.yearlyBalances.map((yearData, index) => {
-      const previousBalance =
-        index > 0 ? result.yearlyBalances[index - 1].totalBalance : yearData.totalBalance;
-      const totalContributions = accounts.reduce(
-        (sum, account) =>
-          sum +
-          (yearData.contributions[account.id] || 0) +
-          (yearData.employerContributions[account.id] || 0),
-        0
-      );
+      const { contributions: totalContributions, growth } = flows[index];
       const factor = factorFor(yearData.age);
 
       return {
@@ -93,9 +123,9 @@ export function buildAccumulationTable(
         year: yearData.year,
         totalBalance: yearData.totalBalance,
         totalBalanceReal: yearData.totalBalance / factor,
-        growth: index === 0 ? null : yearData.totalBalance - previousBalance,
         totalContributions,
         totalContributionsReal: totalContributions / factor,
+        growth,
         inflationFactor: factor,
       };
     });
@@ -107,13 +137,13 @@ export function buildAccumulationTable(
         ...AGE_COLUMNS,
         { key: 'totalBalance', label: 'Total Balance', type: 'currency' },
         { key: 'totalBalanceReal', label: 'Total Balance (Real)', type: 'currency' },
-        { key: 'growth', label: 'Year Growth', type: 'currency' },
         { key: 'totalContributions', label: 'Total Contributions', type: 'currency' },
         {
           key: 'totalContributionsReal',
           label: 'Total Contributions (Real)',
           type: 'currency',
         },
+        { key: 'growth', label: 'Investment Growth', type: 'currency' },
         FACTOR_COLUMN,
       ],
       rows,
