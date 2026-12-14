@@ -288,6 +288,69 @@ function testCsvNumbersAreRaw(): void {
   assertEqual(firstRow[4], '', 'Year 0 growth is blank rather than a bogus zero');
 }
 
+/** Parse a simple (unquoted) CSV data block into rows keyed by header label. */
+function csvRecords(csv: string): Record<string, string>[] {
+  const { header, body } = splitCsv(csv);
+  const labels = header.split(',');
+  return body.map(line => {
+    const fields = line.split(',');
+    return Object.fromEntries(labels.map((label, index) => [label, fields[index]]));
+  });
+}
+
+function testCsvKeepsRatePrecision(): void {
+  section('CSV PRECISION BY COLUMN TYPE');
+
+  const summary = toCsv(buildAccumulationTable('summary', testAccounts, accumulation, meta));
+  const records = csvRecords(summary);
+  const last = records[records.length - 1];
+  assert(
+    last['Inflation Factor'].split('.')[1]?.length > 2,
+    `Inflation Factor keeps more than 2 decimals (${last['Inflation Factor']})`
+  );
+  let worst = 0;
+  records.forEach(record => {
+    const derived = Number(record['Total Balance']) / Number(record['Inflation Factor']);
+    worst = Math.max(worst, Math.abs(derived - Number(record['Total Balance (Real)'])));
+  });
+  assert(
+    worst < 0.01,
+    `Exported nominal ÷ exported factor reproduces the exported Real column (worst ${worst.toFixed(4)})`
+  );
+  assert(
+    records.every(record => (record['Total Balance'].split('.')[1]?.length ?? 0) <= 2),
+    'Currency columns round to cents'
+  );
+
+  const taxes = csvRecords(
+    toCsv(buildWithdrawalTable('taxes', testAccounts, retirement, testIncomeStreams, meta))
+  );
+  const taxedRow = taxes.find(record => Number(record['Effective Rate']) > 0)!;
+  assertApprox(
+    Number(taxedRow['Effective Rate']),
+    Number(taxedRow['Total Tax']) / Number(taxedRow['Gross Income']),
+    0.000001,
+    'Effective Rate keeps its precision (not rounded to whole percent)'
+  );
+
+  const tiny: ExportTable = {
+    id: 'test',
+    title: 'Test',
+    columns: [
+      { key: 'a', label: 'A', type: 'factor' },
+      { key: 'b', label: 'B', type: 'number' },
+      { key: 'c', label: 'C', type: 'currency' },
+    ],
+    rows: [{ a: 1e-12, b: 1e22, c: -0.001 }],
+    meta,
+  };
+  assertEqual(
+    splitCsv(toCsv(tiny)).body[0],
+    '0,10000000000000000000000,0',
+    'Numbers never use scientific notation and never print -0'
+  );
+}
+
 function testRealColumnsMatchNominal(): void {
   section('REAL COLUMNS');
 
@@ -1064,6 +1127,7 @@ function runAllTests(): void {
   testCsvEscaping();
   testCsvStructure();
   testCsvNumbersAreRaw();
+  testCsvKeepsRatePrecision();
   testRealColumnsMatchNominal();
   testTableCoverage();
   testFooterTotals();

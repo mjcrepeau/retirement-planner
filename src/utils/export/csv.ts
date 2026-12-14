@@ -1,4 +1,4 @@
-import type { ExportCell, ExportMeta, ExportTable } from './types';
+import type { ExportCell, ExportColumnType, ExportMeta, ExportTable } from './types';
 import { RETURN_SCENARIO_LABELS, describeAdjustment } from '../returnScenarios';
 
 const CRLF = '\r\n';
@@ -15,13 +15,27 @@ const NEEDS_QUOTES = /[",\r\n]/;
  */
 const FORMULA_PREFIX = /^[=+@\t\r]/;
 
-function escapeField(value: ExportCell | undefined): string {
+/**
+ * Plain decimal notation (never scientific), no grouping. Currency rounds to
+ * cents; rates, factors and other numbers keep 10 decimals, which trims
+ * float noise but is enough for the "Real = Nominal ÷ Inflation Factor" note
+ * to reproduce the Real columns to the cent (6 would miss on a $5M balance).
+ */
+const CENTS = new Intl.NumberFormat('en-US', { useGrouping: false, maximumFractionDigits: 2 });
+const PRECISE = new Intl.NumberFormat('en-US', { useGrouping: false, maximumFractionDigits: 10 });
+
+function formatNumber(value: number, type: ExportColumnType | undefined): string {
+  const text = (type === 'currency' ? CENTS : PRECISE).format(value);
+  // A tiny negative rounds to "-0".
+  return text === '-0' ? '0' : text;
+}
+
+function escapeField(value: ExportCell | undefined, type?: ExportColumnType): string {
   if (value === null || value === undefined) return '';
 
   if (typeof value === 'number') {
     if (!Number.isFinite(value)) return '';
-    // Trim float noise without losing cents.
-    return String(Math.round(value * 100) / 100);
+    return formatNumber(value, type);
   }
 
   let text = value;
@@ -34,8 +48,8 @@ function escapeField(value: ExportCell | undefined): string {
   return text;
 }
 
-function row(fields: (ExportCell | undefined)[]): string {
-  return fields.map(escapeField).join(',');
+function row(fields: (ExportCell | undefined)[], types?: ExportColumnType[]): string {
+  return fields.map((field, index) => escapeField(field, types?.[index])).join(',');
 }
 
 /**
@@ -68,10 +82,12 @@ function metaRows(title: string, meta: ExportMeta): string[] {
     ...(assumptions.spendingMode === 'amount'
       ? [
           row(['# Spending', 'Amount per year in today\'s dollars, after tax']),
-          row(['# Spending per year', assumptions.annualSpending ?? 0]),
+          row(['# Spending per year', assumptions.annualSpending ?? 0], ['text', 'currency']),
           ...[...(assumptions.spendingSteps ?? [])]
             .sort((a, b) => a.fromAge - b.fromAge)
-            .map(step => row([`# Spending from age ${step.fromAge}`, step.annualSpending])),
+            .map(step =>
+              row([`# Spending from age ${step.fromAge}`, step.annualSpending], ['text', 'currency'])
+            ),
         ]
       : [row(['# Safe withdrawal rate', pct(assumptions.safeWithdrawalRate)])]),
     row(['# Retirement return rate', pct(assumptions.retirementReturnRate)]),
@@ -103,14 +119,15 @@ const BOM = '\uFEFF';
 /** Serialize a table to RFC 4180 CSV with a UTF-8 BOM (so Excel reads accents). */
 export function toCsv(table: ExportTable): string {
   const keys = table.columns.map(column => column.key);
+  const types = table.columns.map(column => column.type);
 
   const lines = [
     row(table.columns.map(column => column.label)),
-    ...table.rows.map(dataRow => row(keys.map(key => dataRow[key]))),
+    ...table.rows.map(dataRow => row(keys.map(key => dataRow[key]), types)),
   ];
 
   if (table.footer) {
-    lines.push(row(keys.map(key => table.footer![key])));
+    lines.push(row(keys.map(key => table.footer![key]), types));
   }
 
   lines.push('', ...metaRows(table.title, table.meta));
