@@ -15,11 +15,19 @@ import {
   calculateStateTax,
   getStandardDeduction,
 } from './taxes';
-import { getRMDDivisor, getRMDStartAge, SHORTFALL_TOLERANCE } from './constants';
+import {
+  getRMDDivisor,
+  getRMDStartAge,
+  SHORTFALL_TOLERANCE,
+  TAX_DATA_YEAR,
+  currentCalendarYear,
+} from './constants';
+import { TAX_DATA_YEAR as CA_TAX_DATA_YEAR } from '../countries/canada/constants';
+import { taxIndexFactor } from './taxBrackets';
 import { getLowBracketFillTarget as getUSLowBracketFillTarget } from '../countries/usa/taxes';
 import type { CountryConfig } from '../countries';
 import { calculatePenalties, type AccountWithdrawal } from './penaltyCalculator';
-import { getDefaultWithdrawalAge, getMaxWithdrawalAge, birthYearFromAge } from './withdrawalDefaults';
+import { getDefaultWithdrawalAge, getMaxWithdrawalAge } from './withdrawalDefaults';
 import { calculateIncomeStreamBenefits } from './incomeStreams';
 import { spendingAtAge, spendsAmount } from './spending';
 import { effectiveRetirementAge } from './projections';
@@ -120,10 +128,13 @@ export function calculateWithdrawals(
   // today; everything below, account start-age defaults included, uses it.
   const profile: Profile = { ...planProfile, retirementAge: effectiveRetirementAge(planProfile) };
   const retirementYears = profile.lifeExpectancy - profile.retirementAge;
-  const currentYear = new Date().getFullYear();
+  const currentYear = currentCalendarYear();
   const retirementStartYear = currentYear + (profile.retirementAge - profile.currentAge);
-  // Birth year determines the RMD start age (US SECURE 2.0: 73 vs 75)
-  const birthYear = birthYearFromAge(profile.currentAge);
+  // Birth year determines the RMD start age (US SECURE 2.0: 73 vs 75).
+  // Estimated from today's age, as birthYearFromAge does.
+  const birthYear = currentYear - profile.currentAge;
+  // Tax tables are published for their own year, so they're indexed from it.
+  const taxDataYear = countryConfig?.code === 'CA' ? CA_TAX_DATA_YEAR : TAX_DATA_YEAR;
 
   // Initialize account states with final balances from accumulation
   const accountStates: AccountState[] = accounts.map(account => {
@@ -187,9 +198,13 @@ export function calculateWithdrawals(
     const age = profile.retirementAge + i;
     const year = retirementStartYear + i;
 
-    // Common inflation factor for this year
+    // Price level relative to today: scales spending, benefits and income
+    // streams, which are entered in today's dollars.
     const yearsFromNow = age - profile.currentAge;
     const inflationMultiplier = Math.pow(1 + assumptions.inflationRate, yearsFromNow);
+    // Tax brackets, deductions and the bracket-fill target are TAX_DATA_YEAR
+    // values, indexed to this calendar year.
+    const taxIndex = taxIndexFactor(year, assumptions.inflationRate, taxDataYear);
     if (spendingIsAfterTax) {
       targetSpending = spendingAtAge(assumptions, age) * inflationMultiplier;
     }
@@ -276,7 +291,7 @@ export function calculateWithdrawals(
         birthYear,
         countryConfig,
         nonPortfolioTaxableIncome,
-        inflationMultiplier
+        taxIndex
       );
 
       // Calculate early withdrawal penalties
@@ -325,12 +340,12 @@ export function calculateWithdrawals(
       if (countryConfig) {
         // Use the country's consolidated tax calculation, which handles
         // capital gains stacking, inclusion rates, and regional tax rules.
-        // Brackets/deductions are indexed by the year's inflation multiplier.
+        // Brackets/deductions are indexed from their tables' year.
         const taxes = countryConfig.calculateYearlyTaxes(
           ordinaryIncome,
           capitalGains,
           profile,
-          inflationMultiplier
+          taxIndex
         );
         federalTax = taxes.federalTax;
         stateTax = taxes.regionalTax;
@@ -341,11 +356,11 @@ export function calculateWithdrawals(
           ordinaryIncome,
           capitalGains,
           profile.filingStatus || 'single',
-          inflationMultiplier
+          taxIndex
         );
         stateTax = calculateStateTax(
           ordinaryIncome + capitalGains -
-            getStandardDeduction(profile.filingStatus || 'single') * inflationMultiplier,
+            getStandardDeduction(profile.filingStatus || 'single') * taxIndex,
           profile.stateTaxRate || 0
         );
         yearTaxableIncome = ordinaryIncome + capitalGains;
@@ -494,7 +509,7 @@ function performTaxOptimizedWithdrawal(
   birthYear: number,
   countryConfig?: CountryConfig,
   nonPortfolioTaxableIncome?: number,
-  inflationMultiplier: number = 1
+  taxIndex: number = 1
 ): WithdrawalResult {
   const result: WithdrawalResult = {
     total: 0,
@@ -572,13 +587,13 @@ function performTaxOptimizedWithdrawal(
 
   // Step 2: Fill up to the low tax bracket with additional traditional withdrawals
   // (country-specific target balances tax efficiency against future tax torpedo risk)
-  // The fill target is defined in current-year dollars, so index it by the
-  // year's inflation multiplier to match the (indexed) brackets it fills.
+  // The fill target is defined in TAX_DATA_YEAR dollars, so index it like
+  // the brackets it fills.
   const filingStatus = profile.filingStatus || 'single';
   const baseFillTarget = countryConfig
     ? countryConfig.getLowBracketFillTarget(filingStatus, profile)
     : getUSLowBracketFillTarget(filingStatus);
-  const targetOrdinaryIncome = baseFillTarget * inflationMultiplier;
+  const targetOrdinaryIncome = baseFillTarget * taxIndex;
   const currentOrdinaryIncome = result.traditionalWithdrawal +
     (nonPortfolioTaxableIncome || 0);
   const roomInBracket = Math.max(0, targetOrdinaryIncome - currentOrdinaryIncome);

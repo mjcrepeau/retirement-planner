@@ -7,7 +7,7 @@ import {
 } from '../types';
 import type { CountryConfig } from '../countries';
 import { calculateEmployerContribution, usesSalaryPercent } from './employerContributions';
-import { DEFAULT_SALARY_GROWTH } from './constants';
+import { DEFAULT_SALARY_GROWTH, currentCalendarYear } from './constants';
 
 /**
  * The age the withdrawal phase starts: the planned retirement age, or today's
@@ -69,7 +69,7 @@ export function calculateAccumulation(
   countryConfig: CountryConfig
 ): AccumulationResult {
   const yearsToRetirement = effectiveRetirementAge(profile) - profile.currentAge;
-  const currentYear = new Date().getFullYear();
+  const currentYear = currentCalendarYear();
 
   const balances: Record<string, number> = {};
   // Taxable accounts: track cost basis (starting basis + contributions) so

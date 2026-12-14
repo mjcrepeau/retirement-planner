@@ -53,6 +53,21 @@ export const DEFAULT_PROFILE = {
  */
 export const SHORTFALL_TOLERANCE = 1;
 
+let pinnedYear: number | null = null;
+
+/**
+ * The calendar year the plan starts in (today's year). Tests pin it with
+ * pinCurrentYear so results don't depend on the clock.
+ */
+export function currentCalendarYear(): number {
+  return pinnedYear ?? new Date().getFullYear();
+}
+
+/** Fix the year currentCalendarYear returns; null goes back to the clock. */
+export function pinCurrentYear(year: number | null): void {
+  pinnedYear = year;
+}
+
 /** Raise per year assumed when a salary is entered without one. */
 export const DEFAULT_SALARY_GROWTH = 0.03;
 

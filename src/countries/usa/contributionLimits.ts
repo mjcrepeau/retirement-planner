@@ -4,8 +4,8 @@ import { TAX_DATA_YEAR } from './constants';
 
 /**
  * IRS contribution limits for TAX_DATA_YEAR (2027: IRS Notice 2026-66 for
- * 401(k)/IRA, Rev. Proc. 2026-24 for HSA). Future years are indexed by the
- * assumed inflation rate, as the IRS indexes them (it also rounds them down
+ * 401(k)/IRA, Rev. Proc. 2026-24 for HSA). Other years are indexed from
+ * TAX_DATA_YEAR by the assumed inflation rate, as the IRS indexes them (it also rounds them down
  * to $500 or $100 steps, which this ignores). The HSA catch-up is fixed in
  * law and is not indexed.
  */
@@ -153,6 +153,9 @@ export function checkContributionLimits(
       const coverage: HsaCoverage = covered.some(a => a.hsaCoverage === 'family') ? 'family' : 'self';
 
       for (const year of years) {
+        // Limits are TAX_DATA_YEAR amounts indexed to the row's calendar
+        // year; the message deflates to today's dollars.
+        const limitFactor = Math.pow(1 + inflationRate, year.year - TAX_DATA_YEAR);
         const factor = Math.pow(1 + inflationRate, year.age - startAge);
         const nominal = covered.reduce(
           (sum, account) =>
@@ -163,7 +166,7 @@ export function checkContributionLimits(
         );
         if (nominal <= 0) continue;
         const nominalLimit =
-          limitAtAge(kind, year.age, coverage) * factor +
+          limitAtAge(kind, year.age, coverage) * limitFactor +
           (kind === 'hsa' ? hsaCatchUp(year.age) * people : 0);
         // A dollar of slack keeps contributions set exactly at the limit quiet.
         if (nominal > nominalLimit + 1) {

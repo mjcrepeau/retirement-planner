@@ -16,7 +16,7 @@ import {
   getStandardDeduction,
 } from '../utils/taxes';
 import { calculateTaxableSocialSecurity, calculateNetInvestmentIncomeTax } from '../countries/usa/taxes';
-import { getRMDDivisor } from '../utils/constants';
+import { getRMDDivisor, pinCurrentYear } from '../utils/constants';
 import { Account, Profile, Assumptions, IncomeStream, RetirementResult } from '../types';
 import { getCountryConfig } from '../countries';
 import {
@@ -53,6 +53,10 @@ import { parseNumberInput } from '../utils/parseNumber';
 
 // Get US config for tests
 const usConfig = getCountryConfig('US');
+
+// Results depend on the calendar year (tax tables are indexed from 2027), so
+// pin it rather than read the clock.
+pinCurrentYear(2026);
 
 // Test utilities
 let passedTests = 0;
@@ -2964,15 +2968,18 @@ function testContributionLimits(): void {
     '$6,000 is within the family HSA limit'
   );
 
-  // Limits rise with inflation, so a contribution growing at inflation stays within it.
+  // Limits rise with inflation, so a contribution growing at inflation stays
+  // within it. The plan starts in 2026, a year before the 2027 tables, so
+  // with 3% inflation this year's limit is $25,500 / 1.03.
+  const thisYearsLimit = 25500 / 1.03;
   const indexed = check(
-    [account('a', 'traditional_401k', 25500, { contributionGrowthRate: 0.03 })],
+    [account('a', 'traditional_401k', thisYearsLimit, { contributionGrowthRate: 0.03 })],
     { ...profile, currentAge: 30 },
     0.03
   );
   assert(indexed.length === 0, 'Contributions growing with inflation stay within indexed limits');
   const outgrows = check(
-    [account('a', 'traditional_401k', 25500, { contributionGrowthRate: 0.05 })],
+    [account('a', 'traditional_401k', thisYearsLimit, { contributionGrowthRate: 0.05 })],
     { ...profile, currentAge: 30 },
     0.03
   );
@@ -3630,6 +3637,49 @@ function testRMDFromLateStartAccounts(): void {
   );
 }
 
+function testTaxTableYear(): void {
+  section('TAX TABLES INDEXED FROM THEIR OWN YEAR');
+
+  // The tests pin today to 2026, a year before the 2027 tax tables. With 3%
+  // inflation, 2026's brackets are the 2027 ones divided by 1.03, and 2027's
+  // are the tables as published.
+  const traditional: Account = {
+    id: 'trad', name: '401(k)', type: 'traditional_401k', balance: 2000000,
+    annualContribution: 0, contributionGrowthRate: 0, returnRate: 0,
+  };
+  const profile: Profile = {
+    country: 'US', region: 'CA', currentAge: 65, retirementAge: 65, lifeExpectancy: 67,
+    filingStatus: 'single', stateTaxRate: 0,
+  };
+  const assumptions: Assumptions = { inflationRate: 0.03, safeWithdrawalRate: 0.04, retirementReturnRate: 0 };
+  const run = () => calculateWithdrawals(
+    [traditional], profile, assumptions, calculateAccumulation([traditional], profile, usConfig), usConfig, []
+  );
+  const [y2026, y2027] = run().yearlyWithdrawals;
+  assert(y2026.year === 2026 && y2027.year === 2027, 'Rows follow the pinned year');
+  assertApprox(y2026.federalTax, calculateTotalFederalTax(80000, 0, 'single', 1 / 1.03), 0.01, '2026 tax uses the 2027 brackets deflated one year');
+  assertApprox(y2027.federalTax, calculateTotalFederalTax(80000 * 1.03, 0, 'single', 1), 0.01, '2027 tax uses the 2027 brackets as published');
+
+  // The spending multiplier stays based on today: 2026 spends the
+  // withdrawal rate's amount, undeflated.
+  assertApprox(y2026.targetSpending, 80000, 0.01, 'Spending is in today’s dollars, not the tables’');
+
+  // Plans made in a later year index the tables further.
+  pinCurrentYear(2030);
+  const later = run().yearlyWithdrawals[0];
+  pinCurrentYear(2026);
+  assert(later.year === 2030, 'The first row is the pinned year');
+  assertApprox(later.federalTax, calculateTotalFederalTax(80000, 0, 'single', Math.pow(1.03, 3)), 0.01, '2030 tax indexes the 2027 brackets three years');
+
+  // Contribution limits are 2027 amounts too: $25,500 is 2027's 401(k)
+  // limit, so in 2026 (limit $25,500 / 1.03) it is over.
+  const saver: Account = { ...traditional, balance: 0, annualContribution: 25500 };
+  const working: Profile = { ...profile, currentAge: 45 };
+  const issues = checkContributionLimits([saver], calculateAccumulation([saver], working, usConfig), 0.03);
+  assert(issues.length === 1 && issues[0].firstAge === 45, '2027’s limit contributed in 2026 is over 2026’s limit');
+  assertApprox(issues[0].limit, 25500 / 1.03, 0.01, 'The limit shown is 2026’s, in today’s dollars');
+}
+
 function testRoth401kEmployerMoney(): void {
   section('ROTH 401(K) EMPLOYER MONEY');
 
@@ -4116,6 +4166,7 @@ function runAllTests(): void {
   testEarlyAccessOrder();
   testDepletionMeansShortfall();
   testRMDFromLateStartAccounts();
+  testTaxTableYear();
   testRoth401kEmployerMoney();
   testCoupleAccountSettings();
   testCanadianIncomeSplitting();
