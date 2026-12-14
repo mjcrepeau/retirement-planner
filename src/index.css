@@ -243,6 +243,18 @@ body {
   -moz-osx-font-smoothing: grayscale;
 }
 
+/* No double-tap-to-zoom on controls, so quick taps on neighbouring buttons
+   (tabs, key figures) each register as a click instead of being read as a
+   double-tap that swallows the second one. */
+button,
+a,
+label,
+select,
+summary,
+[role="tab"] {
+  touch-action: manipulation;
+}
+
 /* The page light lives on its own fixed layer rather than as a fixed body
    background: browsers (Safari especially) repaint a fixed background on every
    scroll and it lags the content, while a fixed layer is composited once and
@@ -490,6 +502,44 @@ body::before {
     animation: fade-in 240ms ease both;
   }
 
+  /* The toolbar's tab row. Below lg, where it has a row of its own, it folds
+     away while the page scrolls down (Layout sets data-collapsed on the
+     header): the row's grid track eases to 0fr while the strip fades and
+     lifts toward the title, and the glass behind the bar follows its height. */
+  .toolbar-tabs {
+    display: grid;
+    grid-template-rows: 1fr;
+    transition:
+      grid-template-rows 380ms cubic-bezier(0.2, 0.8, 0.2, 1),
+      opacity 260ms ease 60ms;
+  }
+
+  .toolbar-tabs > div {
+    min-height: 0;
+  }
+
+  .toolbar-tabs nav {
+    transition: transform 380ms cubic-bezier(0.2, 0.8, 0.2, 1);
+  }
+
+  @media (width < 64rem) {
+    .toolbar-tabs > div {
+      overflow: hidden;
+    }
+
+    .toolbar[data-collapsed] .toolbar-tabs {
+      grid-template-rows: 0fr;
+      opacity: 0;
+      transition:
+        grid-template-rows 380ms cubic-bezier(0.2, 0.8, 0.2, 1),
+        opacity 180ms ease;
+    }
+
+    .toolbar[data-collapsed] .toolbar-tabs nav {
+      transform: translateY(-10px) scale(0.97);
+    }
+  }
+
   /* Menus: always mounted, so they can scale and fade out as well as in.
      Visibility flips after the fade on close, taking the closed menu out of
      the tab order and the accessibility tree. */
@@ -713,10 +763,18 @@ body::before {
     box-shadow: var(--lens-shadow);
   }
 
+  /* touch-action: manipulation turns off double-tap-to-zoom on the strip.
+     Without it, iOS reads two quick taps on neighbouring options as a
+     double-tap and swallows the second click: the option lights up under the
+     finger but never gets selected. */
   .seg-option {
     position: relative;
     z-index: 1;
     padding: 0.375rem 0.875rem;
+    touch-action: manipulation;
+    -webkit-tap-highlight-color: transparent;
+    -webkit-user-select: none;
+    user-select: none;
     border-radius: 9999px;
     font-size: var(--text-ui);
     font-weight: 500;
@@ -727,8 +785,12 @@ body::before {
       transform 420ms cubic-bezier(0.3, 1.35, 0.5, 1);
   }
 
-  .seg-option:hover {
-    color: var(--ink);
+  /* Hover only where there is a real pointer: on touch, :hover sticks to the
+     last option tapped and reads as if it were selected. */
+  @media (hover: hover) {
+    .seg-option:hover {
+      color: var(--ink);
+    }
   }
 
   /* Inset, so the ring isn't clipped where the strip scrolls (below lg). */
