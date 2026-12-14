@@ -252,9 +252,10 @@ export function SummaryCards({
     0
   );
 
-  const avgAnnualPenalty = yearlyWithdrawals.length > 0
-    ? lifetimePenalties / yearlyWithdrawals.length
-    : 0;
+  // Averaged over the years that had a penalty, not every retirement year.
+  const penaltyYears = yearlyWithdrawals.filter(y => y.totalPenalties > 0).length;
+  const penaltyYearsText = penaltyYears === 1 ? 'the 1 year' : `the ${penaltyYears} years`;
+  const avgAnnualPenalty = penaltyYears > 0 ? lifetimePenalties / penaltyYears : 0;
 
   // "≈ $X today" note. Omitted when nominal and real round to the same value
   // (already retired, zero inflation), so figures don't repeat themselves.
@@ -446,15 +447,19 @@ export function SummaryCards({
           fullValue: formatCurrency(lifetimePenalties),
           value: formatCompactCurrency(lifetimePenalties),
           valueClassName: 'text-bad',
-          note: `Avg ${formatCompactCurrency(avgAnnualPenalty)} a year`,
+          note: penaltyYears === 1
+            ? 'In 1 year'
+            : `Avg ${formatCompactCurrency(avgAnnualPenalty)} a year in ${penaltyYearsText} with a penalty`,
           formula: 'Sum of all early withdrawal penalties across retirement years',
           details: (
             <>
               <p>Penalties on withdrawals from traditional accounts before age 59½.</p>
               <ul className="space-y-0.5 pl-3">
                 <li>Total penalties: {formatCurrency(lifetimePenalties)}</li>
-                <li>Average per year: {formatCurrency(avgAnnualPenalty)}</li>
-                <li>Years with penalties: {yearlyWithdrawals.filter(y => y.totalPenalties > 0).length}</li>
+                <li>Years with a penalty: {penaltyYears}</li>
+                {penaltyYears > 1 && (
+                  <li>Average a year in {penaltyYearsText} with a penalty: {formatCurrency(avgAnnualPenalty)}</li>
+                )}
               </ul>
               <p>Delaying retirement or drawing from penalty-free accounts first would reduce these costs.</p>
             </>
