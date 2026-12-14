@@ -1,4 +1,13 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useSyncExternalStore } from 'react';
+import { getStorageFailure, subscribeStorageFailure } from '../utils/storageWrite';
+
+/**
+ * The current save failure (see reportStorageFailure in utils/storageWrite),
+ * or null. Dismiss it with dismissStorageFailure.
+ */
+export function useStorageFailure(): string | null {
+  return useSyncExternalStore(subscribeStorageFailure, getStorageFailure, getStorageFailure);
+}
 
 export function useLocalStorage<T>(
   key: string,

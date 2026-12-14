@@ -5,13 +5,19 @@ import { createDefaultAccounts, getCountryDefaultPlan } from './utils/defaultPla
 import { STORAGE_KEYS } from './utils/storageKeys';
 import {
   buildScenario,
+  checkScenarioFileSize,
   downloadJson,
   parseScenario,
   scenarioFilename,
   type ScenarioFile,
 } from './utils/export';
 import { useRetirementCalc } from './hooks/useRetirementCalc';
-import { useLocalStorage } from './hooks/useLocalStorage';
+import { useLocalStorage, useStorageFailure } from './hooks/useLocalStorage';
+import {
+  dismissStorageFailure,
+  reportStorageFailure,
+  writeStorageEntries,
+} from './utils/storageWrite';
 import { useTheme } from './hooks/useTheme';
 import { CountryProvider, useCountry } from './contexts/CountryContext';
 import { type CountryCode, type CountryConfig } from './countries';
@@ -68,14 +74,34 @@ function withProfileCountry(
 }
 
 /**
- * Persist a country's default accounts, profile and income streams. Callers
- * reload afterwards so every hook and provider re-initializes from storage.
+ * A country's default plan as storage entries: the country, its default
+ * accounts, profile and income streams (assumptions carry over). Callers
+ * write them in one go and reload, so every hook and provider re-initializes
+ * from storage.
  */
-function writeCountryDefaultPlan(country: CountryCode): void {
+function countryDefaultPlanEntries(country: CountryCode): Record<string, string> {
   const plan = getCountryDefaultPlan(country);
-  localStorage.setItem(STORAGE_KEYS.accounts, JSON.stringify(plan.accounts));
-  localStorage.setItem(STORAGE_KEYS.profile, JSON.stringify(plan.profile));
-  localStorage.setItem(STORAGE_KEYS.incomeStreams, JSON.stringify(plan.incomeStreams));
+  return {
+    [STORAGE_KEYS.country]: country,
+    [STORAGE_KEYS.accounts]: JSON.stringify(plan.accounts),
+    [STORAGE_KEYS.profile]: JSON.stringify(plan.profile),
+    [STORAGE_KEYS.incomeStreams]: JSON.stringify(plan.incomeStreams),
+  };
+}
+
+/**
+ * Write the entries all or nothing, then reload. If the browser refuses, the
+ * old plan is left in place, and the failure is reported instead.
+ */
+function writePlanAndReload(entries: Record<string, string>): boolean {
+  const result = writeStorageEntries(localStorage, entries);
+  if (!result.ok) {
+    console.warn('Could not save the plan:', result.error);
+    reportStorageFailure();
+    return false;
+  }
+  window.location.reload();
+  return true;
 }
 
 type TabType = 'accumulation' | 'retirement' | 'summary' | 'methodology';
@@ -185,6 +211,9 @@ function AppContent() {
   // What the import dialogs keep showing while they animate closed.
   const shownImport = useRetained(pendingImport);
   const shownImportError = useRetained(importError);
+  // A save the browser refused (see utils/storageWrite).
+  const storageFailure = useStorageFailure();
+  const shownStorageFailure = useRetained(storageFailure);
   const [isPrinting, setIsPrinting] = useState(false);
   const printGeneratedAt = useRef(new Date());
 
@@ -251,10 +280,11 @@ function AppContent() {
     // Reset to the CURRENT country's defaults (the hooks' own reset values
     // are the US defaults). Write storage directly and reload, as country
     // switching and import do, so every hook re-initializes from it.
-    writeCountryDefaultPlan(country);
-    localStorage.setItem(STORAGE_KEYS.assumptions, JSON.stringify(DEFAULT_ASSUMPTIONS));
     setShowResetConfirm(false);
-    window.location.reload();
+    writePlanAndReload({
+      ...countryDefaultPlanEntries(country),
+      [STORAGE_KEYS.assumptions]: JSON.stringify(DEFAULT_ASSUMPTIONS),
+    });
   }, [country]);
 
   const cancelReset = useCallback(() => {
@@ -279,6 +309,14 @@ function AppContent() {
   }, [country, profile, accounts, incomeStreams, assumptions]);
 
   const handleLoadPlanFile = useCallback(async (file: File) => {
+    // Refuse a file too large to be a plan before reading it into memory.
+    const sizeError = checkScenarioFileSize(file.size);
+    if (sizeError) {
+      setPendingImport(null);
+      setImportError(sizeError);
+      return;
+    }
+
     let text: string;
     try {
       text = await file.text();
@@ -304,18 +342,23 @@ function AppContent() {
     // Write the whole persisted state at once, then reload. This is the same
     // approach country switching uses: it guarantees every provider and hook
     // re-initializes from the new data (including account normalization and
-    // the country config) rather than trying to sync state in place.
-    localStorage.setItem(STORAGE_KEYS.country, pendingImport.country);
-    localStorage.setItem(STORAGE_KEYS.profile, JSON.stringify(pendingImport.profile));
-    localStorage.setItem(STORAGE_KEYS.accounts, JSON.stringify(pendingImport.accounts));
-    localStorage.setItem(
-      STORAGE_KEYS.incomeStreams,
-      JSON.stringify(pendingImport.incomeStreams)
-    );
-    localStorage.setItem(
-      STORAGE_KEYS.assumptions,
-      JSON.stringify(pendingImport.assumptions)
-    );
+    // the country config) rather than trying to sync state in place. The
+    // write is all or nothing, so a full storage can't leave half a plan.
+    const result = writeStorageEntries(localStorage, {
+      [STORAGE_KEYS.country]: pendingImport.country,
+      [STORAGE_KEYS.profile]: JSON.stringify(pendingImport.profile),
+      [STORAGE_KEYS.accounts]: JSON.stringify(pendingImport.accounts),
+      [STORAGE_KEYS.incomeStreams]: JSON.stringify(pendingImport.incomeStreams),
+      [STORAGE_KEYS.assumptions]: JSON.stringify(pendingImport.assumptions),
+    });
+    if (!result.ok) {
+      console.warn('Could not save the loaded plan:', result.error);
+      setPendingImport(null);
+      setImportError(
+        "Your browser wouldn't store the plan. Its storage may be full, or turned off (some private windows do this)."
+      );
+      return;
+    }
 
     window.location.reload();
   }, [pendingImport]);
@@ -557,6 +600,15 @@ function AppContent() {
         </p>
       </Modal>
 
+      <Modal
+        open={storageFailure !== null}
+        title="Couldn't save your plan"
+        onClose={dismissStorageFailure}
+        actions={<button onClick={dismissStorageFailure} className="btn btn-primary">OK</button>}
+      >
+        <p className="text-ink">{shownStorageFailure}</p>
+      </Modal>
+
       <div className="grid grid-cols-1 lg:grid-cols-[22rem_minmax(0,1fr)] xl:grid-cols-[24rem_minmax(0,1fr)] gap-6 lg:gap-10 items-start">
         {/* Inputs: one glass panel floating over the page */}
         <aside className="glass rounded-[20px] p-1.5" aria-label="Plan inputs">
@@ -686,10 +738,9 @@ function AppContent() {
 // Wrapper component that provides the CountryProvider with reset callback
 function App() {
   const handleCountryChange = useCallback((newCountry: CountryCode) => {
-    // Reset accounts, profile and income streams to country-specific
-    // defaults (assumptions carry over), then reload to reinitialize.
-    writeCountryDefaultPlan(newCountry);
-    window.location.reload();
+    // Store the country with its default accounts, profile and income
+    // streams (assumptions carry over), then reload to reinitialize.
+    writePlanAndReload(countryDefaultPlanEntries(newCountry));
   }, []);
 
   return (

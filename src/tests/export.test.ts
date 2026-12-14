@@ -37,6 +37,7 @@ import { formatCompactCurrency } from '../utils/format';
 import { getCountryDefaultPlan } from '../utils/defaultPlan';
 import { applyReturnScenario } from '../utils/returnScenarios';
 import { withEmployerSubAccounts } from '../utils/employerSubAccounts';
+import { writeStorageEntries, type StorageLike } from '../utils/storageWrite';
 
 // Test utilities
 let passedTests = 0;
@@ -1669,6 +1670,47 @@ function testCompactCurrency(): void {
   assertEqual(formatCompactCurrency(-2500), '-$2.5k', 'Negative values keep their sign');
 }
 
+/** An in-memory Storage whose Nth setItem call (1-based) throws, like a full quota. */
+function fakeStorage(initial: Record<string, string>, failOnWrite?: number) {
+  const data = new Map(Object.entries(initial));
+  let writes = 0;
+  const storage: StorageLike = {
+    getItem: key => data.get(key) ?? null,
+    setItem: (key, value) => {
+      writes++;
+      if (writes === failOnWrite) throw new Error('QuotaExceededError');
+      data.set(key, value);
+    },
+    removeItem: key => {
+      data.delete(key);
+    },
+  };
+  return { storage, data };
+}
+
+function testStorageWriteRollback(): void {
+  section('STORAGE: ALL-OR-NOTHING PLAN WRITES');
+
+  const before = { a: 'old-a', b: 'old-b', c: 'old-c' };
+  const entries = { a: 'new-a', b: 'new-b', c: 'new-c', d: 'new-d' };
+
+  const ok = fakeStorage(before);
+  assert(writeStorageEntries(ok.storage, entries).ok, 'Writes succeed without a failure');
+  assertEqual(JSON.stringify(Object.fromEntries(ok.data)), JSON.stringify(entries), 'Every entry is written');
+
+  for (let n = 1; n <= 4; n++) {
+    const failing = fakeStorage(before, n);
+    const result = writeStorageEntries(failing.storage, entries);
+    assert(!result.ok && result.restored, `Failing on write ${n} reports the failure, restored`);
+    assertEqual(JSON.stringify(Object.fromEntries(failing.data)), JSON.stringify(before), `Failing on write ${n} leaves the old plan intact`);
+  }
+
+  // A key that didn't exist before is removed again, not left with the new value.
+  const fresh = fakeStorage({ a: 'old-a' }, 2);
+  writeStorageEntries(fresh.storage, { b: 'new-b', a: 'new-a' });
+  assertEqual(JSON.stringify(Object.fromEntries(fresh.data)), JSON.stringify({ a: 'old-a' }), 'A new key is removed on rollback');
+}
+
 function runAllTests(): void {
   console.log('\n' + '█'.repeat(60));
   console.log('EXPORT FEATURE TEST SUITE');
@@ -1701,6 +1743,7 @@ function runAllTests(): void {
   testScenarioCountrySwitch();
   testCountryDefaultPlan();
   testCompactCurrency();
+  testStorageWriteRollback();
 
   console.log('\n' + '='.repeat(60));
   console.log('TEST SUMMARY');
