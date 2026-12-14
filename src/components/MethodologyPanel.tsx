@@ -10,9 +10,12 @@ import {
   CAPITAL_GAINS_BRACKETS_MFJ,
   CAPITAL_GAINS_BRACKETS_SINGLE,
   RMD_TABLE,
+  SHORTFALL_TOLERANCE,
   getRMDStartAge,
 } from '../utils/constants';
+import { NIIT_RATE, NIIT_THRESHOLDS } from '../countries/usa/constants';
 import { birthYearFromAge } from '../utils/withdrawalDefaults';
+import { effectiveRetirementAge } from '../utils/projections';
 import { getLowBracketFillTarget } from '../countries/usa/taxes';
 import { sortedSpendingSteps, spendsAmount } from '../utils/spending';
 import { RETURN_SCENARIO_LABELS, describeAdjustment } from '../utils/returnScenarios';
@@ -22,12 +25,26 @@ import {
   FEDERAL_BASIC_PERSONAL_AMOUNT as CA_BASIC_PERSONAL,
   PROVINCIAL_TAX_BRACKETS,
   PROVINCIAL_BASIC_PERSONAL_AMOUNTS,
+  PROVINCIAL_INDEXATION,
+  PROVINCIAL_FIXED_THRESHOLDS,
+  QUEBEC_ABATEMENT_RATE,
   RRIF_MINIMUM_TABLE,
   RRIF_START_AGE,
   RRIF_FIRST_MINIMUM_AGE,
   CPP_MAX_MONTHLY,
+  CPP_START_AGE_MIN,
+  CPP_START_AGE_MAX,
+  CPP_START_AGE_DEFAULT,
+  CPP_EARLY_REDUCTION_RATE,
+  CPP_LATE_INCREASE_RATE,
   OAS_MAX_MONTHLY,
+  OAS_START_AGE_MIN,
+  OAS_START_AGE_MAX,
+  OAS_DEFERRAL_INCREASE_RATE,
+  OAS_AGE_75_INCREASE_AGE,
+  OAS_AGE_75_INCREASE_RATE,
   OAS_CLAWBACK_THRESHOLD,
+  OAS_CLAWBACK_RATE,
   CAPITAL_GAINS_INCLUSION_RATE_DEFAULT,
   CANADIAN_PROVINCES,
 } from '../countries/canada/constants';
@@ -47,6 +64,11 @@ function formatCurrency(value: number, currency: string = 'USD'): string {
 
 function formatPercent(value: number): string {
   return `${(value * 100).toFixed(1)}%`;
+}
+
+/** A rate with only the decimals it needs: 3.8%, 10%, 0.6%. */
+function formatRate(value: number): string {
+  return `${Number((value * 100).toFixed(2))}%`;
 }
 
 function formatBracketRange(min: number, max: number, currency: string = 'USD'): string {
@@ -193,7 +215,11 @@ export function MethodologyPanel({ profile, assumptions }: MethodologyPanelProps
   // US-specific values
   const isMarried = profile.filingStatus === 'married_filing_jointly';
   // SECURE 2.0: RMDs start at 73 for those born before 1960, 75 otherwise
-  const rmdStartAge = getRMDStartAge(birthYearFromAge(profile.currentAge));
+  // Birth year is estimated from today's age, so it can be a year off.
+  const estimatedBirthYear = birthYearFromAge(profile.currentAge);
+  const rmdStartAge = getRMDStartAge(estimatedBirthYear);
+  // An already-retired plan starts withdrawing today.
+  const retirementAge = effectiveRetirementAge(profile);
   const taxBrackets = isMarried ? TAX_BRACKETS_MFJ : TAX_BRACKETS_SINGLE;
   const standardDeduction = isMarried ? STANDARD_DEDUCTION_MFJ : STANDARD_DEDUCTION_SINGLE;
   const capitalGainsBrackets = isMarried ? CAPITAL_GAINS_BRACKETS_MFJ : CAPITAL_GAINS_BRACKETS_SINGLE;
@@ -207,6 +233,9 @@ export function MethodologyPanel({ profile, assumptions }: MethodologyPanelProps
   // personal amount is a credit, so it does not extend the bracket)
   const caBracketFillTarget = CA_FEDERAL_BRACKETS[0].max;
   const caLowestFederalRate = CA_FEDERAL_BRACKETS[0].rate;
+  const provinceIndexed = PROVINCIAL_INDEXATION[province] !== 'none';
+  const provinceFixedThresholds = PROVINCIAL_FIXED_THRESHOLDS[province] ?? [];
+  const niitThreshold = isMarried ? NIIT_THRESHOLDS.married_filing_jointly : NIIT_THRESHOLDS.single;
 
   const filingStatusLabel = isMarried ? 'married filing jointly' : 'single';
 
@@ -222,13 +251,13 @@ export function MethodologyPanel({ profile, assumptions }: MethodologyPanelProps
         <ol className="mt-3 list-decimal space-y-2 pl-5 marker:text-ink-2">
           <li className="pl-1">
             <strong className="font-semibold text-ink">Accumulation phase</strong> (age {profile.currentAge} to{' '}
-            {profile.retirementAge}): Projects account growth using compound interest, annual contributions,
-            contribution growth, and employer matching.
+            {retirementAge}): Projects account growth using compound interest, annual contributions,
+            contribution growth, and employer contributions.
           </li>
           <li className="pl-1">
-            <strong className="font-semibold text-ink">Withdrawal phase</strong> (age {profile.retirementAge} to{' '}
-            {profile.lifeExpectancy}): Simulates tax-optimized withdrawals to meet your spending needs while
-            minimizing lifetime taxes.
+            <strong className="font-semibold text-ink">Withdrawal phase</strong> (age {retirementAge} to{' '}
+            {profile.lifeExpectancy}): Simulates the withdrawals that meet your spending each year, drawing from
+            your accounts in a fixed, tax-aware order, and the tax they cause.
           </li>
         </ol>
         {isCanada && (
@@ -261,7 +290,7 @@ export function MethodologyPanel({ profile, assumptions }: MethodologyPanelProps
               ) : (
                 <Assumption label="Safe withdrawal rate" value={formatPercent(assumptions.safeWithdrawalRate)} />
               )}
-              <Assumption label="Retirement return rate" value={formatPercent(assumptions.retirementReturnRate)} />
+              <Assumption label="Return in retirement" value={formatPercent(assumptions.retirementReturnRate)} />
               {assumptions.appliedReturnScenario && (
                 <Assumption
                   label="Return scenario"
@@ -283,9 +312,9 @@ export function MethodologyPanel({ profile, assumptions }: MethodologyPanelProps
               {isCanada ? (
                 <>
                   <Assumption label="Province" value={provinceName} numeric={false} />
-                  <Assumption label="Federal basic personal" value={formatCurrency(CA_BASIC_PERSONAL, currency)} />
+                  <Assumption label="Federal basic personal amount" value={formatCurrency(CA_BASIC_PERSONAL, currency)} />
                   <Assumption
-                    label="Provincial basic personal"
+                    label="Provincial basic personal amount"
                     value={formatCurrency(provincialBasicAmount, currency)}
                   />
                 </>
@@ -325,13 +354,13 @@ export function MethodologyPanel({ profile, assumptions }: MethodologyPanelProps
             <p className="mt-2.5">
               Employer money goes into the same account as your contributions and is taxed like it, except on a
               Roth 401(k): there it goes into a separate pre-tax balance (shown as “employer (pre-tax)”), taxed on
-              withdrawal and subject to required minimum withdrawals, as in most plans, unless you choose Roth
-              employer contributions.
+              withdrawal and subject to required minimum distributions (RMDs), as in most plans, unless you choose
+              Roth employer contributions.
             </p>
           </Subsection>
 
           <Subsection title="Contribution growth">
-            <Formula>Next year contribution = this year contribution × (1 + growth rate)</Formula>
+            <Formula>Next year's contribution = this year's contribution × (1 + growth rate)</Formula>
             <p className="mt-2.5">
               A contribution entered in dollars grows at its own rate. One entered as a share of pay is that share
               of each year's salary, which grows by your raise each year.
@@ -341,7 +370,8 @@ export function MethodologyPanel({ profile, assumptions }: MethodologyPanelProps
           {!isCanada && (
             <Subsection title="Contribution limits">
               <p>
-                Each working year is checked against the {TAX_DATA_YEAR} IRS limits, which rise with inflation:
+                Each working year is checked against the {TAX_DATA_YEAR} IRS limits, indexed from {TAX_DATA_YEAR} to
+                that year with your inflation assumption:
                 401(k) deferrals across all your 401(k)s, total 401(k) additions from you and your employer, IRA
                 contributions across all your IRAs, and HSA contributions for your coverage, with catch-ups from
                 age 50 (higher at 60–63 for 401(k)s) and from 55 for HSAs. Contributions over a limit are flagged
@@ -370,66 +400,81 @@ export function MethodologyPanel({ profile, assumptions }: MethodologyPanelProps
       </Section>
 
       {/* Withdrawal strategy */}
-      <Section title="Tax-optimized withdrawal strategy">
+      <Section title="Tax-aware withdrawal order">
         <p>
-          The calculator uses a {isCanada ? '6' : '7'}-step withdrawal strategy designed to minimize lifetime taxes:
+          Each year the calculator draws from your accounts in the fixed order below. It is a common rule of thumb
+          for keeping taxes down, not an optimized plan: it does not search for the order or amounts that would
+          make lifetime taxes smallest.
         </p>
 
         {isCanada ? (
-          // Canadian withdrawal strategy
+          // Canadian withdrawal order
           <ol className="mt-5 space-y-4">
             <Step n={1} tone="pretax" title="RRIF minimum withdrawals">
-              Starting at age {RRIF_FIRST_MINIMUM_AGE} (the year after the RRSP converts to a RRIF at {RRIF_START_AGE}),
-              registered retirement accounts must take minimum withdrawals based on CRA tables.
+              RRSPs, employer RRSPs, FHSAs and LIRAs are modeled as converting to a RRIF (or LIF) in the year you
+              turn {RRIF_START_AGE}, so their first minimum is at {RRIF_FIRST_MINIMUM_AGE}. An account entered as a
+              RRIF or LIF is already one and owes a minimum every year. Each minimum is a share of the account's
+              balance set by CRA tables (see below).
             </Step>
-            <Step n={2} tone="pretax" title="Additional RRSP/RRIF withdrawals">
-              Additional withdrawals from registered accounts (RRSP, RRIF, LIRA, LIF, FHSA) to fill the first federal
-              tax bracket (up to {formatCurrency(caBracketFillTarget, currency)} total ordinary income, the top of the{' '}
-              {formatPercent(caLowestFederalRate)} bracket). The basic personal amount is a tax credit rather than a
-              deduction, so it does not extend the bracket.
+            <Step n={2} tone="pretax" title="Fill the first federal bracket">
+              Further withdrawals from registered accounts (RRSP, RRIF, LIRA, LIF, FHSA) until taxable income
+              reaches {formatCurrency(caBracketFillTarget, currency)}, the top of the{' '}
+              {formatPercent(caLowestFederalRate)} bracket in {CA_TAX_DATA_YEAR} dollars, indexed to each year with
+              your inflation assumption{profile.incomeSplitting ? ', and twice that for a couple taxed together' : ''}.
+              CPP, OAS and taxable income streams count toward it. The basic personal amount is a tax credit
+              rather than a deduction, so it does not extend the bracket. It only draws what the year's spending
+              still needs: nothing is withdrawn beyond spending.
             </Step>
             <Step n={3} tone="roth" title="TFSA accounts">
               Tax-free withdrawals for remaining spending needs.
             </Step>
             <Step n={4} tone="taxable" title="Non-registered accounts">
-              Capital gains taxed at a flat {formatPercent(CAPITAL_GAINS_INCLUSION_RATE_DEFAULT)} inclusion rate.
+              Only the gains portion is taxed, at a {formatPercent(CAPITAL_GAINS_INCLUSION_RATE_DEFAULT)} inclusion
+              rate.
             </Step>
-            <Step n={5} tone="neutral" title="Additional registered">
-              If more is needed, withdraws from registered accounts at higher tax brackets.
+            <Step n={5} tone="neutral" title="More from registered accounts">
+              If more is needed, further withdrawals from registered accounts, taxed at higher brackets.
             </Step>
             <Step n={6} tone="bad" title="Early access (fallback)">
-              If every available account is exhausted and spending needs remain, the calculator withdraws from
-              accounts before their configured withdrawal start age. Canada has no early-withdrawal penalty, but this
-              can trigger withholding considerations not modeled here.
+              If every account you can draw from is empty and spending is still short, the calculator draws from
+              accounts before the withdrawal start age you set: TFSAs first, then non-registered, then registered
+              accounts. Canada has no early-withdrawal penalty; withholding tax is not modeled.
             </Step>
           </ol>
         ) : (
-          // US withdrawal strategy
+          // US withdrawal order
           <ol className="mt-5 space-y-4">
             <Step n={1} tone="pretax" title="Required minimum distributions (RMDs)">
-              Starting at age {rmdStartAge} (based on your birth year, per SECURE 2.0), traditional accounts must take
-              RMDs based on IRS life expectancy tables.
+              From age {rmdStartAge}, pre-tax accounts must pay out RMDs based on the IRS life expectancy table.
+              Under SECURE 2.0 they start at 73 if you were born before 1960 and at 75 if born in 1960 or later.
+              Your birth year is estimated from your current age ({estimatedBirthYear}) and can be a year off, so
+              if you were born in 1959 or 1960, check which applies.
             </Step>
-            <Step n={2} tone="pretax" title="Fill 12% tax bracket">
-              Additional traditional withdrawals to fill the 12% bracket (up to{' '}
-              {formatCurrency(getLowBracketFillTarget(profile.filingStatus))} total ordinary income).
+            <Step n={2} tone="pretax" title="Fill the 12% bracket">
+              Further pre-tax withdrawals until ordinary income reaches{' '}
+              {formatCurrency(getLowBracketFillTarget(profile.filingStatus))}, the standard deduction plus the top of
+              the 12% bracket in {TAX_DATA_YEAR} dollars, indexed to each year with your inflation assumption.
+              Social Security counts toward it at its 85% maximum taxable share, as an estimate, along with taxable
+              income streams. It only draws what the year's spending still needs: nothing is withdrawn beyond
+              spending, and there are no Roth conversions.
             </Step>
             <Step n={3} tone="roth" title="Roth accounts">
               Tax-free withdrawals for remaining spending needs.
             </Step>
             <Step n={4} tone="taxable" title="Taxable accounts">
-              Only gains portion is taxed at capital gains rates (often 0% or 15%).
+              Only the gains portion is taxed, at capital gains rates (often 0% or 15%).
             </Step>
             <Step n={5} tone="hsa" title="HSA accounts">
-              Used last; assumed tax-free for qualified medical expenses.
+              Used last; treated as tax-free, as if spent on qualified medical expenses.
             </Step>
-            <Step n={6} tone="neutral" title="Additional traditional">
-              If more is needed, withdraws from traditional accounts at higher tax brackets.
+            <Step n={6} tone="neutral" title="More from pre-tax accounts">
+              If more is needed, further pre-tax withdrawals, taxed at higher brackets.
             </Step>
             <Step n={7} tone="bad" title="Early access (fallback)">
-              If every available account is exhausted and spending needs remain, the calculator withdraws from
-              accounts before their configured withdrawal start age, incurring the 10% early-withdrawal penalty for
-              traditional accounts before age 59½.
+              If every account you can draw from is empty and spending is still short, the calculator draws from
+              accounts before the withdrawal start age you set. Accounts without a penalty go first (Roth, taxable,
+              HSA, then pre-tax accounts from age 59½); pre-tax accounts before 59½ go last, with the 10%
+              early-withdrawal penalty.
             </Step>
           </ol>
         )}
@@ -439,22 +484,36 @@ export function MethodologyPanel({ profile, assumptions }: MethodologyPanelProps
             <p>There are two ways to set it, under Economic assumptions:</p>
             <ul className={`${BULLETS} mt-2`}>
               <li>
-                <span className="font-medium text-ink">% of portfolio:</span> the first year's spending is the
-                portfolio at retirement × the safe withdrawal rate, then it rises with inflation. It is a pre-tax
-                target: taxes come out of it.
+                <span className="font-medium text-ink">A % of the portfolio:</span> the first year's spending is
+                the portfolio at retirement × the safe withdrawal rate, then it rises with inflation. It is your
+                total spending before tax: income streams and {isCanada ? 'CPP and OAS' : 'benefits'} count toward
+                it, the portfolio covers the rest, and taxes come out of it.
               </li>
               <li>
-                <span className="font-medium text-ink">Amount I'll spend:</span> what you spend after tax, in
-                today's dollars, rising with inflation and changing at the ages you set. Each year's withdrawal
-                covers the spending plus the tax the withdrawal itself causes, found by repeating the year with
-                the tax added until it settles.
+                <span className="font-medium text-ink">An amount I’ll spend:</span> what you spend after tax, in
+                today's dollars, rising with inflation and changing at the ages you set after retirement (a change
+                dated at or before your retirement age is ignored). Each year's withdrawal covers the spending plus
+                the year's tax, found by repeating the year with the tax added until it settles.
               </li>
             </ul>
-            <Formula>
-              {spendsAmount(assumptions)
-                ? 'Withdrawal = spending × inflation factor + tax on the withdrawal − income streams and benefits'
-                : `Annual withdrawal = portfolio at retirement × ${formatPercent(assumptions.safeWithdrawalRate)}`}
-            </Formula>
+            {spendsAmount(assumptions) ? (
+              <Formula>
+                Withdrawal = spending × inflation factor + the year's total tax (including tax on income streams and
+                benefits, and any early-withdrawal penalties) − income streams and benefits
+              </Formula>
+            ) : (
+              <div className="space-y-2">
+                <Formula>Spending = portfolio at retirement × {formatPercent(assumptions.safeWithdrawalRate)}</Formula>
+                <Formula>Withdrawals = spending − income streams and benefits</Formula>
+              </div>
+            )}
+            <p className="mt-2.5">
+              Within each year of retirement the withdrawals come out first; what is left then grows at the return
+              in retirement ({formatPercent(assumptions.retirementReturnRate)}), the same for every account.
+              {isCanada ? ' RRIF minimums' : ' RMDs'} larger than the year's spending are counted as that year's
+              income. The portfolio runs out in the first year it falls short of spending by more than{' '}
+              {formatCurrency(SHORTFALL_TOLERANCE, currency)}.
+            </p>
             <p className="mt-2.5">
               With an amount, the summary also shows the portfolio needed: the smallest portfolio, with the same
               mix of accounts, that covers every year to life expectancy. It is found by rerunning the retirement
@@ -470,32 +529,54 @@ export function MethodologyPanel({ profile, assumptions }: MethodologyPanelProps
           <Subsection title="Federal income tax">
             {isCanada ? (
               <>
-                <Formula>
-                  Federal tax = brackets(RRSP/RRIF withdrawals + CPP + OAS + taxable capital gains) − basic personal
-                  amount × {formatPercent(caLowestFederalRate)}
-                </Formula>
+                <div className="space-y-2">
+                  <Formula>
+                    Taxable income = registered account withdrawals + CPP + OAS + pensions and other taxable income
+                    streams + taxable capital gains
+                  </Formula>
+                  <Formula>
+                    Federal tax = brackets(taxable income) − basic personal amount × {formatPercent(caLowestFederalRate)}
+                  </Formula>
+                </div>
                 <p className="mt-2.5">
-                  CPP and OAS are 100% taxable. Progressive federal brackets are applied to taxable income, then the{' '}
+                  CPP and OAS are 100% taxable; US Social Security entered as an income stream counts at 85%, as the
+                  Canada–US tax treaty provides. Progressive federal brackets are applied to taxable income, then the{' '}
                   {formatCurrency(CA_BASIC_PERSONAL, currency)} basic personal amount is applied as a non-refundable
                   credit at the lowest rate (worth {formatCurrency(CA_BASIC_PERSONAL * caLowestFederalRate, currency)}).
+                  Brackets and the basic personal amount are {CA_TAX_DATA_YEAR} figures, indexed to each year with
+                  your inflation assumption. Quebec residents get the{' '}
+                  {formatRate(QUEBEC_ABATEMENT_RATE)} federal abatement.
                 </p>
                 <Formula>Taxed as a couple: tax = 2 × tax on half the household's taxable income</Formula>
                 <p className="mt-2.5">
                   With “Taxed as” set to a couple under Personal profile, federal and provincial tax are worked out
                   as two returns with half the income each, so each gets its own brackets and basic personal amount.
-                  The withdrawal strategy fills two first brackets, and the OAS clawback is tested on half the
-                  income. An even split is an assumption, not a model of each spouse's income.
+                  The withdrawal order fills two first brackets, and the OAS clawback is tested on half the income.
+                  An even split is an assumption, not a model of each spouse's income.
                 </p>
               </>
             ) : (
               <>
                 <Formula>
-                  Taxable income = traditional withdrawals + taxable Social Security − standard deduction
+                  Taxable income = pre-tax withdrawals + taxable Social Security + pensions and other taxable income
+                  streams − standard deduction
                 </Formula>
                 <p className="mt-2.5">
-                  Progressive brackets applied to taxable income (see table below). The taxable share of Social
-                  Security (0% to 85%) follows the IRS provisional-income phase-in; its thresholds are frozen by law
-                  (not inflation-indexed), so most retirees reach the 85% maximum over long horizons.
+                  Progressive brackets are applied to taxable income (see the table below). Brackets and the
+                  standard deduction are {TAX_DATA_YEAR} figures, indexed to each year with your inflation
+                  assumption. The taxable share of Social Security (0% to 85%) follows the IRS provisional-income
+                  phase-in; its thresholds are frozen by law (not inflation-indexed), so most retirees reach the 85%
+                  maximum over long horizons.
+                </p>
+                <Formula>
+                  Net Investment Income Tax = {formatRate(NIIT_RATE)} × the smaller of (capital gains, income above{' '}
+                  {formatCurrency(niitThreshold)})
+                </Formula>
+                <p className="mt-2.5">
+                  Federal tax also includes the Net Investment Income Tax on capital gains, once income (ordinary
+                  income before the deduction, plus gains) passes {formatCurrency(NIIT_THRESHOLDS.married_filing_jointly)}{' '}
+                  married filing jointly or {formatCurrency(NIIT_THRESHOLDS.single)} single. These thresholds are fixed
+                  by law and not indexed, so more of a long retirement's gains reach them.
                 </p>
               </>
             )}
@@ -507,16 +588,17 @@ export function MethodologyPanel({ profile, assumptions }: MethodologyPanelProps
                 <Formula>Taxable gains = gains × {formatPercent(CAPITAL_GAINS_INCLUSION_RATE_DEFAULT)}</Formula>
                 <p className="mt-2.5">
                   Only {formatPercent(CAPITAL_GAINS_INCLUSION_RATE_DEFAULT)} of capital gains are included in taxable
-                  income. This taxable portion is added to ordinary income (RRSP/RRIF withdrawals, CPP, OAS, etc.) and
-                  taxed at your marginal rate under the same progressive brackets.
+                  income. This taxable portion is added to ordinary income (RRSP/RRIF withdrawals, CPP, OAS and
+                  other taxable income) and taxed at your marginal rate under the same progressive brackets.
                 </p>
               </>
             ) : (
               <>
-                <Formula>Taxable gains = withdrawal × (1 − cost basis / balance)</Formula>
+                <Formula>Taxable gains = withdrawal × (1 − cost basis ÷ balance)</Formula>
                 <p className="mt-2.5">
-                  Long-term capital gains rates applied; brackets determined by total income. Gains stack on top of
-                  ordinary income, and any standard deduction not used up by ordinary income offsets gains first.
+                  Long-term capital gains rates apply. The rate depends on taxable income: gains stack on top of
+                  ordinary income after the standard deduction, and any part of the deduction that ordinary income
+                  doesn't use offsets gains first.
                 </p>
               </>
             )}
@@ -530,16 +612,29 @@ export function MethodologyPanel({ profile, assumptions }: MethodologyPanelProps
                 </Formula>
                 <p className="mt-2.5">
                   {provinceName} has a basic personal amount of {formatCurrency(provincialBasicAmount, currency)},
-                  applied as a non-refundable credit at the lowest provincial rate. Provincial brackets vary by province.
+                  applied as a non-refundable credit at the lowest provincial rate. Provincial brackets vary by
+                  province.{' '}
+                  {provinceIndexed
+                    ? `${provinceName} indexes its brackets and basic personal amount to inflation, so they grow with your inflation assumption${
+                        provinceFixedThresholds.length > 0
+                          ? `, except the ${provinceFixedThresholds.map(t => formatCurrency(t, currency)).join(' and ')} thresholds, which are fixed in law`
+                          : ''
+                      }.`
+                    : `${provinceName} does not index its brackets or basic personal amount, so they stay at these figures.`}
+                  {province === 'ON' && ' The Ontario surtax is included.'}
                 </p>
               </>
             ) : (
               <>
                 <Formula>
-                  State tax = (ordinary income + capital gains − standard deduction) ×{' '}
+                  State tax = (ordinary income other than Social Security + capital gains − standard deduction) ×{' '}
                   {formatPercent(profile.stateTaxRate || 0)}
                 </Formula>
-                <p className="mt-2.5">Flat rate applied to taxable income. Actual state taxes vary by state.</p>
+                <p className="mt-2.5">
+                  One flat rate, applied to that income. Social Security is left out because most states don't tax
+                  it. Many states also exempt some pension or other retirement income, or have their own brackets
+                  and deductions, so enter an effective rate that reflects your state.
+                </p>
               </>
             )}
           </Subsection>
@@ -558,14 +653,16 @@ export function MethodologyPanel({ profile, assumptions }: MethodologyPanelProps
           {(isCanada ? CA_FEDERAL_BRACKETS : taxBrackets).map((bracket, index) => (
             <tr key={index} className={ROW}>
               <td className={STUB}>{formatBracketRange(bracket.min, bracket.max, currency)}</td>
-              <td className={FIGURE}>{formatPercent(bracket.rate)}</td>
+              <td className={FIGURE}>{formatRate(bracket.rate)}</td>
             </tr>
           ))}
         </BooktabsTable>
         <TableNote>
           {isCanada
             ? `Basic personal amount of ${formatCurrency(CA_BASIC_PERSONAL, currency)} is a non-refundable tax credit at the ${formatPercent(caLowestFederalRate)} lowest rate (worth ${formatCurrency(CA_BASIC_PERSONAL * caLowestFederalRate, currency)}); it reduces tax rather than taxable income.`
-            : `Standard deduction of ${formatCurrency(standardDeduction)} is subtracted before applying brackets.`}
+            : `Standard deduction of ${formatCurrency(standardDeduction)} is subtracted before applying brackets.`}{' '}
+          Figures are in {isCanada ? CA_TAX_DATA_YEAR : TAX_DATA_YEAR} dollars; other years' are indexed from them with
+          your inflation assumption.
         </TableNote>
       </Section>
 
@@ -576,7 +673,7 @@ export function MethodologyPanel({ profile, assumptions }: MethodologyPanelProps
             {provincialBrackets.map((bracket, index) => (
               <tr key={index} className={ROW}>
                 <td className={STUB}>{formatBracketRange(bracket.min, bracket.max, currency)}</td>
-                <td className={FIGURE}>{formatPercent(bracket.rate)}</td>
+                <td className={FIGURE}>{formatRate(bracket.rate)}</td>
               </tr>
             ))}
           </BooktabsTable>
@@ -587,11 +684,11 @@ export function MethodologyPanel({ profile, assumptions }: MethodologyPanelProps
       {/* Capital gains brackets (US only) */}
       {!isCanada && (
         <Section title={`${TAX_DATA_YEAR} long-term capital gains rates (${filingStatusLabel})`}>
-          <BooktabsTable columns={[{ label: 'Total income' }, { label: 'Capital gains rate', align: 'right' }]}>
+          <BooktabsTable columns={[{ label: 'Taxable income, gains included' }, { label: 'Capital gains rate', align: 'right' }]}>
             {capitalGainsBrackets.map((bracket, index) => (
               <tr key={index} className={ROW}>
                 <td className={STUB}>{formatBracketRange(bracket.min, bracket.max)}</td>
-                <td className={FIGURE}>{formatPercent(bracket.rate)}</td>
+                <td className={FIGURE}>{formatRate(bracket.rate)}</td>
               </tr>
             ))}
           </BooktabsTable>
@@ -603,19 +700,22 @@ export function MethodologyPanel({ profile, assumptions }: MethodologyPanelProps
         <Subsection title={isCanada ? 'RRIF minimum formula' : 'RMD formula'}>
           {isCanada ? (
             <>
-              <Formula>Minimum withdrawal = RRIF balance × minimum percentage</Formula>
+              <Formula>Minimum withdrawal = balance × minimum percentage</Formula>
               <p className="mt-2.5">
                 You must convert your RRSP to a RRIF by the end of the year you turn {RRIF_START_AGE}. No minimum is
                 required in the year a RRIF is opened, so minimums begin in the year you turn {RRIF_FIRST_MINIMUM_AGE}.
-                Each year's percentage is set by your age on January 1.
+                Each year's percentage is set by your age on January 1. An account entered as a RRIF or LIF owes a
+                minimum every year: before {RRIF_START_AGE} the percentage is 1 ÷ (90 − age on January 1), and from{' '}
+                {RRIF_START_AGE} it follows the table below.
               </p>
             </>
           ) : (
             <>
-              <Formula>RMD = traditional account balance / life expectancy divisor</Formula>
+              <Formula>RMD = pre-tax account balance ÷ life expectancy divisor</Formula>
               <p className="mt-2.5">
-                RMDs begin at age {rmdStartAge} per the SECURE 2.0 Act (73 if born before 1960, 75 otherwise). The
-                divisor decreases with age, requiring larger withdrawals.
+                RMDs begin at age {rmdStartAge} per the SECURE 2.0 Act (73 if born before 1960, 75 if born in 1960 or
+                later; your birth year is estimated from your age). The divisor decreases with age, requiring larger
+                withdrawals.
               </p>
             </>
           )}
@@ -623,17 +723,16 @@ export function MethodologyPanel({ profile, assumptions }: MethodologyPanelProps
 
         <div className="mt-6">
           <BooktabsTable
-            columns={[
-              { label: isCanada ? 'Age on Jan 1' : 'Age' },
-              { label: isCanada ? 'Minimum %' : 'Divisor', align: 'right' },
-              { label: '% of balance', align: 'right' },
-            ]}
+            columns={
+              isCanada
+                ? [{ label: 'Age on Jan 1' }, { label: 'Minimum %', align: 'right' }]
+                : [{ label: 'Age' }, { label: 'Divisor', align: 'right' }, { label: '% of balance', align: 'right' }]
+            }
           >
             {isCanada
               ? RRIF_MINIMUM_TABLE.filter((_, i) => i % 4 === 0 || i === RRIF_MINIMUM_TABLE.length - 1).map(entry => (
                   <tr key={entry.age} className={ROW}>
                     <td className={STUB}>{entry.age}</td>
-                    <td className={FIGURE}>{(entry.minimumPercentage * 100).toFixed(2)}%</td>
                     <td className={FIGURE}>{(entry.minimumPercentage * 100).toFixed(2)}%</td>
                   </tr>
                 ))
@@ -659,27 +758,47 @@ export function MethodologyPanel({ profile, assumptions }: MethodologyPanelProps
           <div className="space-y-8">
             <Subsection title="Canada Pension Plan (CPP)">
               <ul className={BULLETS}>
-                <li>Maximum monthly benefit at 65: {formatCurrency(CPP_MAX_MONTHLY, currency)}/month</li>
-                <li>Can start as early as age 60 (reduced) or as late as 70 (increased)</li>
-                <li>Early reduction: 0.6% per month before age 65</li>
-                <li>Late increase: 0.7% per month after age 65</li>
+                <li>
+                  Maximum monthly benefit at {CPP_START_AGE_DEFAULT}: {formatCurrency(CPP_MAX_MONTHLY, currency)}/month
+                  (the maximum for a pension starting in January 2026; the 2027 figure was not yet published)
+                </li>
+                <li>
+                  Can start as early as age {CPP_START_AGE_MIN} (reduced) or as late as {CPP_START_AGE_MAX}{' '}
+                  (increased); a start age outside that range is moved to the nearest one
+                </li>
+                <li>
+                  Early reduction: {formatRate(CPP_EARLY_REDUCTION_RATE)} per month before age {CPP_START_AGE_DEFAULT}
+                </li>
+                <li>
+                  Late increase: {formatRate(CPP_LATE_INCREASE_RATE)} per month after age {CPP_START_AGE_DEFAULT}
+                </li>
                 <li>CPP income is 100% taxable</li>
               </ul>
             </Subsection>
             <Subsection title="Old Age Security (OAS)">
               <ul className={BULLETS}>
-                <li>Maximum monthly benefit at 65: {formatCurrency(OAS_MAX_MONTHLY, currency)}/month</li>
-                <li>Available from age 65 to 70</li>
-                <li>Deferral increases benefit by 0.6% per month</li>
                 <li>
-                  Clawback begins at {formatCurrency(OAS_CLAWBACK_THRESHOLD, currency)} net income (in today's
-                  dollars; the threshold is indexed to inflation)
+                  Maximum monthly benefit at {OAS_START_AGE_MIN}: {formatCurrency(OAS_MAX_MONTHLY, currency)}/month
                 </li>
-                <li>Clawback rate: 15% of income above threshold</li>
                 <li>
-                  Clawback is based on the prior year's simulated taxable income (the first retirement year uses an
-                  estimate based on target spending)
+                  Starts at an age from {OAS_START_AGE_MIN} to {OAS_START_AGE_MAX}; deferral increases the benefit by{' '}
+                  {formatRate(OAS_DEFERRAL_INCREASE_RATE)} per month
                 </li>
+                <li>
+                  {formatRate(OAS_AGE_75_INCREASE_RATE)} higher from age {OAS_AGE_75_INCREASE_AGE}, on top of any
+                  deferral increase
+                </li>
+                <li>
+                  Clawback (the OAS recovery tax): {formatRate(OAS_CLAWBACK_RATE)} of net income above{' '}
+                  {formatCurrency(OAS_CLAWBACK_THRESHOLD, currency)} (the {CA_TAX_DATA_YEAR} threshold, assumed to grow
+                  with inflation), up to the whole pension
+                </li>
+                <li>
+                  The law assesses the clawback on the same year's income. The calculator uses the prior year's
+                  simulated taxable income, including the full OAS before its clawback, as a timing simplification;
+                  the first retirement year uses an estimate from that year's spending
+                </li>
+                <li>OAS income is 100% taxable</li>
               </ul>
             </Subsection>
           </div>
@@ -689,7 +808,10 @@ export function MethodologyPanel({ profile, assumptions }: MethodologyPanelProps
               <li>
                 Configure Social Security, pensions, and other retirement income in the Income streams panel
               </li>
-              <li>Each stream has a name, monthly benefit, start age, and tax treatment</li>
+              <li>
+                Each stream has a name, monthly amount, start age, optional end age (the last age paid), and tax
+                treatment
+              </li>
               <li>
                 Benefits are inflation-adjusted annually, except streams marked as a fixed payment (many private
                 pensions and annuities), which pay the same nominal amount every year
@@ -698,7 +820,7 @@ export function MethodologyPanel({ profile, assumptions }: MethodologyPanelProps
                 Social Security streams: 0–85% taxable via the IRS provisional-income phase-in (thresholds frozen by
                 law)
               </li>
-              <li>Pension streams: 100% taxable as ordinary income</li>
+              <li>Pension and other income streams: 100% taxable as ordinary income</li>
               <li>Tax-free streams (e.g., VA disability): excluded from taxable income</li>
             </ul>
           </Subsection>

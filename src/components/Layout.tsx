@@ -170,7 +170,7 @@ export function Layout({
         <div className="border-t border-hair pt-5 flex items-start justify-between gap-4">
           <p className="text-caption text-ink-2 leading-relaxed max-w-2xl">
             This tool provides estimates only. Consult a financial advisor for personalized advice.
-            Tax calculations use {TAX_DATA_YEAR} federal brackets.
+            Tax calculations use {TAX_DATA_YEAR} tax tables, indexed with your inflation assumption.
           </p>
           <a
             href="https://github.com/mjcrepeau/retirement-planner"
