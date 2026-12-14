@@ -73,7 +73,7 @@ const USA_ACCOUNT_GROUPS: AccountGroup[] = [
     label: 'Taxable Accounts',
     color: CHART_COLORS.taxable,
     accountTypes: ['taxable'],
-    description: 'Taxed on dividends and capital gains',
+    description: 'Capital gains taxed when withdrawn',
   },
   {
     id: 'hsa',
