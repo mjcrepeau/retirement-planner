@@ -200,7 +200,10 @@ export function SummaryCards({
     : STANDARD_DEDUCTION_SINGLE;
 
   const yearsToRetirement = retireAge - profile.currentAge;
-  const retirementYears = Math.max(0, profile.lifeExpectancy - retireAge);
+  // The simulation covers every age from retirement through life
+  // expectancy, both included.
+  const retirementYears = Math.max(0, profile.lifeExpectancy - retireAge + 1);
+  const retirementYearsText = `${retirementYears} ${retirementYears === 1 ? 'year' : 'years'}`;
 
   // Deflate nominal future-dollar values to today's purchasing power.
   // The model runs in nominal dollars (returns compound at the nominal rate,
@@ -381,7 +384,7 @@ export function SummaryCards({
       details: (
         <>
           <p>
-            Simulation runs from age {retireAge} to {profile.lifeExpectancy} ({retirementYears} years),
+            Simulation runs from age {retireAge} through {profile.lifeExpectancy} ({retirementYearsText}),
             assuming a {formatPercent(assumptions.retirementReturnRate)} annual return during retirement.
           </p>
           {depletesEarly ? (
@@ -413,7 +416,7 @@ export function SummaryCards({
         : 'Federal + state taxes + early withdrawal penalties, summed over every retirement year',
       details: (
         <>
-          <p>Over {retirementYears} years of retirement:</p>
+          <p>Over {retirementYearsText} of retirement:</p>
           <ul className="space-y-0.5 pl-3">
             <li>Federal taxes: {formatCurrency(lifetimeFederalTax)}</li>
             <li>{isCanada ? 'Provincial' : 'State'} taxes: {formatCurrency(lifetimeStateTax)}</li>

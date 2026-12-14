@@ -76,7 +76,10 @@ export function RetirementTimeline({
   const pct = (age: number) => Math.min(100, Math.max(0, ((age - currentAge) / span) * 100));
   // Invalid ages (flagged by SummaryCards) must not draw negative spans.
   const savingYears = Math.max(0, retirementAge - currentAge);
-  const retiredYears = Math.max(0, lifeExpectancy - retirementAge);
+  // Span on the line, and the number of years retired: the plan runs
+  // through the life-expectancy year, so both end ages count.
+  const retiredSpan = Math.max(0, lifeExpectancy - retirementAge);
+  const retiredYears = lifeExpectancy >= retirementAge ? retiredSpan + 1 : 0;
   // Already retired: no saving phase, and "Today" is where retirement starts.
   const retired = savingYears === 0;
   const runsOutEarly = depletionAge !== undefined && depletionAge < lifeExpectancy;
@@ -107,7 +110,7 @@ export function RetirementTimeline({
       key: 'span-retired',
       side: 'below',
       align: 'center',
-      pct: pct(retirementAge + retiredYears / 2),
+      pct: pct(retirementAge + retiredSpan / 2),
       kind: 'span',
       label: `${pluralYears(retiredYears)} retired`,
     },
