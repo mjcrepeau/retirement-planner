@@ -38,6 +38,12 @@ import { getCountryDefaultPlan } from '../utils/defaultPlan';
 import { applyReturnScenario } from '../utils/returnScenarios';
 import { withEmployerSubAccounts } from '../utils/employerSubAccounts';
 import { writeStorageEntries, type StorageLike } from '../utils/storageWrite';
+import { pinCurrentYear } from '../utils/constants';
+
+// Results depend on the calendar year (tax tables are indexed from their own
+// year, birth years are estimated from it), so pin it rather than read the
+// clock, as calculations.test.ts does.
+pinCurrentYear(2026);
 
 // Test utilities
 let passedTests = 0;

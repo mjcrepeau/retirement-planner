@@ -89,7 +89,7 @@ function accountStartAge(
       ? getDefaultWithdrawalAge(account, retirementAge, countryConfig, birthYear)
       : retirementAge);
   const minimumStartAge = countryConfig
-    ? getMaxWithdrawalAge(account, Infinity, countryConfig, birthYear)
+    ? getMaxWithdrawalAge(account, Infinity, countryConfig, birthYear, retirementAge)
     : isTraditional(account.type) ? getRMDStartAge(birthYear) : Infinity;
   return Math.min(configured, minimumStartAge);
 }

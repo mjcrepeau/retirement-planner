@@ -1,5 +1,25 @@
 import type { Account, AccountWithdrawalRules, Profile } from '../types';
 import type { CountryConfig } from '../countries';
+import { currentCalendarYear } from './constants';
+
+/**
+ * An age well before any statutory minimum-withdrawal age (US RMDs, the
+ * Canadian RRIF conversion), used to tell which accounts owe a minimum at
+ * every age.
+ */
+const EARLY_TEST_AGE = 50;
+
+/**
+ * True for an account that owes a minimum withdrawal every year, at any age:
+ * a Canadian RRIF or LIF the holder already has (an RRSP or LIRA owes none
+ * until it converts at 71). Its withdrawals must start from retirement.
+ */
+function owesMinimumEveryYear(account: Account, countryConfig: CountryConfig, birthYear: number): boolean {
+  return (
+    countryConfig.isTraditionalAccount(account.type) &&
+    countryConfig.getMinimumWithdrawal(EARLY_TEST_AGE, 100000, account.type, birthYear) > 0
+  );
+}
 
 /**
  * Get the default withdrawal start age for an account
@@ -8,6 +28,8 @@ import type { CountryConfig } from '../countries';
  * - Traditional accounts default to penalty-free age (60 for US)
  * - Other accounts default to retirement age
  * - All defaults are capped at RMD age if applicable
+ * - An account that owes a minimum every year (a Canadian RRIF or LIF)
+ *   defaults to the retirement age
  *
  * @param account - The account to get default for
  * @param retirementAge - User's planned retirement age
@@ -22,6 +44,8 @@ export function getDefaultWithdrawalAge(
   countryConfig: CountryConfig,
   birthYear: number
 ): number {
+  if (owesMinimumEveryYear(account, countryConfig, birthYear)) return retirementAge;
+
   const penaltyInfo = countryConfig.getPenaltyInfo(account.type);
 
   // Get RMD age for this account type (if applicable)
@@ -54,14 +78,23 @@ export function getDefaultWithdrawalAge(
  * @param lifeExpectancy - User's life expectancy
  * @param countryConfig - Country configuration
  * @param birthYear - User's birth year; determines the RMD start age
+ * @param retirementAge - The (effective) retirement age. An account that
+ *   owes a minimum every year (a Canadian RRIF or LIF) can't start later
+ *   than this; without it, such an account is capped at the first-minimum
+ *   age, as before.
  * @returns Maximum withdrawal age
  */
 export function getMaxWithdrawalAge(
   account: Account,
   lifeExpectancy: number,
   countryConfig: CountryConfig,
-  birthYear: number
+  birthYear: number,
+  retirementAge?: number
 ): number {
+  if (retirementAge !== undefined && owesMinimumEveryYear(account, countryConfig, birthYear)) {
+    return Math.min(retirementAge, lifeExpectancy);
+  }
+
   // Check if this account type requires RMDs
   if (countryConfig.isTraditionalAccount(account.type)) {
     const rmdAge = countryConfig.getRMDStartAge(birthYear);
@@ -81,7 +114,7 @@ export function getMaxWithdrawalAge(
  * for the RMD-age boundary cohort (born ~1959/1960).
  */
 export function birthYearFromAge(currentAge: number): number {
-  return new Date().getFullYear() - currentAge;
+  return currentCalendarYear() - currentAge;
 }
 
 /**

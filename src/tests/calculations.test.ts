@@ -38,6 +38,7 @@ import { calculateRetirementPhase } from '../hooks/useRetirementCalc';
 import { applyReturnScenario, returnAdjustment } from '../utils/returnScenarios';
 import { employerSubAccountId, withEmployerSubAccounts } from '../utils/employerSubAccounts';
 import {
+  birthYearFromAge,
   chosenWithdrawalRules,
   getDefaultWithdrawalAge,
   getMaxWithdrawalAge,
@@ -4346,6 +4347,54 @@ function testStaleSpendingSteps(): void {
   );
 }
 
+function testConvertedFundStartAges(): void {
+  section('CANADA: RRIF/LIF START AGES FOLLOW RETIREMENT');
+
+  // A RRIF or LIF owes a minimum every year, so withdrawals start at
+  // retirement: that is its default and latest start age, not 72.
+  const birthYear = 2026 - 60;
+  const account = (type: string): Account => ({
+    id: type, name: type, type: type as Account['type'], balance: 500000, annualContribution: 0,
+    contributionGrowthRate: 0, returnRate: 0.05,
+  });
+  for (const type of ['rrif', 'lif']) {
+    assertApprox(getDefaultWithdrawalAge(account(type), 75, caConfig, birthYear), 75, 0, `${type}: default is the retirement age past 72`);
+    assertApprox(getDefaultWithdrawalAge(account(type), 60, caConfig, birthYear), 60, 0, `${type}: default is the retirement age before 72`);
+    assertApprox(getMaxWithdrawalAge(account(type), 90, caConfig, birthYear, 65), 65, 0, `${type}: latest start is the retirement age`);
+  }
+  assertApprox(getMaxWithdrawalAge(account('rrif'), 90, caConfig, birthYear), 72, 0, 'Without a retirement age the old cap applies');
+  assertApprox(getDefaultWithdrawalAge(account('rrsp'), 75, caConfig, birthYear), 72, 0, 'An RRSP still defaults to its first minimum at 72');
+  assertApprox(getMaxWithdrawalAge(account('rrsp'), 90, caConfig, birthYear, 65), 72, 0, 'An RRSP can still start as late as 72');
+
+  // Engine: a RRIF set to start at 70 while retiring at 65 still pays its
+  // minimum from 65, from the RRIF itself.
+  const profile: Profile = {
+    country: 'CA', region: 'ON', currentAge: 64, retirementAge: 65, lifeExpectancy: 70,
+    socialSecurityBenefit: 0, secondaryBenefitAmount: 0,
+  };
+  const accounts: Account[] = [
+    { ...account('rrif'), withdrawalRules: { startAge: 70 } },
+    { ...account('tfsa'), type: 'tfsa' },
+  ];
+  const assumptions: Assumptions = { inflationRate: 0, safeWithdrawalRate: 0.01, retirementReturnRate: 0 };
+  const accumulation = calculateAccumulation(accounts, profile, caConfig);
+  const first = calculateWithdrawals(accounts, profile, assumptions, accumulation, caConfig, []).yearlyWithdrawals[0];
+  assertApprox(
+    first.withdrawals.rrif,
+    accumulation.finalBalances.rrif / 26,
+    1,
+    'The RRIF minimum at 65 (1/(90 − 64)) comes from the RRIF'
+  );
+}
+
+function testBirthYearUsesPinnedYear(): void {
+  section('BIRTH YEAR FOLLOWS THE PINNED CALENDAR YEAR');
+  pinCurrentYear(2031);
+  assertApprox(birthYearFromAge(40), 1991, 0, 'birthYearFromAge reads currentCalendarYear');
+  pinCurrentYear(2026);
+  assertApprox(birthYearFromAge(40), 1986, 0, 'and follows it back');
+}
+
 function runAllTests(): void {
   console.log('\n' + '🧪 RETIREMENT CALCULATOR MATH TESTS '.padEnd(60, '='));
   console.log('Running comprehensive tests on all calculations...\n');
@@ -4403,6 +4452,8 @@ function runAllTests(): void {
   testOASClawbackIncomeBase();
   testStateTaxExcludesSocialSecurity();
   testStaleSpendingSteps();
+  testConvertedFundStartAges();
+  testBirthYearUsesPinnedYear();
 
   console.log('\n' + '='.repeat(60));
   console.log('TEST SUMMARY');
