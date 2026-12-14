@@ -2,6 +2,8 @@ import { useState } from 'react';
 import { IncomeStream, IncomeTaxTreatment, getIncomeTaxTreatmentLabel } from '../types';
 import { NumberInput } from './NumberInput';
 import { v4 as uuidv4 } from 'uuid';
+import { useCountry } from '../contexts/CountryContext';
+import type { CountryCode } from '../countries';
 
 interface IncomeStreamFormProps {
   incomeStream?: IncomeStream;
@@ -12,14 +14,36 @@ interface IncomeStreamFormProps {
 
 const TAX_TREATMENTS: IncomeTaxTreatment[] = ['social_security', 'fully_taxable', 'other_income', 'tax_free'];
 
-const TAX_TREATMENT_DESCRIPTIONS: Record<IncomeTaxTreatment, string> = {
-  social_security: '0–85% taxable via the IRS provisional-income phase-in',
-  fully_taxable: '100% taxable as ordinary income',
-  other_income: '100% taxable as ordinary income',
-  tax_free: 'Not included in taxable income (e.g., VA disability)',
+const TAX_TREATMENT_DESCRIPTIONS: Record<CountryCode, Record<IncomeTaxTreatment, string>> = {
+  US: {
+    social_security: '0–85% taxable via the IRS provisional-income phase-in',
+    fully_taxable: '100% taxable as ordinary income',
+    other_income: '100% taxable as ordinary income',
+    tax_free: 'Not included in taxable income (e.g., VA disability)',
+  },
+  CA: {
+    social_security: 'US Social Security received in Canada: 85% taxable under the Canada–US tax treaty',
+    fully_taxable: '100% taxable as ordinary income, like CPP, OAS and pensions',
+    other_income: '100% taxable as ordinary income',
+    tax_free: 'Not included in taxable income (e.g., a Veterans Affairs Canada disability pension)',
+  },
 };
 
+/** New streams: Social Security at 67 in the US; CPP-like income at 65 in Canada. */
+const NEW_STREAM_DEFAULTS: Record<CountryCode, { startAge: number; taxTreatment: IncomeTaxTreatment }> = {
+  US: { startAge: 67, taxTreatment: 'social_security' },
+  CA: { startAge: 65, taxTreatment: 'fully_taxable' },
+};
+
+function treatmentLabel(treatment: IncomeTaxTreatment, country: CountryCode): string {
+  // In Canada this option is only for US Social Security received there.
+  if (country === 'CA' && treatment === 'social_security') return 'US Social Security (85% taxable)';
+  return getIncomeTaxTreatmentLabel(treatment);
+}
+
 export function IncomeStreamForm({ incomeStream, onSave, onCancel }: IncomeStreamFormProps) {
+  const { country } = useCountry();
+  const newStreamDefaults = NEW_STREAM_DEFAULTS[country];
   const [formData, setFormData] = useState<Omit<IncomeStream, 'id'>>(() => {
     if (incomeStream) {
       const { id: _id, ...rest } = incomeStream;
@@ -29,8 +53,7 @@ export function IncomeStreamForm({ incomeStream, onSave, onCancel }: IncomeStrea
     return {
       name: '',
       monthlyAmount: 0,
-      startAge: 67,
-      taxTreatment: 'social_security',
+      ...newStreamDefaults,
     };
   });
 
@@ -60,7 +83,7 @@ export function IncomeStreamForm({ incomeStream, onSave, onCancel }: IncomeStrea
       newErrors.startAge = 'Start age must be between 0 and 120';
     }
     if (formData.endAge !== undefined && formData.endAge < formData.startAge) {
-      newErrors.endAge = 'End age must be at or after start age';
+      newErrors.endAge = 'Last age paid must be at or after the start age';
     }
     setErrors(newErrors);
     return Object.keys(newErrors).length === 0;
@@ -88,7 +111,7 @@ export function IncomeStreamForm({ incomeStream, onSave, onCancel }: IncomeStrea
           type="text"
           value={formData.name}
           onChange={(e) => handleChange('name', e.target.value)}
-          placeholder="Social Security"
+          placeholder={country === 'CA' ? 'Spouse’s CPP' : 'Social Security'}
           aria-invalid={errors.name ? true : undefined}
           className="field"
         />
@@ -128,7 +151,7 @@ export function IncomeStreamForm({ incomeStream, onSave, onCancel }: IncomeStrea
             onChange={(val) => handleChange('startAge', val)}
             min={0}
             max={120}
-            defaultValue={67}
+            defaultValue={newStreamDefaults.startAge}
             invalid={!!errors.startAge}
             className="field"
           />
@@ -137,10 +160,11 @@ export function IncomeStreamForm({ incomeStream, onSave, onCancel }: IncomeStrea
       </div>
 
       <div>
-        <label className="field-label">
-          End age <span className="font-normal">(optional, blank for lifetime)</span>
+        <label className="field-label" htmlFor="stream-end-age">
+          Last age paid <span className="font-normal">(optional, blank for life)</span>
         </label>
         <input
+          id="stream-end-age"
           type="number"
           value={formData.endAge ?? ''}
           onChange={(e) => {
@@ -156,11 +180,15 @@ export function IncomeStreamForm({ incomeStream, onSave, onCancel }: IncomeStrea
           }}
           min={0}
           max={120}
-          placeholder="62"
+          placeholder={String(Math.min(120, formData.startAge + 10))}
           aria-invalid={errors.endAge ? true : undefined}
           className="field"
         />
-        {errors.endAge && <p className="field-error">{errors.endAge}</p>}
+        {errors.endAge ? (
+          <p className="field-error">{errors.endAge}</p>
+        ) : (
+          <p className="field-hint">Paid through the year you reach this age, then stops.</p>
+        )}
       </div>
 
       <div>
@@ -179,7 +207,7 @@ export function IncomeStreamForm({ incomeStream, onSave, onCancel }: IncomeStrea
           <option value="fixed">Fixed payment, no increases</option>
         </select>
         <p className="field-hint">
-          Social Security and CPP rise with inflation. Many private pensions and annuities pay a fixed amount.
+          {country === 'CA' ? 'CPP and OAS rise' : 'Social Security rises'} with inflation. Many private pensions and annuities pay a fixed amount.
         </p>
       </div>
 
@@ -194,12 +222,12 @@ export function IncomeStreamForm({ incomeStream, onSave, onCancel }: IncomeStrea
         >
           {TAX_TREATMENTS.map(treatment => (
             <option key={treatment} value={treatment}>
-              {getIncomeTaxTreatmentLabel(treatment)}
+              {treatmentLabel(treatment, country)}
             </option>
           ))}
         </select>
         <p className="field-hint">
-          {TAX_TREATMENT_DESCRIPTIONS[formData.taxTreatment]}
+          {TAX_TREATMENT_DESCRIPTIONS[country][formData.taxTreatment]}
         </p>
       </div>
 
