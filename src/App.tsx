@@ -444,7 +444,7 @@ function AppContent() {
 
             <Figure
               title="Portfolio composition at retirement"
-              caption={`Balances at age ${Math.max(profile.retirementAge, profile.currentAge)} by tax treatment and by account.`}
+              caption={`Balances at age ${Math.max(profile.retirementAge, profile.currentAge)} by tax treatment and by account, in the future dollars of that year.`}
             >
               <ChartComposition accounts={shown.accounts} result={accumulation} />
             </Figure>
@@ -455,7 +455,7 @@ function AppContent() {
           <>
             <Figure
               title="Account growth"
-              caption={`Projected balance of each account from age ${profile.currentAge} to ${Math.max(profile.retirementAge, profile.currentAge)}, in the dollars of each year.`}
+              caption={`Projected balance of each account from age ${profile.currentAge} to ${Math.max(profile.retirementAge, profile.currentAge)}, in the future dollars of each year.`}
             >
               <ChartAccumulation accounts={shown.accounts} result={accumulation} />
             </Figure>
@@ -477,21 +477,21 @@ function AppContent() {
           <>
             <Figure
               title="Portfolio drawdown"
-              caption={`Remaining balance of each account from age ${Math.max(profile.retirementAge, profile.currentAge)} to ${profile.lifeExpectancy}, after that year's withdrawals.`}
+              caption={`Remaining balance of each account from age ${Math.max(profile.retirementAge, profile.currentAge)} through ${profile.lifeExpectancy} at the end of each year, after that year's withdrawals and growth, in the future dollars of each year.`}
             >
               <ChartDrawdown accounts={shown.accounts} result={retirement} />
             </Figure>
 
             <Figure
               title="Annual retirement income"
-              caption="Gross income by source each year, with the tax paid and what remains after it."
+              caption="Gross income by source each year, with the tax paid and what remains after it, in the future dollars of each year."
             >
               <ChartIncome result={retirement} incomeStreams={incomeStreams} />
             </Figure>
 
             <Figure
               title="Tax burden over time"
-              caption="Tax paid each year of retirement, and the effective rate on that year's income."
+              caption="Tax paid each year of retirement, in the future dollars of each year, and the effective rate on that year's income."
             >
               <ChartTax result={retirement} />
             </Figure>
