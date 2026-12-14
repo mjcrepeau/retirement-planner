@@ -1,7 +1,7 @@
 {
   "name": "Retirement Planner",
   "short_name": "Retirement",
-  "description": "Project portfolio growth and simulate tax-optimized retirement withdrawals.",
+  "description": "Project portfolio growth and simulate tax-aware retirement withdrawals.",
   "id": "./",
   "start_url": "./",
   "scope": "./",

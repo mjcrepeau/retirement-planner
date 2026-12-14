@@ -1,6 +1,6 @@
 # Retirement Planner
 
-A comprehensive retirement planning calculator that projects portfolio growth, simulates tax-optimized withdrawals, and visualizes your financial future through retirement.
+A comprehensive retirement planning calculator that projects portfolio growth, simulates tax-aware withdrawals, and visualizes your financial future through retirement.
 
 ✨Vibe✨ coded with Claude -- check results manually for accuracy.
 
