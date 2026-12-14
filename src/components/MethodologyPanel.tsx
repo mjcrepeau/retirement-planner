@@ -28,6 +28,7 @@ import {
   PROVINCIAL_INDEXATION,
   PROVINCIAL_FIXED_THRESHOLDS,
   QUEBEC_ABATEMENT_RATE,
+  ONTARIO_SURTAX,
   RRIF_MINIMUM_TABLE,
   RRIF_START_AGE,
   RRIF_FIRST_MINIMUM_AGE,
@@ -235,6 +236,9 @@ export function MethodologyPanel({ profile, assumptions }: MethodologyPanelProps
   const caLowestFederalRate = CA_FEDERAL_BRACKETS[0].rate;
   const provinceIndexed = PROVINCIAL_INDEXATION[province] !== 'none';
   const provinceFixedThresholds = PROVINCIAL_FIXED_THRESHOLDS[province] ?? [];
+  const nonIndexedProvinces = CANADIAN_PROVINCES.filter(p => PROVINCIAL_INDEXATION[p.code] === 'none')
+    .map(p => p.name)
+    .join(' and ');
   const niitThreshold = isMarried ? NIIT_THRESHOLDS.married_filing_jointly : NIIT_THRESHOLDS.single;
 
   const filingStatusLabel = isMarried ? 'married filing jointly' : 'single';
@@ -834,92 +838,182 @@ export function MethodologyPanel({ profile, assumptions }: MethodologyPanelProps
           <WarningIcon />
           Important notes & limitations
         </h3>
-        <ul className={`${BULLETS} text-ink`}>
-          <li>
-            Tax brackets, deductions, and personal amounts are {isCanada ? CA_TAX_DATA_YEAR : TAX_DATA_YEAR} values,
-            assumed to grow with your inflation assumption in future years (both countries index them to inflation by
-            law).
-          </li>
-          <li>
-            A couple is modeled as one household on your timeline: retirement age is when withdrawals begin for both
-            of you, a spouse's {isCanada ? 'RRIF minimums' : 'required minimum distributions, early-withdrawal penalties and catch-up contributions'} are
-            timed by your age, and nothing changes when one of you dies (no survivor benefits, no change in
-            {isCanada ? ' tax' : ' filing status'} or spending).
-          </li>
-          {isCanada ? (
-            <>
+        <div className="space-y-5 text-ink">
+          <div>
+            <h4 className="mb-1.5 type-heading">Tax rules</h4>
+            <ul className={BULLETS}>
               <li>
-                Taxed as a couple, tax is twice the tax on half the household's income, and the OAS clawback is
-                tested on half. That is the best case: real pension income splitting covers RRIF and pension income
-                from 65, not CPP, OAS or capital gains, so tax can be understated, mostly before 65 or when one
-                spouse has most of the income. A spouse's CPP and OAS are entered as income streams, and no
-                clawback is applied to them.
+                Tax brackets, deductions and personal amounts
+                {isCanada ? '' : ', the bracket-fill target and contribution limits'} are{' '}
+                {isCanada ? CA_TAX_DATA_YEAR : TAX_DATA_YEAR} figures, indexed to each year with your inflation
+                assumption rather than with actual inflation.
+                {isCanada
+                  ? ` Provinces follow their own law: ${nonIndexedProvinces} do not index, and Ontario's ${(PROVINCIAL_FIXED_THRESHOLDS.ON ?? []).map(t => formatCurrency(t, currency)).join(' and ')} thresholds are fixed. British Columbia's pause on indexing for 2027–2030 and Alberta's 2% cap on it are not modeled.`
+                  : ' The thresholds for taxing Social Security and for the Net Investment Income Tax are fixed by law and stay fixed.'}
               </li>
-              <li>CPP and OAS benefits are fully (100%) taxable.</li>
+              {isCanada ? (
+                <>
+                  <li>
+                    Only the basic personal amount credit is modeled, at its maximum (its phase-down at high incomes
+                    is ignored). The age amount and pension income amount credits are not, so tax for retirees 65+ is
+                    somewhat overstated.
+                  </li>
+                  <li>
+                    Quebec has a separate tax system; calculations use simplified Quebec brackets and apply the{' '}
+                    {formatRate(QUEBEC_ABATEMENT_RATE)} federal abatement for Quebec residents.
+                  </li>
+                  <li>
+                    The Ontario surtax ({formatRate(ONTARIO_SURTAX.rate1)}/{formatRate(ONTARIO_SURTAX.rate2)} on basic
+                    provincial tax) is modeled; the Ontario Health Premium (up
+                    to $900/year) is not.
+                  </li>
+                </>
+              ) : (
+                <>
+                  <li>
+                    Only the regular standard deduction is modeled. The additional standard deduction for age 65+ and
+                    the temporary $6,000 senior deduction (2025–2028) are not, so tax for retirees 65+ is somewhat
+                    overstated.
+                  </li>
+                  <li>Filing status is single or married filing jointly; head of household is not available.</li>
+                  <li>
+                    State tax is one flat rate on income other than Social Security. Actual state taxes vary widely,
+                    so enter an effective rate for your state.
+                  </li>
+                  <li>
+                    Social Security taxability uses the provisional-income phase-in (0% to 85%). The bracket-fill
+                    step estimates with the 85% maximum before the year's exact income is known.
+                  </li>
+                  <li>Medicare premium surcharges on higher incomes (IRMAA) are not modeled.</li>
+                </>
+              )}
               <li>
-                OAS clawback is based on the prior year's simulated taxable income (the first retirement year is
-                estimated from target spending). The clawback threshold is assumed to grow with inflation, matching how
-                it is indexed in law.
+                {isCanada ? 'Non-registered' : 'Taxable'} account cost basis starts from the account's Cost basis input (defaulting to the full
+                current balance) and grows with each contribution; investment growth is treated as unrealized gains
+                until withdrawn.
               </li>
               <li>
-                Quebec has a separate tax system; calculations use simplified Quebec brackets and apply the 16.5%
-                federal abatement for Quebec residents.
+                Annual taxes on dividends and interest inside {isCanada ? 'non-registered' : 'taxable'} accounts (tax drag) are not modeled; gains are
+                only taxed when withdrawn.
+              </li>
+            </ul>
+          </div>
+
+          <div>
+            <h4 className="mb-1.5 type-heading">Accounts and withdrawals</h4>
+            <ul className={BULLETS}>
+              {isCanada ? (
+                <>
+                  <li>TFSA withdrawals are completely tax-free.</li>
+                  <li>
+                    RRSPs, employer RRSPs, FHSAs and LIRAs take RRIF minimum withdrawals from age{' '}
+                    {RRIF_FIRST_MINIMUM_AGE}; an account entered as a RRIF or LIF takes them every year.
+                  </li>
+                  <li>
+                    LIRA and LIF money is drawn like any registered account: locked-in rules, such as no withdrawals
+                    from a LIRA and a yearly LIF maximum, are not modeled.
+                  </li>
+                  <li>
+                    FHSA balances are modeled as transferring to an RRSP if unused, and are treated as fully taxable
+                    on withdrawal like other registered accounts.
+                  </li>
+                  <li>No RRSP or TFSA contribution room is checked; contributions are projected as entered.</li>
+                </>
+              ) : (
+                <>
+                  <li>
+                    Roth withdrawals are treated as tax- and penalty-free at any age. In reality, earnings withdrawn
+                    before 59½, or within 5 years of opening the Roth, can be taxed and penalized.
+                  </li>
+                  <li>
+                    HSA withdrawals are treated as tax-free spending on qualified medical expenses at any age. Spent
+                    on anything else they are taxed, and penalized before 65.
+                  </li>
+                  <li>
+                    The 10% penalty applies to every pre-tax withdrawal before 59½; exceptions such as the rule of 55
+                    and 72(t) payments are not modeled.
+                  </li>
+                  <li>
+                    Contribution checks leave out IRA income limits, the rule that high earners' catch-up
+                    contributions must go to Roth, and the end of HSA contributions once you enroll in Medicare.
+                  </li>
+                  <li>
+                    Your birth year is estimated from your age, so the RMD start age (73 or 75) can be a year off.
+                  </li>
+                </>
+              )}
+              <li>
+                Employer match dollar caps stay at the amount entered; they do not rise with inflation or pay.
               </li>
               <li>
-                The Ontario surtax (20%/36% on basic provincial tax) is modeled; the Ontario Health Premium (up to
-                $900/year) is not.
+                Nothing is withdrawn before retirement, so if you work past the{' '}
+                {isCanada ? 'RRIF minimum age' : 'RMD age'}, {isCanada ? 'minimums' : 'RMDs'} start only when you
+                retire.
               </li>
               <li>
-                RRSP, employer RRSP, FHSA, and LIRA/LIF balances follow RRIF minimum withdrawals from age{' '}
-                {RRIF_FIRST_MINIMUM_AGE}; LIF withdrawal maximums are not modeled.
+                {isCanada ? 'RRIF minimum withdrawals' : 'RMDs'} that exceed the year's spending need are counted as
+                income and spent rather than reinvested in a taxable account.
               </li>
-              <li>TFSA withdrawals are completely tax-free.</li>
+            </ul>
+          </div>
+
+          <div>
+            <h4 className="mb-1.5 type-heading">Returns, spending and income</h4>
+            <ul className={BULLETS}>
               <li>
-                Only the basic personal amount credit is modeled, at its maximum (its phase-down at high incomes is
-                ignored). The age amount and pension income amount credits are not modeled, so tax for retirees 65+ is
-                somewhat overstated.
+                Returns are the same every year; actual returns vary. After retirement every account earns the
+                single Return in retirement.
               </li>
               <li>
-                FHSA balances are modeled as transferring to an RRSP if unused, and are treated as fully taxable on
-                withdrawal like other registered accounts.
+                With spending set as a % of the portfolio, the amount is your total spending before tax: income
+                counts toward it and taxes are paid out of it, so what you have to spend after tax is lower. Set
+                spending as an amount to have withdrawals cover the tax.
               </li>
-            </>
-          ) : (
-            <>
+              {isCanada ? (
+                <>
+                  <li>CPP and OAS benefits are fully (100%) taxable.</li>
+                  <li>
+                    The OAS clawback is based on the prior year's simulated taxable income, with the full OAS before
+                    its clawback (the first retirement year is estimated from that year's spending); the law uses the
+                    same year's income. The clawback threshold is assumed to grow with inflation, matching how it is
+                    indexed in law.
+                  </li>
+                </>
+              ) : (
+                <li>
+                  Social Security is entered as an income stream at the amount for the age you claim; claiming
+                  earlier or later does not change it, so enter your estimate for that age.
+                </li>
+              )}
+            </ul>
+          </div>
+
+          <div>
+            <h4 className="mb-1.5 type-heading">Couples</h4>
+            <ul className={BULLETS}>
               <li>
-                Social Security taxability uses the provisional-income phase-in (0% to 85%). The withdrawal strategy's
-                bracket-fill step estimates with the 85% maximum before the year's exact income is known.
+                A couple is modeled as one household on your timeline: retirement age is when withdrawals begin for
+                both of you, a spouse's{' '}
+                {isCanada
+                  ? 'RRIF minimums are'
+                  : 'required minimum distributions, early-withdrawal penalties and catch-up contributions are'}{' '}
+                timed by your age, and nothing changes when one of you dies (no survivor benefits, no change in
+                {isCanada ? ' tax' : ' filing status'} or spending).
               </li>
-              <li>State tax uses a simplified flat rate; actual state taxes vary significantly.</li>
-              <li>HSA withdrawals are treated as tax-free, assuming qualified medical expenses.</li>
-              <li>
-                Only the regular standard deduction is modeled. The additional standard deduction for age 65+ and the
-                temporary $6,000 senior deduction (2025–2028) are not, so tax for retirees 65+ is somewhat overstated.
-              </li>
-            </>
-          )}
-          <li>
-            Taxable account cost basis starts from the account's Cost basis input (defaulting to the full current
-            balance) and grows with each contribution; investment growth is treated as unrealized gains until
-            withdrawn.
-          </li>
-          <li>
-            Annual taxes on dividends and interest inside taxable accounts (tax drag) are not modeled; gains are only
-            taxed when withdrawn.
-          </li>
-          <li>Investment returns are applied uniformly; actual returns vary year to year.</li>
-          <li>
-            With spending set as a % of portfolio, the target is a pre-tax withdrawal goal: taxes are paid out of it,
-            so after-tax income lands below it. Set spending as an amount to have withdrawals cover the tax.
-          </li>
-          <li>
-            Required minimum withdrawals (RMDs/RRIF minimums) that exceed the year's spending need are counted as
-            income and spent rather than reinvested in a taxable account.
-          </li>
-          <li>
-            This calculator is for educational purposes and should not replace professional financial advice.
-          </li>
-        </ul>
+              {isCanada && (
+                <li>
+                  Taxed as a couple, tax is twice the tax on half the household's income, and the OAS clawback is
+                  tested on half. That is the best case: real pension income splitting covers RRIF and pension
+                  income from 65, not CPP, OAS or capital gains, so tax can be understated, mostly before 65 or when
+                  one spouse has most of the income. A spouse's CPP and OAS are entered as income streams, and no
+                  clawback is applied to them.
+                </li>
+              )}
+            </ul>
+          </div>
+
+          <p>This calculator is for educational purposes and should not replace professional financial advice.</p>
+        </div>
       </section>
     </div>
   );
