@@ -2,13 +2,16 @@ import { ReactNode, useEffect, useRef, useState } from 'react';
 import { CountrySelector } from './CountrySelector';
 import { TAX_DATA_YEAR } from '../utils/constants';
 import { ExportMenu, type ExportMenuActions } from './ExportMenu';
+import { ThemeMenu } from './ThemeMenu';
+import type { ThemePreference } from '../hooks/useTheme';
 
 interface LayoutProps {
   children: ReactNode;
   /** Primary navigation, shown in the toolbar. */
   tabs?: ReactNode;
+  themePreference: ThemePreference;
   isDarkMode: boolean;
-  onToggleDarkMode: () => void;
+  onThemeChange: (preference: ThemePreference) => void;
   onReset: () => void;
   exportActions: ExportMenuActions;
 }
@@ -19,23 +22,12 @@ const ResetIcon = () => (
   </svg>
 );
 
-const SunIcon = () => (
-  <svg className="w-[18px] h-[18px]" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
-    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.8} d="M12 3v1m0 16v1m9-9h-1M4 12H3m15.364 6.364l-.707-.707M6.343 6.343l-.707-.707m12.728 0l-.707.707M6.343 17.657l-.707.707M16 12a4 4 0 11-8 0 4 4 0 018 0z" />
-  </svg>
-);
-
-const MoonIcon = () => (
-  <svg className="w-[18px] h-[18px]" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
-    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.8} d="M20.354 15.354A9 9 0 018.646 3.646 9.003 9.003 0 0012 21a9.003 9.003 0 008.354-5.646z" />
-  </svg>
-);
-
 export function Layout({
   children,
   tabs,
+  themePreference,
   isDarkMode,
-  onToggleDarkMode,
+  onThemeChange,
   onReset,
   exportActions,
 }: LayoutProps) {
@@ -57,8 +49,6 @@ export function Layout({
       document.removeEventListener('keydown', handleKeyDown);
     };
   }, [isMenuOpen]);
-
-  const themeLabel = isDarkMode ? 'Switch to light mode' : 'Switch to dark mode';
 
   return (
     // `no-print` hides the whole interactive app while the print report renders.
@@ -90,9 +80,7 @@ export function Layout({
             <button onClick={onReset} className="icon-btn hover:text-bad" title="Reset all data" aria-label="Reset all data">
               <ResetIcon />
             </button>
-            <button onClick={onToggleDarkMode} className="icon-btn" title={themeLabel} aria-label={themeLabel}>
-              {isDarkMode ? <SunIcon /> : <MoonIcon />}
-            </button>
+            <ThemeMenu preference={themePreference} isDark={isDarkMode} onChange={onThemeChange} />
           </div>
 
           {/* Mobile menu */}
@@ -128,16 +116,10 @@ export function Layout({
                 <ResetIcon />
                 Reset all data
               </button>
-              <button
-                onClick={() => {
-                  onToggleDarkMode();
-                  setIsMenuOpen(false);
-                }}
-                className="w-full px-2.5 py-2 rounded-xl text-left text-sm text-ink hover:bg-hover flex items-center gap-3"
-              >
-                {isDarkMode ? <SunIcon /> : <MoonIcon />}
-                {isDarkMode ? 'Light mode' : 'Dark mode'}
-              </button>
+              <div className="my-1 border-t border-hair" />
+              <div className="px-2.5 pt-2 pb-1.5">
+                <ThemeMenu preference={themePreference} isDark={isDarkMode} onChange={onThemeChange} inline />
+              </div>
             </div>
           </div>
         </div>
