@@ -59,6 +59,10 @@ export function useDarkMode(): [boolean, () => void] {
     } else {
       document.documentElement.classList.remove('dark');
     }
+    // Browser chrome (Android's status bar, Safari's tab bar) follows the page
+    // colour of the theme chosen here, not only the system setting.
+    const paper = getComputedStyle(document.documentElement).getPropertyValue('--paper').trim();
+    if (paper) document.querySelector('meta[name="theme-color"]')?.setAttribute('content', paper);
   }, [isDark]);
 
   const toggleDarkMode = useCallback(() => {

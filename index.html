@@ -2,16 +2,27 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <link rel="icon" type="image/svg+xml" href="/vite.svg" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Retirement Planner</title>
+    <meta name="description" content="Project portfolio growth and simulate tax-optimized retirement withdrawals." />
+    <!-- Icons and manifest come from scripts/icons.mjs. -->
+    <link rel="icon" href="/favicon.ico" sizes="16x16 32x32 48x48" />
+    <link rel="icon" href="/icon.svg" type="image/svg+xml" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <meta name="apple-mobile-web-app-title" content="Retirement" />
+    <!-- The page colour (--paper) of the current theme; set below and by useDarkMode. -->
+    <meta name="theme-color" content="#efeeea" />
     <script>
       // Apply the saved theme before first paint so dark mode doesn't flash
       // light while React loads. Mirrors useDarkMode in useLocalStorage.ts.
       try {
         var stored = localStorage.getItem('darkMode');
         var dark = stored !== null ? JSON.parse(stored) : matchMedia('(prefers-color-scheme: dark)').matches;
-        if (dark) document.documentElement.classList.add('dark');
+        if (dark) {
+          document.documentElement.classList.add('dark');
+          document.querySelector('meta[name="theme-color"]').content = '#1b2221';
+        }
       } catch (e) {}
     </script>
   </head>

@@ -26,6 +26,12 @@ server {
         try_files \$uri \$uri/ /index.html;
     }
 
+    # The service worker and manifest must be revalidated so updates reach
+    # installed apps.
+    location ~* (sw\.js|\.webmanifest)$ {
+        add_header Cache-Control "no-cache";
+    }
+
     # Cache static assets
     location ~* \.(js|css|png|jpg|jpeg|gif|ico|svg|woff|woff2)$ {
         expires 1y;
