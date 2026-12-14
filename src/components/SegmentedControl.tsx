@@ -1,5 +1,5 @@
-import { useCallback, useLayoutEffect, useRef, useState } from 'react';
-import { lensEdgeTransition } from './lens';
+import { useCallback, useLayoutEffect, useRef } from 'react';
+import { currentLensSpan, slideLens } from './lens';
 import { useTap } from '../hooks/useTap';
 
 interface SegmentedControlProps<T extends string> {
@@ -15,12 +15,14 @@ interface SegmentedControlProps<T extends string> {
 /**
  * Tab strip with a glass lens that slides to the selected option.
  *
- * The lens is positioned from the selected button's measured offset, so it
+ * The lens is placed from the selected button's measured offset, so it
  * follows label width changes (font load, resize) without hard-coded sizes.
- * It only animates after its first placement, so it doesn't sweep in from the
- * left edge on mount. Its two edges move independently, so arriving at the
- * first or last option it squashes against the end of the track rather than
- * overshooting past it.
+ * It slides only between selections, not on its first placement (so it
+ * doesn't sweep in from the left edge on mount) or when the strip resizes.
+ * Its two edges move independently, so arriving at the first or last option
+ * it squashes against the end of the track rather than overshooting past it.
+ * slideLens runs the travel on the compositor, so it stays smooth while the
+ * page is busy rendering the selection.
  */
 export function SegmentedControl<T extends string>({
   options,
@@ -32,44 +34,57 @@ export function SegmentedControl<T extends string>({
 }: SegmentedControlProps<T>) {
   const containerRef = useRef<HTMLDivElement>(null);
   const buttonRefs = useRef(new Map<T, HTMLButtonElement>());
-  const [lens, setLens] = useState<{ left: number; right: number } | null>(null);
-  const [animate, setAnimate] = useState(false);
+  const lensRef = useRef<HTMLSpanElement>(null);
+  // The option the lens was last placed on; null until its first placement.
+  const placedFor = useRef<T | null>(null);
   // Touch selects on finger-up: iOS drops the click for taps made while the
   // page is still changing, as it is for a while after a results tab opens.
   const tap = useTap();
 
-  const measure = useCallback(() => {
-    const container = containerRef.current;
-    const button = buttonRefs.current.get(value);
-    if (!container || !button) return;
-    const left = button.offsetLeft;
-    const right = container.clientWidth - button.offsetLeft - button.offsetWidth;
-    setLens(prev => (prev && prev.left === left && prev.right === right ? prev : { left, right }));
-  }, [value]);
+  const index = options.findIndex(o => o.id === value);
+  const count = options.length;
 
+  const place = useCallback(
+    (slide: boolean) => {
+      const button = buttonRefs.current.get(value);
+      const lens = lensRef.current;
+      if (!button || !lens) return;
+      const to = { left: button.offsetLeft, width: button.offsetWidth };
+      const from = slide && placedFor.current !== null ? currentLensSpan(lens) : null;
+      slideLens(lens, from, to, { left: index === 0, right: index === count - 1 });
+      placedFor.current = value;
+      lens.setAttribute('data-placed', '');
+    },
+    [value, index, count]
+  );
+
+  // Slide when the selection changes.
   useLayoutEffect(() => {
-    measure();
-  }, [measure]);
+    place(placedFor.current !== null && placedFor.current !== value);
+  }, [place, value]);
 
-  // Re-measure when the strip resizes or the web font swaps in.
+  // Re-place, without a slide, when the strip resizes or the web font swaps
+  // in. Set up once, reading the latest `place`: a ResizeObserver reports as
+  // soon as it starts observing, so one re-created per selection snapped the
+  // lens into place and cancelled its slide.
+  const placeRef = useRef(place);
+  useLayoutEffect(() => {
+    placeRef.current = place;
+  }, [place]);
+
   useLayoutEffect(() => {
     const container = containerRef.current;
     if (!container) return;
-    const observer = new ResizeObserver(() => measure());
+    let width = -1;
+    const observer = new ResizeObserver(() => {
+      if (container.offsetWidth === width) return;
+      width = container.offsetWidth;
+      placeRef.current(false);
+    });
     observer.observe(container);
-    document.fonts?.ready.then(measure);
+    document.fonts?.ready.then(() => placeRef.current(false));
     return () => observer.disconnect();
-  }, [measure]);
-
-  // Enable the slide only once the lens has a resting place.
-  useLayoutEffect(() => {
-    if (lens && !animate) {
-      const frame = requestAnimationFrame(() => setAnimate(true));
-      return () => cancelAnimationFrame(frame);
-    }
-  }, [lens, animate]);
-
-  const index = options.findIndex(o => o.id === value);
+  }, []);
 
   const handleKeyDown = (event: React.KeyboardEvent) => {
     if (event.key !== 'ArrowRight' && event.key !== 'ArrowLeft') return;
@@ -88,19 +103,7 @@ export function SegmentedControl<T extends string>({
       onKeyDown={handleKeyDown}
       className={`seg ${size === 'sm' ? 'seg-sm' : ''} w-max ${className}`}
     >
-      {lens && (
-        <span
-          aria-hidden="true"
-          className="seg-lens"
-          style={{
-            left: lens.left,
-            right: lens.right,
-            transition: animate
-              ? `${lensEdgeTransition('left', index === 0)}, ${lensEdgeTransition('right', index === options.length - 1)}`
-              : 'none',
-          }}
-        />
-      )}
+      <span ref={lensRef} aria-hidden="true" className="seg-lens" />
       {options.map(option => {
         const selected = option.id === value;
         return (

@@ -789,10 +789,13 @@ body::before {
     box-shadow: inset 0 0 0 0.5px var(--well-edge);
   }
 
+  /* Positioned by transform and sized by width (slideLens), hidden until
+     SegmentedControl first places it. */
   .seg-lens {
     position: absolute;
     top: 3px;
     bottom: 3px;
+    left: 0;
     border-radius: 9999px;
     background: var(--lens);
     box-shadow: var(--lens-shadow);
@@ -802,6 +805,10 @@ body::before {
      Without it, iOS reads two quick taps on neighbouring options as a
      double-tap and swallows the second click: the option lights up under the
      finger but never gets selected. */
+  .seg-lens:not([data-placed]) {
+    visibility: hidden;
+  }
+
   .seg-option {
     position: relative;
     z-index: 1;
