@@ -25,7 +25,13 @@ import {
   matchPercentOfSalary,
 } from '../utils/employerContributions';
 import { checkContributionLimits } from '../countries/usa/contributionLimits';
-import { spendingAtAge } from '../utils/spending';
+import {
+  nextSpendingStep,
+  orderSpendingSteps,
+  sortedSpendingSteps,
+  spendingAtAge,
+  spendingStepErrors,
+} from '../utils/spending';
 import { calculateRequiredPortfolio } from '../utils/requiredPortfolio';
 import { applyReturnScenario, returnAdjustment } from '../utils/returnScenarios';
 import { employerSubAccountId, withEmployerSubAccounts } from '../utils/employerSubAccounts';
@@ -2526,6 +2532,55 @@ function testWithdrawalAgesFollowRetirement(): void {
 }
 
 // =============================================================================
+// SPENDING CHANGE VALIDATION TESTS
+// =============================================================================
+
+function testSpendingStepRules(): void {
+  section('SPENDING CHANGE RULES');
+
+  const base: Assumptions = {
+    inflationRate: 0.02, safeWithdrawalRate: 0.04, retirementReturnRate: 0.05,
+    spendingMode: 'amount', annualSpending: 80000,
+  };
+
+  console.log('\n--- Duplicate ages ---');
+  const duplicates: Assumptions = {
+    ...base,
+    spendingSteps: [
+      { fromAge: 75, annualSpending: 60000 },
+      { fromAge: 75, annualSpending: 50000 },
+    ],
+  };
+  assertApprox(spendingAtAge(duplicates, 76), 50000, 0.01, 'Of two changes at one age, the one listed last is used');
+  assert(sortedSpendingSteps(duplicates.spendingSteps).length === 1, 'Sorted steps keep one change per age');
+  const dupErrors = spendingStepErrors(duplicates.spendingSteps ?? [], 65);
+  assert(dupErrors.every(e => e !== undefined && e.includes('75')), 'Both duplicate rows are flagged');
+
+  console.log('\n--- Changes at or before retirement ---');
+  const early: Assumptions = { ...base, spendingSteps: [{ fromAge: 65, annualSpending: 70000 }] };
+  assertApprox(spendingAtAge(early, 65), 70000, 0.01, 'A change at the retirement age replaces the base amount from retirement');
+  const earlyErrors = spendingStepErrors(early.spendingSteps ?? [], 65);
+  assert(earlyErrors[0] !== undefined && earlyErrors[0].includes('65'), 'A change at the retirement age is flagged');
+  assert(spendingStepErrors([{ fromAge: 66, annualSpending: 1 }], 65)[0] === undefined, 'The year after retirement is accepted');
+
+  console.log('\n--- Ordering and adding ---');
+  const ordered = orderSpendingSteps([
+    { fromAge: 85, annualSpending: 40000 },
+    { fromAge: 72, annualSpending: 60000 },
+  ]);
+  assert(ordered[0].fromAge === 72 && ordered[1].fromAge === 85, 'The list is sorted by age');
+  const next = nextSpendingStep([
+    { fromAge: 85, annualSpending: 40000 },
+    { fromAge: 72, annualSpending: 60000 },
+  ], 80000, 65);
+  assert(next.fromAge === 95, 'A new change starts ten years after the highest age, not the last row');
+  assertApprox(next.annualSpending, 32000, 0.01, 'At 80% of the latest change');
+  const first = nextSpendingStep([], 80000, 65);
+  assert(first.fromAge === 75, 'The first change starts ten years after retirement');
+  assertApprox(first.annualSpending, 64000, 0.01, 'At 80% of the base amount');
+}
+
+// =============================================================================
 // INCOME STREAM WITHDRAWAL INTEGRATION TESTS
 // =============================================================================
 
@@ -3846,6 +3901,7 @@ function runAllTests(): void {
   testWithdrawalDefaults();
   testEarlyWithdrawalPenalties();
   testIncomeStreamCalculator();
+  testSpendingStepRules();
   testWithdrawalAgesFollowRetirement();
   testNumberInputParsing();
   testIncomeStreamWithdrawals();
