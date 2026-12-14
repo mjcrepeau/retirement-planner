@@ -31,11 +31,13 @@ import { MethodologyPanel } from './components/MethodologyPanel';
 import { DataTableAccumulation } from './components/DataTableAccumulation';
 import { DataTableWithdrawal } from './components/DataTableWithdrawal';
 import { PrintReport } from './components/PrintReport';
-import { SegmentedControl } from './components/SegmentedControl';
 import { SidebarSection } from './components/SidebarSection';
 import { Figure } from './components/Figure';
 import { Modal } from './components/Modal';
 import { useRetained } from './hooks/useRetained';
+import { createSettlingState, useSettledValue } from './hooks/settlingState';
+import { LiveValue, SettlingSegmentedControl, TabPanelFrame } from './components/SettlingControls';
+import { LENS_REST_MS } from './components/lens';
 import { v4 as uuidv4 } from 'uuid';
 import { checkContributionLimits } from './countries/usa/contributionLimits';
 import { withEmployerSubAccounts } from './utils/employerSubAccounts';
@@ -90,6 +92,11 @@ function writeCountryDefaultPlan(country: CountryCode): void {
 type TabType = 'accumulation' | 'retirement' | 'summary' | 'methodology';
 
 // Inner app component that uses the country context
+const RETURN_SCENARIO_OPTIONS = (['conservative', 'expected', 'optimistic'] as const).map(id => ({
+  id,
+  label: RETURN_SCENARIO_LABELS[id],
+}));
+
 function AppContent() {
   // Country context
   const { country, config: countryConfig } = useCountry();
@@ -178,7 +185,12 @@ function AppContent() {
   const theme = useTheme();
 
   // UI state (not persisted)
-  const [activeTab, setActiveTab] = useState<TabType>('summary');
+  // The results tab: the strip shows the live choice at once, and App renders
+  // only the settled one, once the strip's lens has slid into place (see
+  // settlingState). A results tab is heavy to build (charts, tables): built
+  // mid-slide it froze the lens, and so did re-rendering App on every tap.
+  const [tabState] = useState(() => createSettlingState<TabType>('summary', LENS_REST_MS));
+  const visibleTab = useSettledValue(tabState);
   const [expandedSection, setExpandedSection] = useState<string | null>('accounts');
   const [showResetConfirm, setShowResetConfirm] = useState(false);
   const [pendingImport, setPendingImport] = useState<ScenarioFile | null>(null);
@@ -192,10 +204,12 @@ function AppContent() {
   // Return scenario: a view of the plan with every return shifted, not part
   // of the plan itself, so it isn't saved. Results and exports compute from
   // `shown`; the inputs panel edits the plan as entered.
-  const [returnScenario, setReturnScenario] = useState<ReturnScenario>('expected');
+  // Like the tab: the strip shows the live scenario, the results the settled one.
+  const [scenarioState] = useState(() => createSettlingState<ReturnScenario>('expected', LENS_REST_MS));
+  const shownScenario = useSettledValue(scenarioState);
   const shown = useMemo(
-    () => applyReturnScenario(withEmployerSubAccounts(accounts), assumptions, returnScenario),
-    [accounts, assumptions, returnScenario]
+    () => applyReturnScenario(withEmployerSubAccounts(accounts), assumptions, shownScenario),
+    [accounts, assumptions, shownScenario]
   );
 
   const { accumulation, retirement, requiredPortfolio } = useRetirementCalc(shown.accounts, profile, shown.assumptions, countryConfig, incomeStreams);
@@ -373,6 +387,97 @@ function AppContent() {
 
   const hasAccounts = accounts.length > 0;
 
+  // The results of the tab on show, memoized on what they display, so that a
+  // tap on the tab strip (which re-renders App) doesn't also re-render every
+  // chart on the page while the lens is sliding: that froze the lens when
+  // taps came quickly. They rebuild only when visibleTab or the results change.
+  const tabContent = useMemo(
+    () => (
+      <>
+        {visibleTab === 'summary' && (
+          <>
+            <SummaryCards
+              accounts={shown.accounts}
+              profile={profile}
+              assumptions={shown.assumptions}
+              incomeStreams={incomeStreams}
+              accumulationResult={accumulation}
+              retirementResult={retirement}
+              requiredPortfolio={requiredPortfolio}
+            />
+
+            <Figure
+              title="Portfolio composition at retirement"
+              caption={`Balances at age ${profile.retirementAge} by tax treatment and by account.`}
+            >
+              <ChartComposition accounts={shown.accounts} result={accumulation} />
+            </Figure>
+          </>
+        )}
+
+        {visibleTab === 'accumulation' && (
+          <>
+            <Figure
+              title="Account growth"
+              caption={`Projected balance of each account from age ${profile.currentAge} to ${profile.retirementAge}, in the dollars of each year.`}
+            >
+              <ChartAccumulation accounts={shown.accounts} result={accumulation} />
+            </Figure>
+
+            <DataTableAccumulation
+              accounts={shown.accounts}
+              result={accumulation}
+              profile={profile}
+              assumptions={shown.assumptions}
+            />
+
+            <Figure title="Portfolio composition at retirement">
+              <ChartComposition accounts={shown.accounts} result={accumulation} />
+            </Figure>
+          </>
+        )}
+
+        {visibleTab === 'retirement' && (
+          <>
+            <Figure
+              title="Portfolio drawdown"
+              caption={`Remaining balance of each account from age ${profile.retirementAge} to ${profile.lifeExpectancy}, after that year's withdrawals.`}
+            >
+              <ChartDrawdown accounts={shown.accounts} result={retirement} />
+            </Figure>
+
+            <Figure
+              title="Annual retirement income"
+              caption="Gross income by source each year, with the tax paid and what remains after it."
+            >
+              <ChartIncome result={retirement} incomeStreams={incomeStreams} />
+            </Figure>
+
+            <Figure
+              title="Tax burden over time"
+              caption="Tax paid each year of retirement, and the effective rate on that year's income."
+            >
+              <ChartTax result={retirement} />
+            </Figure>
+
+            <DataTableWithdrawal
+              accounts={shown.accounts}
+              result={retirement}
+              incomeStreams={incomeStreams}
+              profile={profile}
+              assumptions={shown.assumptions}
+            />
+          </>
+        )}
+
+        {visibleTab === 'methodology' && (
+          <MethodologyPanel profile={profile} assumptions={shown.assumptions} />
+        )}
+      </>
+    ),
+    [visibleTab, shown, profile, incomeStreams, accumulation, retirement, requiredPortfolio]
+  );
+
   return (
     <>
     <Layout
@@ -383,12 +488,7 @@ function AppContent() {
       exportActions={exportActions}
       tabs={
         hasAccounts && (
-          <SegmentedControl
-            label="Results"
-            options={tabs}
-            value={activeTab}
-            onChange={setActiveTab}
-          />
+          <SettlingSegmentedControl label="Results" options={tabs} state={tabState} />
         )
       }
     >
@@ -537,7 +637,7 @@ function AppContent() {
         <div
           className="min-w-0 space-y-12"
           role={hasAccounts ? 'tabpanel' : undefined}
-          aria-label={hasAccounts ? tabs.find(t => t.id === activeTab)?.label : undefined}
+          aria-label={hasAccounts ? tabs.find(t => t.id === visibleTab)?.label : undefined}
         >
           {!hasAccounts ? (
             <div className="py-16 text-center">
@@ -553,100 +653,26 @@ function AppContent() {
             <>
               <div className="flex flex-wrap items-center gap-x-3 gap-y-2 mb-8! no-print">
                 <span className="type-label">Returns</span>
-                <SegmentedControl
-                  options={(['conservative', 'expected', 'optimistic'] as const).map(id => ({
-                    id,
-                    label: RETURN_SCENARIO_LABELS[id],
-                  }))}
-                  value={returnScenario}
-                  onChange={setReturnScenario}
+                <SettlingSegmentedControl
+                  options={RETURN_SCENARIO_OPTIONS}
+                  state={scenarioState}
                   label="Investment return scenario"
                   size="sm"
                 />
                 <span className="text-caption text-ink-2" aria-live="polite">
-                  {describeAdjustment(returnAdjustment(assumptions, returnScenario))}
+                  <LiveValue state={scenarioState}>
+                    {scenario => describeAdjustment(returnAdjustment(assumptions, scenario))}
+                  </LiveValue>
                 </span>
               </div>
 
-              {activeTab === 'summary' && (
-                <>
-                  <SummaryCards
-                    accounts={shown.accounts}
-                    profile={profile}
-                    assumptions={shown.assumptions}
-                    incomeStreams={incomeStreams}
-                    accumulationResult={accumulation}
-                    retirementResult={retirement}
-                    requiredPortfolio={requiredPortfolio}
-                  />
-
-                  <Figure
-                    title="Portfolio composition at retirement"
-                    caption={`Balances at age ${profile.retirementAge} by tax treatment and by account.`}
-                  >
-                    <ChartComposition accounts={shown.accounts} result={accumulation} />
-                  </Figure>
-                </>
-              )}
-
-              {activeTab === 'accumulation' && (
-                <>
-                  <Figure
-                    title="Account growth"
-                    caption={`Projected balance of each account from age ${profile.currentAge} to ${profile.retirementAge}, in the dollars of each year.`}
-                  >
-                    <ChartAccumulation accounts={shown.accounts} result={accumulation} />
-                  </Figure>
-
-                  <DataTableAccumulation
-                    accounts={shown.accounts}
-                    result={accumulation}
-                    profile={profile}
-                    assumptions={shown.assumptions}
-                  />
-
-                  <Figure title="Portfolio composition at retirement">
-                    <ChartComposition accounts={shown.accounts} result={accumulation} />
-                  </Figure>
-                </>
-              )}
-
-              {activeTab === 'retirement' && (
-                <>
-                  <Figure
-                    title="Portfolio drawdown"
-                    caption={`Remaining balance of each account from age ${profile.retirementAge} to ${profile.lifeExpectancy}, after that year's withdrawals.`}
-                  >
-                    <ChartDrawdown accounts={shown.accounts} result={retirement} />
-                  </Figure>
-
-                  <Figure
-                    title="Annual retirement income"
-                    caption="Gross income by source each year, with the tax paid and what remains after it."
-                  >
-                    <ChartIncome result={retirement} incomeStreams={incomeStreams} />
-                  </Figure>
-
-                  <Figure
-                    title="Tax burden over time"
-                    caption="Tax paid each year of retirement, and the effective rate on that year's income."
-                  >
-                    <ChartTax result={retirement} />
-                  </Figure>
-
-                  <DataTableWithdrawal
-                    accounts={shown.accounts}
-                    result={retirement}
-                    incomeStreams={incomeStreams}
-                    profile={profile}
-                    assumptions={shown.assumptions}
-                  />
-                </>
-              )}
-
-              {activeTab === 'methodology' && (
-                <MethodologyPanel profile={profile} assumptions={shown.assumptions} />
-              )}
+              {/* Keyed by tab, so a new tab mounts with the rise-in. While a
+                  newly tapped tab waits for the lens (see visibleTab), the
+                  old one dims, so the change reads as one motion instead of
+                  the old tab sitting still and then popping. */}
+              <TabPanelFrame key={visibleTab} state={tabState} shown={visibleTab}>
+                {tabContent}
+              </TabPanelFrame>
             </>
           )}
         </div>

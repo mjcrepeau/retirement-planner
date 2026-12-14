@@ -15,6 +15,7 @@ import { birthYearFromAge } from '../utils/withdrawalDefaults';
 import { sortedSpendingSteps, spendingAtAge, spendsAmount } from '../utils/spending';
 import { RetirementTimeline, type TimelineEvent } from './RetirementTimeline';
 import { Collapse } from './Collapse';
+import { useTap } from '../hooks/useTap';
 import { Callout } from './Callout';
 import { LENS_APPEAR_TRANSITION, lensEdgeTransition } from './lens';
 
@@ -93,6 +94,9 @@ export function SummaryCards({
   // The last selected figure, so its details stay visible while they close.
   const [shownTile, setShownTile] = useState<string | null>(null);
   const [heroOpen, setHeroOpen] = useState(false);
+  // Touch activates on finger-up (see useTap): the key figures share the page
+  // with charts that keep it changing for a while after it opens.
+  const tap = useTap();
   const heroDetailsId = useId();
   const tileDetailsId = useId();
 
@@ -548,7 +552,7 @@ export function SummaryCards({
           ))}
           <button
             type="button"
-            onClick={() => setHeroOpen(open => !open)}
+            {...tap('hero', () => setHeroOpen(open => !open))}
             aria-expanded={heroOpen}
             aria-controls={heroDetailsId}
             className="no-print ml-auto text-ui text-ink-2 hover:text-ink underline-offset-4 hover:underline"
@@ -622,7 +626,7 @@ export function SummaryCards({
                     else cellRefs.current.delete(tile.id);
                   }}
                   type="button"
-                  onClick={() => selectTile(isOpen ? null : tile.id)}
+                  {...tap(tile.id, () => selectTile(isOpen ? null : tile.id))}
                   aria-expanded={isOpen}
                   aria-controls={tileDetailsId}
                   className="key-figure group grid grid-rows-subgrid row-span-3 content-start px-4 sm:px-5 pt-4 pb-3.5"

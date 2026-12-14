@@ -1,8 +1,9 @@
-import { ReactNode, useEffect, useRef, useState } from 'react';
+import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { CountrySelector } from './CountrySelector';
 import { TAX_DATA_YEAR } from '../utils/constants';
 import { ExportMenu, type ExportMenuActions } from './ExportMenu';
 import { ThemeMenu } from './ThemeMenu';
+import { useToolbarCollapse } from '../hooks/useToolbarCollapse';
 import type { ThemePreference } from '../hooks/useTheme';
 
 interface LayoutProps {
@@ -33,6 +34,14 @@ export function Layout({
 }: LayoutProps) {
   const [isMenuOpen, setIsMenuOpen] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
+  const { collapsed, expand, headerRef, barRef, tabsRowRef, tabsRef } = useToolbarCollapse(Boolean(tabs));
+
+  // A tap on the folded bar opens it, unless it landed on one of its controls.
+  const handleBarClick = (event: React.MouseEvent) => {
+    if (!collapsed) return;
+    if ((event.target as Element).closest('button, a, input, select, .popover')) return;
+    expand();
+  };
 
   useEffect(() => {
     if (!isMenuOpen) return;
@@ -57,10 +66,32 @@ export function Layout({
           sticks 12px down rather than at the very top with 12px of padding:
           iOS Safari colours its status bar from a sticky or fixed element at
           the top edge, and for a transparent one it keeps the first colour it
-          sampled, so the bar stayed in the old theme after a toggle. */}
-      <header className="sticky top-3 z-40 mt-3 px-3 sm:px-6">
-        <div className="glass rounded-[26px] max-w-7xl mx-auto flex flex-wrap items-center gap-x-4 gap-y-1.5 py-1.5 pl-5 pr-1.5">
-          <h1 className="type-brand text-ink whitespace-nowrap mr-auto lg:mr-0">
+          sampled, so the bar stayed in the old theme after a toggle.
+
+          Below lg the tab strip has a row of its own, which folds away while
+          scrolling down and comes back on scrolling up or a tap on the bar.
+          The header keeps the bar's open height (useToolbarCollapse sets its
+          min-height), so the page doesn't jump as the bar folds; the space
+          left under a folded bar lets taps through to the page. */}
+      <header
+        ref={headerRef}
+        data-collapsed={collapsed || undefined}
+        className="toolbar sticky top-3 z-40 mt-3 px-3 sm:px-6 pointer-events-none"
+      >
+        <div
+          ref={barRef}
+          onClick={handleBarClick}
+          className="relative pointer-events-auto max-w-7xl mx-auto flex flex-wrap items-center gap-x-4 py-1.5 pl-5 pr-1.5"
+        >
+          {/* The glass is a layer behind the bar's contents, not their parent:
+              an element with a backdrop filter is the backdrop for everything
+              inside it, so a menu nested in it blurred only the bar and showed
+              the page through unfrosted. It takes no z-index (a negative one
+              cut it off from the page it blurs); the contents are positioned
+              so they paint over it. */}
+          <div aria-hidden="true" className="glass absolute inset-0 rounded-[26px]" />
+
+          <h1 className="relative type-brand text-ink whitespace-nowrap mr-auto lg:mr-0">
             Retirement Planner
           </h1>
 
@@ -68,13 +99,21 @@ export function Layout({
               fades its clipped right edge so it reads as scrollable instead
               of cut off. */}
           {tabs && (
-            <nav className="order-last w-full -ml-3.5 pb-1 pr-6 overflow-x-auto scrollbar-hide max-lg:[mask-image:linear-gradient(to_right,#000_calc(100%-2.25rem),transparent)] lg:order-none lg:w-auto lg:ml-auto lg:mr-auto lg:pb-0 lg:pr-0 lg:overflow-visible">
-              {tabs}
-            </nav>
+            // Keyboard focus reaching the folded strip opens it.
+            <div ref={tabsRowRef} onFocus={expand} className="toolbar-tabs relative order-last w-full -ml-3.5 lg:order-none lg:w-auto lg:ml-auto lg:mr-auto">
+              <div>
+                <nav
+                  ref={tabsRef}
+                  className="pt-1.5 pb-1 pr-6 overflow-x-auto scrollbar-hide max-lg:[mask-image:linear-gradient(to_right,#000_calc(100%-2.25rem),transparent)] lg:pt-0 lg:pb-0 lg:pr-0 lg:overflow-visible"
+                >
+                  {tabs}
+                </nav>
+              </div>
+            </div>
           )}
 
           {/* Desktop controls */}
-          <div className="hidden md:flex items-center gap-1">
+          <div className="relative hidden md:flex items-center gap-1">
             <CountrySelector />
             <ExportMenu {...exportActions} />
             <button onClick={onReset} className="icon-btn hover:text-bad" title="Reset all data" aria-label="Reset all data">
