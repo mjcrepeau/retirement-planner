@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useLayoutEffect, useRef } from 'react';
 
 interface NumberInputProps {
   /** Undefined shows an empty field (with `onClear`, for optional values). */
@@ -80,9 +80,33 @@ export function NumberInput({
     setLocalValue(e.target.value);
   };
 
+  // Swapping "40,000" for "40000" on focus moves the caret to the end, which
+  // drops the select-all a keyboard focus (Tab) gives: typing then appended
+  // to the old value. So a focus that didn't come from a pointer selects the
+  // whole new value again once it is on screen. A click or tap keeps the
+  // caret where it was placed.
+  const inputRef = useRef<HTMLInputElement>(null);
+  const pointerDownAt = useRef(-Infinity);
+  const selectAfterSwap = useRef(false);
+
+  useLayoutEffect(() => {
+    if (!selectAfterSwap.current) return;
+    selectAfterSwap.current = false;
+    if (document.activeElement === inputRef.current) inputRef.current?.select();
+  });
+
+  const handlePointerDown = () => {
+    if (document.activeElement !== inputRef.current) pointerDownAt.current = performance.now();
+  };
+
   const handleFocus = () => {
+    const fromPointer = performance.now() - pointerDownAt.current < 1000;
+    pointerDownAt.current = -Infinity;
     if (localValue.trim() === '') return;
-    setLocalValue(toEditValue(toActualValue(localValue)));
+    const editValue = toEditValue(toActualValue(localValue));
+    if (editValue === localValue) return;
+    selectAfterSwap.current = !fromPointer;
+    setLocalValue(editValue);
   };
 
   const handleBlur = () => {
@@ -124,6 +148,7 @@ export function NumberInput({
 
   return (
     <input
+      ref={inputRef}
       id={id}
       aria-label={ariaLabel}
       type="text"
@@ -131,6 +156,7 @@ export function NumberInput({
       aria-invalid={invalid || undefined}
       value={localValue}
       onChange={handleChange}
+      onPointerDown={handlePointerDown}
       onFocus={handleFocus}
       onBlur={handleBlur}
       onKeyDown={handleKeyDown}
