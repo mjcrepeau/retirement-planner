@@ -7,7 +7,13 @@ import {
   Assumptions,
   IncomeStream,
 } from '../types';
-import { STANDARD_DEDUCTION_MFJ, STANDARD_DEDUCTION_SINGLE, currentCalendarYear } from '../utils/constants';
+import {
+  SHORTFALL_TOLERANCE,
+  STANDARD_DEDUCTION_MFJ,
+  STANDARD_DEDUCTION_SINGLE,
+  TAX_DATA_YEAR,
+  currentCalendarYear,
+} from '../utils/constants';
 import { useCountry } from '../contexts/CountryContext';
 import { presentValue } from '../utils/export/realDollars';
 import { formatCompactCurrency, formatCurrency as formatCurrencyWithCode } from '../utils/format';
@@ -301,7 +307,8 @@ export function SummaryCards({
       {firstYear && firstYear.totalTax > 0 && (
         <p>
           To spend that, the first year withdraws {formatCurrency(firstYear.totalWithdrawal)} and pays{' '}
-          {formatCurrency(firstYear.totalTax)} in tax, with income streams and benefits covering the rest.
+          {formatCurrency(firstYear.totalTax)} in tax
+          {firstYear.grossIncome > firstYear.totalWithdrawal ? ', with income streams and benefits covering the rest.' : '.'}
         </p>
       )}
       {spendingSteps.length > 0 && (
@@ -365,7 +372,9 @@ export function SummaryCards({
       value: formatCompactCurrency(sustainableAnnualWithdrawal),
       note: spendingNote(sustainableAnnualWithdrawal, sustainableAnnualWithdrawalReal),
       formula: amountMode
-        ? `${formatCurrency(spendingToday)} today × ${formatPercent(assumptions.inflationRate)} inflation over ${yearsToRetirement} years = ${formatCurrency(sustainableAnnualWithdrawal)}, after tax`
+        ? yearsToRetirement > 0
+          ? `${formatCurrency(spendingToday)} today × (1 + ${formatPercent(assumptions.inflationRate)})^${yearsToRetirement} = ${formatCurrency(sustainableAnnualWithdrawal)}, after tax`
+          : `${formatCurrency(sustainableAnnualWithdrawal)} a year, after tax`
         : `Spending = ${formatCurrency(totalAtRetirement)} ${portfolioPhrase} × ${formatPercent(assumptions.safeWithdrawalRate)} = ${formatCurrency(sustainableAnnualWithdrawal)}, pre-tax`,
       details: amountMode ? spendingDetails : rateDetails,
     },
@@ -379,9 +388,9 @@ export function SummaryCards({
         ? `Runs out ${yearsShortText} early`
         : depletesAtEnd
           ? 'Runs out in the final year'
-          : 'Never runs out',
+          : `Lasts past ${profile.lifeExpectancy}`,
       noteClassName: depletesEarly ? 'text-bad' : depletesAtEnd ? 'text-warn' : undefined,
-      formula: 'Simulated year by year until the balance reaches $0',
+      formula: `Simulated year by year: the first age at which the portfolio can't cover that year's spending (short by more than ${formatCurrency(SHORTFALL_TOLERANCE)})`,
       details: (
         <>
           <p>
@@ -407,11 +416,11 @@ export function SummaryCards({
     },
     {
       id: 'taxes',
-      label: 'Lifetime taxes',
+      label: 'Taxes in retirement',
       fullValue: formatCurrency(lifetimeTaxesPaid),
       value: formatCompactCurrency(lifetimeTaxesPaid),
       valueClassName: 'text-tax',
-      note: todayNote(lifetimeTaxesPaid, lifetimeTaxesReal) ?? 'Paid in retirement',
+      note: todayNote(lifetimeTaxesPaid, lifetimeTaxesReal),
       formula: isCanada
         ? 'Federal + provincial taxes + early withdrawal penalties, summed over every retirement year'
         : 'Federal + state taxes + early withdrawal penalties, summed over every retirement year',
@@ -423,7 +432,7 @@ export function SummaryCards({
             <li>{isCanada ? 'Provincial' : 'State'} taxes: {formatCurrency(lifetimeStateTax)}</li>
             {lifetimePenalties > 0 && <li>Early withdrawal penalties: {formatCurrency(lifetimePenalties)}</li>}
           </ul>
-          <p>Lifetime effective tax rate: {formatPercent(avgEffectiveTaxRate)}</p>
+          <p>Effective tax rate in retirement: {formatPercent(avgEffectiveTaxRate)}</p>
           {todayNote(lifetimeTaxesPaid, lifetimeTaxesReal) && (
             <p>
               In today's dollars (deflated year by year): federal {formatCurrency(lifetimeFederalTaxReal)},{' '}
@@ -433,8 +442,9 @@ export function SummaryCards({
           )}
           {!isCanada && (
             <p>
-              Standard deduction: {formatCurrency(standardDeduction)} (
-              {profile.filingStatus === 'married_filing_jointly' ? 'married filing jointly' : 'single'})
+              Standard deduction: {formatCurrency(standardDeduction)} in {TAX_DATA_YEAR} (
+              {profile.filingStatus === 'married_filing_jointly' ? 'married filing jointly' : 'single'}), indexed
+              with inflation in later years
             </p>
           )}
         </>
@@ -697,8 +707,10 @@ export function SummaryCards({
       {depletesEarly && (
         <Callout tone="bad" title="Your portfolio runs out early">
           It's projected to run out at age {portfolioDepletionAge}, {yearsShortText} before your planned life
-          expectancy. Saving more, lowering the withdrawal rate, or retiring later would
-          extend it.
+          expectancy.{' '}
+          {alreadyRetired
+            ? `${amountMode ? 'Spending less' : 'Lowering the withdrawal rate'} would extend it.`
+            : `Saving more, ${amountMode ? 'spending less' : 'lowering the withdrawal rate'}, or retiring later would extend it.`}
         </Callout>
       )}
     </div>
