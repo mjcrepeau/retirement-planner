@@ -3,10 +3,14 @@ import type { BenefitCalculation } from '../index';
 import {
   CPP_MAX_MONTHLY,
   CPP_START_AGE_DEFAULT,
+  CPP_START_AGE_MIN,
+  CPP_START_AGE_MAX,
   CPP_EARLY_REDUCTION_RATE,
   CPP_LATE_INCREASE_RATE,
   OAS_MAX_MONTHLY,
   OAS_START_AGE_DEFAULT,
+  OAS_START_AGE_MIN,
+  OAS_START_AGE_MAX,
   OAS_DEFERRAL_INCREASE_RATE,
   OAS_AGE_75_INCREASE_AGE,
   OAS_AGE_75_INCREASE_RATE,
@@ -14,9 +18,19 @@ import {
   OAS_CLAWBACK_RATE,
 } from './constants';
 
+/** CPP start age within the legal 60-70 range (imported files can hold any number). */
+export function clampCPPStartAge(startAge: number): number {
+  return Math.min(CPP_START_AGE_MAX, Math.max(CPP_START_AGE_MIN, startAge));
+}
+
+/** OAS start age within the legal 65-70 range (imported files can hold any number). */
+export function clampOASStartAge(startAge: number): number {
+  return Math.min(OAS_START_AGE_MAX, Math.max(OAS_START_AGE_MIN, startAge));
+}
+
 /**
  * Calculate CPP benefit based on start age
- * @param startAge - Age when CPP starts (60-70)
+ * @param startAge - Age when CPP starts; clamped to 60-70
  * @param baseMonthlyAmount - Base CPP amount at age 65
  * @returns Adjusted monthly CPP amount
  */
@@ -24,7 +38,7 @@ export function calculateCPPAdjustment(
   startAge: number,
   baseMonthlyAmount: number = CPP_MAX_MONTHLY
 ): number {
-  const monthsFromAge65 = (startAge - CPP_START_AGE_DEFAULT) * 12;
+  const monthsFromAge65 = (clampCPPStartAge(startAge) - CPP_START_AGE_DEFAULT) * 12;
 
   if (monthsFromAge65 < 0) {
     // Early start: reduce by 0.6% per month
@@ -41,7 +55,7 @@ export function calculateCPPAdjustment(
 
 /**
  * Calculate OAS benefit based on start age and, optionally, current age
- * @param startAge - Age when OAS starts (65-70)
+ * @param startAge - Age when OAS starts; clamped to 65-70
  * @param baseMonthlyAmount - Base OAS amount at age 65
  * @param currentAge - Age in the year being paid. From 75 the pension is
  *   10% higher; omitted, the amount at the start age is returned.
@@ -50,11 +64,9 @@ export function calculateCPPAdjustment(
 export function calculateOASAdjustment(
   startAge: number,
   baseMonthlyAmount: number = OAS_MAX_MONTHLY,
-  currentAge: number = startAge
+  currentAge: number = clampOASStartAge(startAge)
 ): number {
-  if (startAge < 65) return 0; // OAS not available before 65
-
-  const monthsDeferred = (startAge - OAS_START_AGE_DEFAULT) * 12;
+  const monthsDeferred = (clampOASStartAge(startAge) - OAS_START_AGE_DEFAULT) * 12;
 
   // Deferral: increase by 0.6% per month
   const deferralFactor = monthsDeferred > 0 ? 1 + monthsDeferred * OAS_DEFERRAL_INCREASE_RATE : 1;
@@ -114,9 +126,9 @@ export function calculateCanadianRetirementBenefits(
   if (
     profile.socialSecurityBenefit &&
     profile.socialSecurityStartAge &&
-    currentAge >= profile.socialSecurityStartAge
+    currentAge >= clampCPPStartAge(profile.socialSecurityStartAge)
   ) {
-    const cppStartAge = profile.socialSecurityStartAge;
+    const cppStartAge = clampCPPStartAge(profile.socialSecurityStartAge);
     const baseMonthly = profile.socialSecurityBenefit / 12; // Assume stored as annual
     const adjustedMonthly = calculateCPPAdjustment(cppStartAge, baseMonthly);
 
@@ -129,7 +141,7 @@ export function calculateCanadianRetirementBenefits(
 
   // OAS Calculation
   // Using secondaryBenefitStartAge and secondaryBenefitAmount for OAS
-  const oasStartAge = profile.secondaryBenefitStartAge || OAS_START_AGE_DEFAULT;
+  const oasStartAge = clampOASStartAge(profile.secondaryBenefitStartAge || OAS_START_AGE_DEFAULT);
   // Only an unset amount falls back to the maximum; an explicit 0 (e.g. not
   // eligible for OAS) means no OAS.
   const oasBaseMonthly = profile.secondaryBenefitAmount !== undefined

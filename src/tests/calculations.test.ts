@@ -31,7 +31,12 @@ import { applyReturnScenario, returnAdjustment } from '../utils/returnScenarios'
 import { employerSubAccountId, withEmployerSubAccounts } from '../utils/employerSubAccounts';
 import { getDefaultWithdrawalAge, getMaxWithdrawalAge } from '../utils/withdrawalDefaults';
 import { OAS_MAX_MONTHLY, OAS_CLAWBACK_THRESHOLD } from '../countries/canada/constants';
-import { calculateOASClawback, calculateCanadianRetirementBenefits } from '../countries/canada/benefits';
+import {
+  calculateOASClawback,
+  calculateCanadianRetirementBenefits,
+  calculateCPPAdjustment,
+  calculateOASAdjustment,
+} from '../countries/canada/benefits';
 
 // Get US config for tests
 const usConfig = getCountryConfig('US');
@@ -3629,6 +3634,31 @@ function testExistingRRIFMinimums(): void {
     'Engine: RRIF minimum applies at 66');
 }
 
+function testBenefitStartAgeClamping(): void {
+  section('CANADA: CPP/OAS START AGES CLAMPED');
+
+  // Imported files can hold any start age; the engine keeps them legal.
+  assertApprox(calculateCPPAdjustment(55, 1000), 640, 0.01, 'CPP from 55 is taken at 60 (0.64×), not 0.28×');
+  assertApprox(calculateCPPAdjustment(75, 1000), 1420, 0.01, 'CPP from 75 earns the age-70 increase (1.42×), not 1.84×');
+  assertApprox(calculateCPPAdjustment(62, 1000), 784, 0.01, 'In-range CPP start ages are unchanged');
+  assertApprox(calculateOASAdjustment(75, 1000, 75), 1360 * 1.1, 0.01, 'OAS from 75 earns the age-70 deferral (1.36×), plus the 75+ increase');
+  assertApprox(calculateOASAdjustment(72, 1000, 72), 1360, 0.01, 'OAS deferral stops at 70');
+  assertApprox(calculateOASAdjustment(60, 1000, 65), 1000, 0.01, 'OAS from 60 is taken at 65');
+
+  const profile: Profile = {
+    country: 'CA', currentAge: 50, retirementAge: 60, lifeExpectancy: 90, region: 'ON',
+    socialSecurityBenefit: 12000, socialSecurityStartAge: 55,
+    secondaryBenefitAmount: 0,
+  };
+  const cpp = (p: Profile, age: number) =>
+    calculateCanadianRetirementBenefits(p, age, 0).reduce((sum, b) => sum + b.annualAmount, 0);
+  assertApprox(cpp(profile, 57), 0, 0.01, 'CPP set to start at 55 pays nothing before 60');
+  assertApprox(cpp(profile, 60), 12000 * 0.64, 0.01, 'and pays the age-60 amount from 60');
+  const oasProfile: Profile = { ...profile, socialSecurityBenefit: 0, secondaryBenefitAmount: 9000, secondaryBenefitStartAge: 60 };
+  assertApprox(cpp(oasProfile, 62), 0, 0.01, 'OAS set to start at 60 pays nothing before 65');
+  assertApprox(cpp(oasProfile, 66), 9000, 0.01, 'and pays the full amount from 65 (not zero)');
+}
+
 function runAllTests(): void {
   console.log('\n' + '🧪 RETIREMENT CALCULATOR MATH TESTS '.padEnd(60, '='));
   console.log('Running comprehensive tests on all calculations...\n');
@@ -3667,6 +3697,7 @@ function runAllTests(): void {
   testCanadianIncomeSplitting();
   testCanadianOASAge75Increase();
   testExistingRRIFMinimums();
+  testBenefitStartAgeClamping();
 
   console.log('\n' + '='.repeat(60));
   console.log('TEST SUMMARY');
