@@ -12,7 +12,7 @@ import {
   type ScenarioFile,
 } from './utils/export';
 import { useRetirementCalc } from './hooks/useRetirementCalc';
-import { useLocalStorage, useStorageFailure } from './hooks/useLocalStorage';
+import { useLocalStorage, useReloadOnStorageChange, useStorageFailure } from './hooks/useLocalStorage';
 import {
   dismissStorageFailure,
   reportStorageFailure,
@@ -104,6 +104,8 @@ function writePlanAndReload(entries: Record<string, string>): boolean {
   return true;
 }
 
+const PLAN_STORAGE_KEYS = Object.values(STORAGE_KEYS);
+
 type TabType = 'accumulation' | 'retirement' | 'summary' | 'methodology';
 
 // Inner app component that uses the country context
@@ -115,6 +117,10 @@ const RETURN_SCENARIO_OPTIONS = (['conservative', 'expected', 'optimistic'] as c
 function AppContent() {
   // Country context
   const { country, config: countryConfig } = useCountry();
+
+  // Another tab importing, resetting or switching country reloads this one,
+  // so it never writes an old copy of the plan over the new one.
+  useReloadOnStorageChange(PLAN_STORAGE_KEYS);
 
   // Load profile first (needed for account normalization)
   const [storedProfile, setProfile] = useLocalStorage<Profile>(
