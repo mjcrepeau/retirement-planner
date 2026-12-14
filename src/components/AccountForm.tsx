@@ -147,6 +147,21 @@ export function AccountForm({ account, profile, onSave, onCancel }: AccountFormP
   );
   const currentWithdrawalAge = formData.withdrawalRules?.startAge ?? defaultWithdrawalAge;
 
+  // The age field clamps what is typed, but changing the account type (or
+  // the profile's ages) can leave a chosen age out of range, so it is checked
+  // against the current bounds whenever the form renders, and on submit.
+  const chosenWithdrawalAge = formData.withdrawalRules?.startAge;
+  const withdrawalAgeError =
+    chosenWithdrawalAge === undefined
+      ? undefined
+      : chosenWithdrawalAge > maxWithdrawalAge && maxWithdrawalAge < profile.lifeExpectancy
+        ? `Must be ${maxWithdrawalAge} or earlier: ${country === 'CA' ? 'RRIF minimum withdrawals' : 'required minimum distributions'} from a ${getAccountTypeLabel(formData.type)} start at ${maxWithdrawalAge}.`
+        : chosenWithdrawalAge > maxWithdrawalAge
+          ? `Must be ${maxWithdrawalAge} or earlier, your life expectancy.`
+          : chosenWithdrawalAge < minWithdrawalAge
+            ? `Must be ${minWithdrawalAge} or later, your current age.`
+            : undefined;
+
   // Derive warning state instead of storing in state
   const showPenaltyWarning = penaltyInfo.appliesToAccountType && currentWithdrawalAge < penaltyInfo.penaltyAge;
 
@@ -204,7 +219,7 @@ export function AccountForm({ account, profile, onSave, onCancel }: AccountFormP
 
     setErrors(newErrors);
     if (newErrors.contributionEndAge) setAdvancedOpen(true);
-    return Object.keys(newErrors).length === 0;
+    return Object.keys(newErrors).length === 0 && !withdrawalAgeError;
   };
 
   const handleSubmit = (e: React.FormEvent) => {
@@ -732,8 +747,10 @@ export function AccountForm({ account, profile, onSave, onCancel }: AccountFormP
             min={minWithdrawalAge}
             max={maxWithdrawalAge}
             defaultValue={currentWithdrawalAge}
+            invalid={!!withdrawalAgeError}
             className="field"
           />
+          {withdrawalAgeError && <p className="field-error">{withdrawalAgeError}</p>}
           <Collapse open={showPenaltyWarning}>
             <p className="field-hint text-warn">
               {spouse
