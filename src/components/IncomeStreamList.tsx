@@ -141,7 +141,7 @@ export function IncomeStreamList({ incomeStreams, onAdd, onUpdate, onDelete }: I
 
           {incomeStreams.length > 0 && (
             <li className="flex justify-between items-baseline pt-2.5">
-              <span className="text-sm font-medium text-ink-2">Total</span>
+              <span className="text-sm font-medium text-ink-2">Total when all are paying</span>
               <span className="num text-sm font-semibold text-ink mr-[3.75rem]">
                 {formatCurrency(totalMonthly)}/mo
               </span>

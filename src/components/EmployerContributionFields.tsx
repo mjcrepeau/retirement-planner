@@ -99,7 +99,7 @@ export function EmployerContributionFields({
         <div>
           <label className="field-label">
             Match cap ($/yr)
-            <Tooltip text="Optional. Some plans cap the match at a dollar amount a year. Leave at 0 for no cap." />
+            <Tooltip text="Optional. Some plans cap the match at a dollar amount a year, in fixed dollars (not indexed to inflation). Leave at 0 for no cap." />
           </label>
           <NumberInput
             value={employer.annualMatchCap ?? 0}

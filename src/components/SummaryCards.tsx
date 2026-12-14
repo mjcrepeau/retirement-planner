@@ -395,7 +395,7 @@ export function SummaryCards({
         <>
           <p>
             Simulation runs from age {retireAge} through {profile.lifeExpectancy} ({retirementYearsText}),
-            assuming a {formatPercent(assumptions.retirementReturnRate)} annual return during retirement.
+            with every account earning the {formatPercent(assumptions.retirementReturnRate)} Return in retirement.
           </p>
           {depletesEarly ? (
             <p className="text-bad">

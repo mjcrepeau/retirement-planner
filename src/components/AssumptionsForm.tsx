@@ -85,7 +85,7 @@ export function AssumptionsForm({
         <div>
           <label className="field-label">
             Return in retirement (%)
-            <Tooltip text="Expected annual return during retirement (typically more conservative)" />
+            <Tooltip text="Yearly return on every account from retirement on, in place of each account's expected return (typically more conservative)." />
           </label>
           <NumberInput
             value={assumptions.retirementReturnRate}
@@ -97,13 +97,13 @@ export function AssumptionsForm({
             defaultValue={0.05}
             className="field"
           />
-          <p className="field-hint">Conservative assumption: 5%</p>
+          <p className="field-hint">Conservative assumption: 5%. Every account earns this from retirement; each account’s expected return applies until then.</p>
         </div>
 
         <div>
           <h4 className="text-ui font-semibold text-ink mb-2.5">
             Return scenarios
-            <Tooltip text="The Returns switch above the results shifts every account's return and the retirement return by these amounts, to see the plan with weaker or stronger markets." />
+            <Tooltip text="The Returns switch above the results shifts every account's expected return and the Return in retirement by these amounts, to see the plan with weaker or stronger markets." />
           </h4>
           <div className="grid grid-cols-2 gap-3 items-end">
             <div>

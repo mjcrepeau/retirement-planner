@@ -168,6 +168,10 @@ export function AccountForm({ account, profile, onSave, onCancel }: AccountFormP
             : undefined;
 
   // Derive warning state instead of storing in state
+  // 59.5 reads as "59½", as the IRS writes it.
+  const penaltyAgeText = Number.isInteger(penaltyInfo.penaltyAge)
+    ? String(penaltyInfo.penaltyAge)
+    : `${Math.floor(penaltyInfo.penaltyAge)}½`;
   const showPenaltyWarning = penaltyInfo.appliesToAccountType && currentWithdrawalAge < penaltyInfo.penaltyAge;
 
   const handleChange = (field: keyof Omit<Account, 'id'>, value: string | number) => {
@@ -360,7 +364,7 @@ export function AccountForm({ account, profile, onSave, onCancel }: AccountFormP
           type="text"
           value={formData.name}
           onChange={(e) => handleChange('name', e.target.value)}
-          placeholder={spouse ? (country === 'CA' ? 'Spouse’s RRSP' : 'Spouse’s 401(k)') : 'Company 401(k)'}
+          placeholder={spouse ? (country === 'CA' ? 'Spouse’s RRSP' : 'Spouse’s 401(k)') : country === 'CA' ? 'Group RRSP at work' : 'Company 401(k)'}
           aria-invalid={errors.name ? true : undefined}
           className="field"
         />
@@ -600,7 +604,7 @@ export function AccountForm({ account, profile, onSave, onCancel }: AccountFormP
           <div>
             <label className="field-label">
               Contribution growth (%)
-              <Tooltip text="Annual increase in contributions (e.g., salary raises)" />
+              <Tooltip text="Yearly increase in a dollar contribution. Share-of-pay contributions follow the raise instead." />
             </label>
             <NumberInput
               value={formData.contributionGrowthRate}
@@ -618,6 +622,7 @@ export function AccountForm({ account, profile, onSave, onCancel }: AccountFormP
         <div>
           <label className="field-label">
             Expected return (%)
+            <Tooltip text="Yearly return on this account until you retire. From retirement on, every account earns the Return in retirement set under Economic assumptions." />
           </label>
           <NumberInput
             value={formData.returnRate}
@@ -687,7 +692,7 @@ export function AccountForm({ account, profile, onSave, onCancel }: AccountFormP
                 <div>
                   <label className="field-label">
                     Match limit ($)
-                    <Tooltip text="Maximum annual employer match in dollars" />
+                    <Tooltip text="Maximum employer match a year, in fixed dollars (not indexed to inflation)" />
                   </label>
                   <NumberInput
                     value={formData.employerMatchLimit || 0}
@@ -739,7 +744,7 @@ export function AccountForm({ account, profile, onSave, onCancel }: AccountFormP
             Start withdrawals at age
             <Tooltip text={spouse
               ? `Your age, not your spouse’s, when withdrawals from this account can start. Cannot be later than the ${country === 'CA' ? 'RRIF' : 'RMD'} age, which also follows your age.`
-              : 'Age when you plan to start withdrawing from this account. Cannot be later than RMD age if applicable.'} />
+              : `Age when you plan to start withdrawing from this account. Cannot be later than the ${country === 'CA' ? 'RRIF minimum' : 'RMD'} age, if the account has one.`} />
           </label>
           <NumberInput
             value={currentWithdrawalAge}
@@ -759,8 +764,8 @@ export function AccountForm({ account, profile, onSave, onCancel }: AccountFormP
           <Collapse open={showPenaltyWarning}>
             <p className="field-hint text-warn">
               {spouse
-                ? `Withdrawing before you are ${Math.ceil(penaltyInfo.penaltyAge)} incurs a ${(penaltyInfo.penaltyRate * 100).toFixed(0)}% penalty. The plan times it by your age, not your spouse’s.`
-                : `Withdrawing before age ${Math.ceil(penaltyInfo.penaltyAge)} incurs a ${(penaltyInfo.penaltyRate * 100).toFixed(0)}% penalty`}
+                ? `Withdrawing before you are ${penaltyAgeText} incurs a ${(penaltyInfo.penaltyRate * 100).toFixed(0)}% penalty. The plan times it by your age, not your spouse’s.`
+                : `Withdrawing before age ${penaltyAgeText} incurs a ${(penaltyInfo.penaltyRate * 100).toFixed(0)}% penalty`}
             </p>
           </Collapse>
           {spouse && (
