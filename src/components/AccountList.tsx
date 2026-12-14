@@ -6,6 +6,7 @@ import { employerSubAccountId } from '../utils/employerSubAccounts';
 import { AccountForm } from './AccountForm';
 import { CHART_COLORS } from '../utils/constants';
 import { getDefaultWithdrawalAge, birthYearFromAge } from '../utils/withdrawalDefaults';
+import { effectiveRetirementAge } from '../utils/projections';
 import type { CountryConfig } from '../countries';
 
 interface AccountListProps {
@@ -145,7 +146,7 @@ export function AccountList({
         <ul>
           {accounts.map(account => {
             const typeLabel = `${account.spouse ? 'Spouse’s ' : ''}${getAccountTypeLabel(account.type)}`;
-            const fromAge = `from age ${account.withdrawalRules?.startAge ?? getDefaultWithdrawalAge(account, profile.retirementAge, countryConfig, birthYearFromAge(profile.currentAge))}`;
+            const fromAge = `from age ${account.withdrawalRules?.startAge ?? getDefaultWithdrawalAge(account, effectiveRetirementAge(profile), countryConfig, birthYearFromAge(profile.currentAge))}`;
             return (
               <li
                 key={account.id}

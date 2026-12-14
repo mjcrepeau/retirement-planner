@@ -15,6 +15,7 @@ import { NumberInput } from './NumberInput';
 import { EmployerContributionFields } from './EmployerContributionFields';
 import { formatCurrency } from '../utils/format';
 import { DEFAULT_SALARY_GROWTH } from '../utils/constants';
+import { effectiveRetirementAge } from '../utils/projections';
 import {
   acceptsEmployerContributions,
   convertLegacyMatch,
@@ -127,6 +128,10 @@ export function AccountForm({ account, profile, onSave, onCancel }: AccountFormP
 
   const penaltyInfo = countryConfig.getPenaltyInfo(formData.type);
 
+  // The engine starts retirement today when the retirement age has passed.
+  const retireAge = effectiveRetirementAge(profile);
+  const alreadyRetired = profile.retirementAge <= profile.currentAge;
+
   // Calculate min/max withdrawal ages
   const minWithdrawalAge = profile.currentAge;
   const birthYear = birthYearFromAge(profile.currentAge);
@@ -141,7 +146,7 @@ export function AccountForm({ account, profile, onSave, onCancel }: AccountFormP
   // retirement age. Only an age that differs from it is saved.
   const defaultWithdrawalAge = getDefaultWithdrawalAge(
     { ...formData, id: account?.id || '' },
-    profile.retirementAge,
+    retireAge,
     countryConfig,
     birthYear
   );
@@ -805,7 +810,7 @@ export function AccountForm({ account, profile, onSave, onCancel }: AccountFormP
                 onChange={(value) => setContributionEndAge(value)}
                 onClear={() => setContributionEndAge(undefined)}
                 max={120}
-                placeholder={String(profile.retirementAge)}
+                placeholder={String(retireAge)}
                 invalid={!!errors.contributionEndAge}
                 className="field"
               />
@@ -813,7 +818,9 @@ export function AccountForm({ account, profile, onSave, onCancel }: AccountFormP
                 <p className="field-error">{errors.contributionEndAge}</p>
               )}
               <p className="field-hint">
-                {formData.contributionEndAge !== undefined &&
+                {alreadyRetired
+                  ? 'You’re already retired, so the plan has no contributions to stop.'
+                  : formData.contributionEndAge !== undefined &&
                 formData.contributionEndAge >= profile.retirementAge
                   ? `Contributions already end when you retire at ${profile.retirementAge}, so this changes nothing.`
                   : spouse

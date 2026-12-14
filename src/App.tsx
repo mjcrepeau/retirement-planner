@@ -444,7 +444,7 @@ function AppContent() {
 
             <Figure
               title="Portfolio composition at retirement"
-              caption={`Balances at age ${profile.retirementAge} by tax treatment and by account.`}
+              caption={`Balances at age ${Math.max(profile.retirementAge, profile.currentAge)} by tax treatment and by account.`}
             >
               <ChartComposition accounts={shown.accounts} result={accumulation} />
             </Figure>
@@ -455,7 +455,7 @@ function AppContent() {
           <>
             <Figure
               title="Account growth"
-              caption={`Projected balance of each account from age ${profile.currentAge} to ${profile.retirementAge}, in the dollars of each year.`}
+              caption={`Projected balance of each account from age ${profile.currentAge} to ${Math.max(profile.retirementAge, profile.currentAge)}, in the dollars of each year.`}
             >
               <ChartAccumulation accounts={shown.accounts} result={accumulation} />
             </Figure>
@@ -477,7 +477,7 @@ function AppContent() {
           <>
             <Figure
               title="Portfolio drawdown"
-              caption={`Remaining balance of each account from age ${profile.retirementAge} to ${profile.lifeExpectancy}, after that year's withdrawals.`}
+              caption={`Remaining balance of each account from age ${Math.max(profile.retirementAge, profile.currentAge)} to ${profile.lifeExpectancy}, after that year's withdrawals.`}
             >
               <ChartDrawdown accounts={shown.accounts} result={retirement} />
             </Figure>
