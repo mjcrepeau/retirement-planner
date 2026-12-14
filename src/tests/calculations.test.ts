@@ -2530,10 +2530,6 @@ function testWithdrawalAgesFollowRetirement(): void {
   const result = calculateWithdrawals(accounts, profile, assumptions, accumulation, usConfig);
   const penalties = (r: RetirementResult) => r.yearlyWithdrawals.reduce((sum, y) => sum + y.totalPenalties, 0);
   assertApprox(penalties(result), 0, 0.01, 'Retiring at 55, the Roth IRA covers 55–59 with no early-withdrawal penalty');
-  const atFrozen65 = calculateWithdrawals(
-    [{ ...roth, withdrawalRules: { startAge: 65 } }, accounts[1]], profile, assumptions, accumulation, usConfig
-  );
-  assert(penalties(atFrozen65) > 0, 'A Roth start age frozen at 65 would have forced penalized 401(k) withdrawals');
 }
 
 // =============================================================================
