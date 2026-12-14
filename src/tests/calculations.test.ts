@@ -3565,6 +3565,44 @@ function testEarlyAccessOrder(): void {
   assertApprox(penalties, 0, 0.01, 'No penalty in any year');
 }
 
+function testDepletionMeansShortfall(): void {
+  section('RUNNING OUT MEANS FALLING SHORT');
+
+  // 10% of the portfolio is spent for ten years (60–69), emptying it, and
+  // from 70 Social Security covers all of the spending. Spending is never
+  // short, so the plan does not run out, though the account is empty.
+  const profile: Profile = {
+    country: 'US', region: 'CA', currentAge: 60, retirementAge: 60, lifeExpectancy: 75,
+    filingStatus: 'single', stateTaxRate: 0,
+  };
+  const assumptions: Assumptions = { inflationRate: 0, safeWithdrawalRate: 0.1, retirementReturnRate: 0 };
+  const ss: IncomeStream[] = [
+    { id: 'ss', name: 'Social Security', monthlyAmount: 1000, startAge: 70, taxTreatment: 'social_security' },
+  ];
+  const run = (balance: number, streams: IncomeStream[]) => {
+    const roth: Account = {
+      id: 'roth', name: 'Roth IRA', type: 'roth_ira', balance,
+      annualContribution: 0, contributionGrowthRate: 0, returnRate: 0,
+    };
+    return calculateWithdrawals([roth], profile, assumptions, calculateAccumulation([roth], profile, usConfig), usConfig, streams);
+  };
+  const covered = run(100000, ss);
+  assert(covered.portfolioDepletionAge === null, `Income covering spending once the account is empty is not running out (got ${covered.portfolioDepletionAge})`);
+  assert(covered.accountDepletionAges['roth'] === 69, 'The account itself is empty at 69');
+  assert(covered.yearlyWithdrawals.every(y => y.spendingShortfall === 0), 'No year is short');
+
+  // An awkward balance leaves floating-point residue (about 3e-11) short in
+  // the last year drawn: rounding, not running out a year early.
+  const residue = run(77777.7, ss);
+  assert(residue.portfolioDepletionAge === null, `Sub-dollar residue is not running out (got ${residue.portfolioDepletionAge})`);
+  assert(residue.yearlyWithdrawals.every(y => y.spendingShortfall === 0), 'Sub-dollar shortfalls are recorded as none');
+
+  // Without the income, the first short year is when it runs out.
+  const short = run(100000, []);
+  assert(short.portfolioDepletionAge === 70, `Spending with nothing to draw runs out at 70 (got ${short.portfolioDepletionAge})`);
+  assertApprox(short.yearlyWithdrawals.find(y => y.age === 70)!.spendingShortfall, 10000, 0.01, 'The shortfall is the spending');
+}
+
 function testRoth401kEmployerMoney(): void {
   section('ROTH 401(K) EMPLOYER MONEY');
 
@@ -4049,6 +4087,7 @@ function runAllTests(): void {
   testEmptyPortfolioRetirement();
   testRequiredPortfolioBounds();
   testEarlyAccessOrder();
+  testDepletionMeansShortfall();
   testRoth401kEmployerMoney();
   testCoupleAccountSettings();
   testCanadianIncomeSplitting();

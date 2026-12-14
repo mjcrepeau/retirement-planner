@@ -47,6 +47,12 @@ export const DEFAULT_PROFILE = {
   stateTaxRate: 0.05,
 };
 
+/**
+ * Dollars of spending shortfall in a year treated as rounding. A plan runs
+ * out (portfolioDepletionAge) in the first year short by more than this.
+ */
+export const SHORTFALL_TOLERANCE = 1;
+
 /** Raise per year assumed when a salary is entered without one. */
 export const DEFAULT_SALARY_GROWTH = 0.03;
 

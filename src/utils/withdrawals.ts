@@ -15,7 +15,7 @@ import {
   calculateStateTax,
   getStandardDeduction,
 } from './taxes';
-import { getRMDDivisor, getRMDStartAge } from './constants';
+import { getRMDDivisor, getRMDStartAge, SHORTFALL_TOLERANCE } from './constants';
 import { getLowBracketFillTarget as getUSLowBracketFillTarget } from '../countries/usa/taxes';
 import type { CountryConfig } from '../countries';
 import { calculatePenalties, type AccountWithdrawal } from './penaltyCalculator';
@@ -170,14 +170,6 @@ export function calculateWithdrawals(
   for (let i = 0; i <= retirementYears; i++) {
     const age = profile.retirementAge + i;
     const year = retirementStartYear + i;
-
-    // Fallback depletion check: balance already at zero entering the year
-    // (e.g., spending fully covered by benefits). The primary signal is the
-    // first year with a spending shortfall, recorded after withdrawals.
-    const totalRemaining = accountStates.reduce((sum, acc) => sum + acc.balance, 0);
-    if (totalRemaining <= 0 && portfolioDepletionAge === null) {
-      portfolioDepletionAge = age;
-    }
 
     // Common inflation factor for this year
     const yearsFromNow = age - profile.currentAge;
@@ -386,10 +378,11 @@ export function calculateWithdrawals(
     } = trial;
     lifetimeTaxesPaid += totalTax;
 
-    // The year the portfolio first fails to cover target spending is the
-    // depletion year (previously this was reported one year late, at the
-    // first year that STARTED at zero).
-    if (withdrawals.shortfall > 0 && portfolioDepletionAge === null) {
+    // The portfolio runs out in the first year it fails to cover spending
+    // by more than rounding. An empty portfolio with spending covered by
+    // income has not run out (accountDepletionAges tracks empty accounts).
+    const shortfall = withdrawals.shortfall > SHORTFALL_TOLERANCE ? withdrawals.shortfall : 0;
+    if (shortfall > 0 && portfolioDepletionAge === null) {
       portfolioDepletionAge = age;
     }
 
@@ -422,7 +415,7 @@ export function calculateWithdrawals(
       totalRemainingBalance: accountStates.reduce((sum, acc) => sum + acc.balance, 0),
       earlyWithdrawalPenalties: penalties,
       totalPenalties,
-      spendingShortfall: withdrawals.shortfall,
+      spendingShortfall: shortfall,
     });
 
     // Track this year's taxable income, deflated to today's dollars, for

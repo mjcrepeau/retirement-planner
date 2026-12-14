@@ -12,8 +12,6 @@ import { effectiveRetirementAge } from './projections';
 
 /** The search stops once the bracket is within this share of the answer. */
 const PRECISION = 0.0005;
-/** Dollars of shortfall treated as rounding, not as running out. */
-const SHORTFALL_TOLERANCE = 1;
 /**
  * The search gives up past this many times the lifetime spending (nominal,
  * summed over the retirement years), grown further for a negative retirement
@@ -83,9 +81,8 @@ export function calculateRequiredPortfolio(
   const base = baseMix(accounts, accumulation, need);
   const baseTotal = base.totalAtRetirement;
 
-  // "Lasts" means no year falls short of its spending. (The engine's
-  // depletion age also flags a year that starts with an empty portfolio,
-  // even when income covers all of it.)
+  // "Lasts" means no year falls short of its spending by more than
+  // SHORTFALL_TOLERANCE, which is what the engine's depletion age reports.
   const lasts = (scale: number) =>
     calculateWithdrawals(
       accounts,
@@ -94,7 +91,7 @@ export function calculateRequiredPortfolio(
       scaleAccumulation(base, scale),
       countryConfig,
       incomeStreams
-    ).yearlyWithdrawals.every(year => year.spendingShortfall <= SHORTFALL_TOLERANCE);
+    ).portfolioDepletionAge === null;
 
   if (lasts(0)) return 0; // Income alone covers spending.
   if (baseTotal <= 0) return null;
