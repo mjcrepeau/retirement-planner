@@ -1,5 +1,5 @@
 /* eslint-disable react-refresh/only-export-components */
-import { createContext, useContext, useState, useCallback, ReactNode, useEffect } from 'react';
+import { createContext, useContext, useState, useCallback, useMemo, ReactNode, useEffect } from 'react';
 import { CountryCode, CountryConfig, getCountryConfig } from '../countries';
 import { Modal } from '../components/Modal';
 import { useRetained } from '../hooks/useRetained';
@@ -7,7 +7,10 @@ import { useRetained } from '../hooks/useRetained';
 interface CountryContextValue {
   country: CountryCode;
   config: CountryConfig;
-  /** Asks for confirmation, then switches and resets the plan to that country's defaults. */
+  /**
+   * Asks for confirmation, then stores the country with that country's
+   * default plan and reloads the page.
+   */
   setCountry: (country: CountryCode) => void;
 }
 
@@ -16,6 +19,10 @@ const CountryContext = createContext<CountryContextValue | undefined>(undefined)
 interface CountryProviderProps {
   children: ReactNode;
   initialCountry?: CountryCode;
+  /**
+   * Called on a confirmed switch. Stores the new country and its default
+   * plan, then reloads; the provider's own country doesn't change before.
+   */
   onCountryChange?: (newCountry: CountryCode) => void;
 }
 
@@ -33,8 +40,10 @@ const getInitialCountry = (defaultCountry: CountryCode): CountryCode => {
 };
 
 export function CountryProvider({ children, initialCountry = 'US', onCountryChange }: CountryProviderProps) {
-  const [country, setCountryState] = useState<CountryCode>(() => getInitialCountry(initialCountry));
-  const [config, setConfig] = useState<CountryConfig>(() => getCountryConfig(getInitialCountry(initialCountry)));
+  // Fixed for the page's life: switching writes the new country to storage
+  // and reloads (see confirmSwitch).
+  const [country] = useState<CountryCode>(() => getInitialCountry(initialCountry));
+  const config = useMemo<CountryConfig>(() => getCountryConfig(country), [country]);
 
   // Persist country to localStorage whenever it changes
   useEffect(() => {
@@ -58,13 +67,25 @@ export function CountryProvider({ children, initialCountry = 'US', onCountryChan
 
   const cancelSwitch = useCallback(() => setPendingCountry(null), []);
 
+  // The new country and its default plan are written to storage and the page
+  // reloads, without changing this page's country first: a render with the
+  // new country's config against the old plan's profile (a US state read as
+  // a province) is wrong and logs warnings.
   const confirmSwitch = useCallback(() => {
     if (!pendingCountry) return;
     setPendingCountry(null);
-    setCountryState(pendingCountry);
-    setConfig(getCountryConfig(pendingCountry));
-    // Resets profile, accounts and income streams, then reloads.
-    onCountryChange?.(pendingCountry);
+    if (onCountryChange) {
+      // Stores the country with its default profile, accounts and income
+      // streams, then reloads.
+      onCountryChange(pendingCountry);
+      return;
+    }
+    try {
+      localStorage.setItem('retirement-planner-country', pendingCountry);
+      window.location.reload();
+    } catch (error) {
+      console.error('Error saving country to localStorage:', error);
+    }
   }, [pendingCountry, onCountryChange]);
 
   return (
