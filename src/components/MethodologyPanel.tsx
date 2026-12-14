@@ -254,9 +254,20 @@ export function MethodologyPanel({ profile, assumptions }: MethodologyPanelProps
         <p>This calculator projects your retirement finances in two phases:</p>
         <ol className="mt-3 list-decimal space-y-2 pl-5 marker:text-ink-2">
           <li className="pl-1">
-            <strong className="font-semibold text-ink">Accumulation phase</strong> (age {profile.currentAge} to{' '}
-            {retirementAge}): Projects account growth using compound interest, annual contributions,
-            contribution growth, and employer contributions.
+            <strong className="font-semibold text-ink">Accumulation phase</strong>
+            {retirementAge > profile.currentAge ? (
+              <>
+                {' '}(age {profile.currentAge} to {retirementAge}): Projects account growth using compound interest,
+                annual contributions, contribution growth, and employer contributions.
+              </>
+            ) : (
+              <>
+                : None.{' '}
+                {profile.retirementAge < profile.currentAge
+                  ? `You retired at ${profile.retirementAge}, so the plan starts from today’s balances.`
+                  : 'You retire this year, so the plan starts from today’s balances.'}
+              </>
+            )}
           </li>
           <li className="pl-1">
             <strong className="font-semibold text-ink">Withdrawal phase</strong> (age {retirementAge} to{' '}

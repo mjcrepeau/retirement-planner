@@ -9,6 +9,7 @@ import {
 import { getCountryConfig, type CountryCode } from '../countries';
 import { TAX_DATA_YEAR } from '../utils/constants';
 import { activeSpendingSteps } from '../utils/spending';
+import { effectiveRetirementAge } from '../utils/projections';
 import {
   buildAccountsTable,
   buildAccumulationTable,
@@ -129,6 +130,8 @@ export function PrintReport({
   generatedAt,
 }: PrintReportProps) {
   const meta = buildExportMeta(profile, assumptions, country, generatedAt);
+  // An already-retired plan starts drawing today, as the engine does.
+  const retireAge = effectiveRetirementAge(profile);
   const percent = (value: number) => `${(value * 100).toFixed(1)}%`;
   const scenarioNote = returnScenarioNote(assumptions);
   const provinceName =
@@ -262,7 +265,9 @@ export function PrintReport({
       <Section title="Accumulation phase">
         <div className="print-block mb-6">
           <h3 className="text-lg font-semibold tracking-tight text-gray-900 mb-2">
-            Account growth (age {profile.currentAge} to {profile.retirementAge})
+            {retireAge > profile.currentAge
+              ? `Account growth (age ${profile.currentAge} to ${retireAge})`
+              : `Account balances today (age ${profile.currentAge})`}
           </h3>
           <ChartAccumulation accounts={accounts} result={accumulation} animate={false} />
         </div>
@@ -272,7 +277,7 @@ export function PrintReport({
       <Section title="Retirement phase">
         <div className="print-block mb-6">
           <h3 className="text-lg font-semibold tracking-tight text-gray-900 mb-2">
-            Portfolio drawdown (age {profile.retirementAge} to {profile.lifeExpectancy})
+            Portfolio drawdown (age {retireAge} to {profile.lifeExpectancy})
           </h3>
           <ChartDrawdown accounts={accounts} result={retirement} animate={false} />
         </div>

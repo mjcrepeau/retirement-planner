@@ -221,7 +221,7 @@ export function SummaryCards({
   const totalAtRetirementReal = presentValue(totalAtRetirement, yearsToRetirement, inflationRate);
   const sustainableMonthlyWithdrawalReal = presentValue(sustainableMonthlyWithdrawal, yearsToRetirement, inflationRate);
   const sustainableAnnualWithdrawalReal = presentValue(sustainableAnnualWithdrawal, yearsToRetirement, inflationRate);
-  // Lifetime taxes: deflate each year's nominal tax to today's dollars, then sum.
+  // Taxes in retirement: deflate each year's nominal tax to today's dollars, then sum.
   // Using a single deflator on the nominal total would understate (older years
   // weigh less than younger ones); per-year is the correct present-value sum.
   const lifetimeTaxesReal = yearlyWithdrawals.reduce(
