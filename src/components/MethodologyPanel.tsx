@@ -236,9 +236,6 @@ export function MethodologyPanel({ profile, assumptions }: MethodologyPanelProps
   const caLowestFederalRate = CA_FEDERAL_BRACKETS[0].rate;
   const provinceIndexed = PROVINCIAL_INDEXATION[province] !== 'none';
   const provinceFixedThresholds = PROVINCIAL_FIXED_THRESHOLDS[province] ?? [];
-  const nonIndexedProvinces = CANADIAN_PROVINCES.filter(p => PROVINCIAL_INDEXATION[p.code] === 'none')
-    .map(p => p.name)
-    .join(' and ');
   const niitThreshold = isMarried ? NIIT_THRESHOLDS.married_filing_jointly : NIIT_THRESHOLDS.single;
 
   const filingStatusLabel = isMarried ? 'married filing jointly' : 'single';
@@ -859,7 +856,7 @@ export function MethodologyPanel({ profile, assumptions }: MethodologyPanelProps
                 {isCanada ? CA_TAX_DATA_YEAR : TAX_DATA_YEAR} figures, indexed to each year with your inflation
                 assumption rather than with actual inflation.
                 {isCanada
-                  ? ` Provinces follow their own law: ${nonIndexedProvinces} do not index, and Ontario's ${(PROVINCIAL_FIXED_THRESHOLDS.ON ?? []).map(t => formatCurrency(t, currency)).join(' and ')} thresholds are fixed. British Columbia's pause on indexing for 2027–2030 and Alberta's 2% cap on it are not modeled.`
+                  ? ` Provincial brackets are indexed the same way, except Ontario's ${(PROVINCIAL_FIXED_THRESHOLDS.ON ?? []).map(t => formatCurrency(t, currency)).join(' and ')} thresholds, which are fixed in law. Manitoba and Prince Edward Island do not index by law (they change their brackets in budgets) but are modeled as keeping pace with inflation. British Columbia's pause on indexing for 2027–2030 and Alberta's 2% cap on it are not modeled.`
                   : ' The thresholds for taxing Social Security and for the Net Investment Income Tax are fixed by law and stay fixed.'}
               </li>
               {isCanada ? (

@@ -4143,7 +4143,7 @@ function testBenefitStartAgeClamping(): void {
 }
 
 function testProvincialIndexation(): void {
-  section('CANADA: PROVINCIAL INDEXATION FOLLOWS THE LAW');
+  section('CANADA: PROVINCIAL INDEXATION');
 
   const f = 1.854; // e.g. ~31 years at 2%
   const profile = (region: string): Profile =>
@@ -4151,22 +4151,17 @@ function testProvincialIndexation(): void {
   const tax = (region: string, income: number, factor: number) =>
     caConfig.calculateYearlyTaxes(income, 0, profile(region), factor);
 
-  // PEI does not index: brackets and basic personal amount stay as written.
   const income = 40000 * f; // $74,160 nominal
-  const peExpected =
-    33928 * 0.095 + (65820 - 33928) * 0.1347 + (income - 65820) * 0.166 - 15000 * 0.095;
-  assertApprox(tax('PE', income, f).regionalTax, peExpected, 0.01,
-    'PEI tax on $40k real at factor 1.854 uses the brackets as written');
-  assert(tax('PE', income, f).regionalTax > tax('PE', 40000, 1).regionalTax * f + 1,
-    'PEI tax grows faster than inflation (bracket creep)');
-  assertApprox(tax('PE', income, f).federalTax, tax('PE', 40000, 1).federalTax * f, 0.01,
-    'Federal tax is still indexed');
   assertApprox(tax('PE', income, f).federalTax, tax('ON', income, f).federalTax, 0.01,
     'Federal tax does not depend on the province');
 
-  // Manitoba removed indexation from 2025.
-  const mbExpected = 47000 * 0.108 + (income - 47000) * 0.1275 - 15780 * 0.108;
-  assertApprox(tax('MB', income, f).regionalTax, mbExpected, 0.01, 'Manitoba brackets are frozen');
+  // Manitoba (frozen since 2025) and PEI (changed only by budget) do not
+  // index by law, but are modeled as keeping pace with inflation: frozen
+  // brackets over a decades-long projection would be heavy bracket creep.
+  for (const region of ['MB', 'PE']) {
+    assertApprox(tax(region, income, f).regionalTax, tax(region, 40000, 1).regionalTax * f, 0.01,
+      `${region} brackets are modeled as indexed (no bracket creep)`);
+  }
 
   // Indexed provinces scale exactly with the factor.
   for (const region of ['NB', 'BC', 'AB', 'NS', 'SK']) {

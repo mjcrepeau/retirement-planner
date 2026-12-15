@@ -118,10 +118,11 @@ export const PROVINCIAL_TAX_BRACKETS: Record<string, TaxBracket[]> = {
   ],
 };
 
-// How each jurisdiction's brackets and basic personal amount move in future
-// years, as the law stands. 'cpi': indexed to inflation (the engine scales
-// them by the assumed inflation rate); 'none': fixed in law, changed only
-// by budget, so they stay at the figures above.
+// How each jurisdiction's brackets and basic personal amount are modeled in
+// future years. 'cpi': indexed to inflation (the engine scales them by the
+// assumed inflation rate); 'none': they stay at the figures above. Every
+// province is 'cpi' today; 'none' is kept for a province whose freeze should
+// be projected as permanent.
 //
 // Simplifications, all modeled as 'cpi':
 // - AB indexes by the lesser of 2% and Alberta CPI (the "Alberta
@@ -132,21 +133,26 @@ export const PROVINCIAL_TAX_BRACKETS: Record<string, TaxBracket[]> = {
 // - SK's basic personal amount also gets legislated $500 increases through
 //   2028 on top of indexation; only the indexation is modeled.
 // - NS indexes since 2025.
-// MB removed indexation by statute from 2025 (Budget 2025); PE has never
-// indexed (it makes discretionary budget changes instead).
+// - MB removed indexation by statute from 2025 (Budget 2025), and PE has
+//   never indexed (it raises its brackets in budgets instead). Holding their
+//   brackets at today's dollars for a 30-to-55-year projection would assume
+//   neither province ever adjusts them again, pushing ordinary incomes into
+//   the top rates, so both are modeled as keeping pace with inflation.
+// Ontario's two fixed thresholds (PROVINCIAL_FIXED_THRESHOLDS) are different:
+// a deliberate freeze of the high-income thresholds, held since 2014.
 export type ProvincialIndexation = 'cpi' | 'none';
 
 export const PROVINCIAL_INDEXATION: Record<string, ProvincialIndexation> = {
   AB: 'cpi',
   BC: 'cpi',
-  MB: 'none',
+  MB: 'cpi',
   NB: 'cpi',
   NL: 'cpi',
   NS: 'cpi',
   NT: 'cpi',
   NU: 'cpi',
   ON: 'cpi',
-  PE: 'none',
+  PE: 'cpi',
   QC: 'cpi',
   SK: 'cpi',
   YT: 'cpi',
