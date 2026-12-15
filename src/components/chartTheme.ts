@@ -50,3 +50,13 @@ export const BAR_CURSOR = { fill: 'var(--hover)' };
 
 /** Floating tooltip surface: frosted glass so values stay legible over the plot. */
 export const TOOLTIP_CLASS = 'glass glass-strong rounded-[14px] px-3.5 py-2.5 text-sm text-ink min-w-[12rem]';
+
+/**
+ * Heights of the charts' plot areas, in px (the wrappers' h-80 and h-52).
+ * ResponsiveContainer is given the number rather than "100%": it renders
+ * once before it has measured its box, and with no positive dimension known
+ * it logs "width(-1) and height(-1) of chart should be greater than 0" for
+ * every chart on the page. A fixed height leaves only the width to measure.
+ */
+export const CHART_HEIGHT = 320;
+export const PIE_CHART_HEIGHT = 208;

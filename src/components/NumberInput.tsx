@@ -1,4 +1,5 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useLayoutEffect, useRef } from 'react';
+import { parseNumberInput } from '../utils/parseNumber';
 
 interface NumberInputProps {
   /** Undefined shows an empty field (with `onClear`, for optional values). */
@@ -60,10 +61,13 @@ export function NumberInput({
     return decimals > 0 ? displayVal.toFixed(decimals) : String(Math.round(displayVal));
   }, [isPercentage, decimals]);
 
-  // Convert display value back to actual value (separators are ignored).
-  const toActualValue = useCallback((displayVal: string): number => {
-    const parsed = parseFloat(displayVal.replace(/[^0-9.-]/g, ''));
-    if (isNaN(parsed)) return defaultValue;
+  // Convert display value back to actual value (separators are ignored, and
+  // k/m/b suffixes scale it). Null when the text isn't a number at all;
+  // blank is the default value.
+  const toActualValue = useCallback((displayVal: string): number | null => {
+    if (displayVal.trim() === '') return defaultValue;
+    const parsed = parseNumberInput(displayVal);
+    if (parsed === null) return null;
     return isPercentage ? parsed / 100 : parsed;
   }, [isPercentage, defaultValue]);
 
@@ -80,9 +84,35 @@ export function NumberInput({
     setLocalValue(e.target.value);
   };
 
+  // Swapping "40,000" for "40000" on focus moves the caret to the end, which
+  // drops the select-all a keyboard focus (Tab) gives: typing then appended
+  // to the old value. So a focus that didn't come from a pointer selects the
+  // whole new value again once it is on screen. A click or tap keeps the
+  // caret where it was placed.
+  const inputRef = useRef<HTMLInputElement>(null);
+  const pointerDownAt = useRef(-Infinity);
+  const selectAfterSwap = useRef(false);
+
+  useLayoutEffect(() => {
+    if (!selectAfterSwap.current) return;
+    selectAfterSwap.current = false;
+    if (document.activeElement === inputRef.current) inputRef.current?.select();
+  });
+
+  const handlePointerDown = () => {
+    if (document.activeElement !== inputRef.current) pointerDownAt.current = performance.now();
+  };
+
   const handleFocus = () => {
+    const fromPointer = performance.now() - pointerDownAt.current < 1000;
+    pointerDownAt.current = -Infinity;
     if (localValue.trim() === '') return;
-    setLocalValue(toEditValue(toActualValue(localValue)));
+    const actual = toActualValue(localValue);
+    if (actual === null) return;
+    const editValue = toEditValue(actual);
+    if (editValue === localValue) return;
+    selectAfterSwap.current = !fromPointer;
+    setLocalValue(editValue);
   };
 
   const handleBlur = () => {
@@ -92,7 +122,13 @@ export function NumberInput({
       return;
     }
     // On blur, parse and commit the value
-    let actualValue = toActualValue(localValue);
+    const parsed = toActualValue(localValue);
+    if (parsed === null) {
+      // Not a number ("abc", "1e9"): keep the previous value rather than guess.
+      setLocalValue(toDisplayValue(value));
+      return;
+    }
+    let actualValue = parsed;
 
     // Round to nearest integer when no decimals requested (for age inputs, etc.)
     if (decimals === 0 && !isPercentage) {
@@ -124,6 +160,7 @@ export function NumberInput({
 
   return (
     <input
+      ref={inputRef}
       id={id}
       aria-label={ariaLabel}
       type="text"
@@ -131,6 +168,7 @@ export function NumberInput({
       aria-invalid={invalid || undefined}
       value={localValue}
       onChange={handleChange}
+      onPointerDown={handlePointerDown}
       onFocus={handleFocus}
       onBlur={handleBlur}
       onKeyDown={handleKeyDown}

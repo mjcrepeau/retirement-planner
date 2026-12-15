@@ -40,6 +40,16 @@ export const SS_TAXABILITY_THRESHOLDS = {
   married_filing_jointly: { base: 32000, upper: 44000 },
 };
 
+// Net Investment Income Tax (IRC §1411): 3.8% of the lesser of net
+// investment income and modified AGI above these thresholds. Like the Social
+// Security thresholds they are fixed by statute and NOT indexed to inflation,
+// so projections must not scale them.
+export const NIIT_RATE = 0.038;
+export const NIIT_THRESHOLDS = {
+  single: 200000,
+  married_filing_jointly: 250000,
+};
+
 // Long-term capital gains rates (2027, Rev. Proc. 2026-35)
 export const CAPITAL_GAINS_BRACKETS_MFJ: TaxBracket[] = [
   { min: 0, max: 102100, rate: 0 },

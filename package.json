@@ -8,11 +8,10 @@
     "build": "tsc -b && vite build",
     "lint": "eslint .",
     "preview": "vite preview",
-    "test": "tsx src/tests/calculations.test.ts && tsx src/tests/export.test.ts",
+    "test": "tsx src/tests/calculations.test.ts && tsx src/tests/export.test.ts && tsx src/tests/invariants.test.ts && tsx src/tests/provinces.test.ts && tsx src/tests/benefits.test.ts && tsx src/tests/storage.test.ts && tsx src/tests/format.test.ts",
     "test:watch": "tsx watch src/tests/calculations.test.ts"
   },
   "dependencies": {
-    "@tailwindcss/vite": "^4.1.18",
     "react": "^19.2.0",
     "react-dom": "^19.2.0",
     "recharts": "^3.6.0",
@@ -20,6 +19,7 @@
   },
   "devDependencies": {
     "@eslint/js": "^9.39.1",
+    "@tailwindcss/vite": "^4.1.18",
     "@types/node": "^24.10.1",
     "@types/react": "^19.2.5",
     "@types/react-dom": "^19.2.3",

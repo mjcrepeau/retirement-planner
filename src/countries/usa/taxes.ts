@@ -8,6 +8,8 @@ import {
   CAPITAL_GAINS_BRACKETS_MFJ,
   CAPITAL_GAINS_BRACKETS_SINGLE,
   SS_TAXABILITY_THRESHOLDS,
+  NIIT_RATE,
+  NIIT_THRESHOLDS,
 } from './constants';
 
 export function getTaxBrackets(filingStatus?: string): TaxBracket[] {
@@ -160,7 +162,40 @@ export function calculateTaxableSocialSecurity(
 }
 
 /**
- * Calculate total federal tax
+ * Net Investment Income Tax (IRC §1411): 3.8% of the lesser of net
+ * investment income and the excess of modified AGI over the filing-status
+ * threshold ($250,000 married filing jointly, $200,000 otherwise).
+ *
+ * In this model net investment income is the year's realized capital gains
+ * (from taxable accounts), and MAGI is AGI: ordinary income (traditional
+ * withdrawals, pensions, taxable Social Security, other taxable streams) plus
+ * those gains, before the standard deduction.
+ *
+ * The thresholds are deliberately NOT inflation-indexed — they are fixed by
+ * statute, like the Social Security thresholds — so there is no indexFactor.
+ *
+ * @param capitalGains - Net investment income (nominal dollars)
+ * @param ordinaryIncome - Gross ordinary income, before the standard deduction
+ */
+export function calculateNetInvestmentIncomeTax(
+  capitalGains: number,
+  ordinaryIncome: number,
+  filingStatus?: string
+): number {
+  if (capitalGains <= 0) return 0;
+  const threshold = filingStatus === 'married_filing_jointly'
+    ? NIIT_THRESHOLDS.married_filing_jointly
+    : NIIT_THRESHOLDS.single;
+  const magi = Math.max(0, ordinaryIncome) + capitalGains;
+  const excess = magi - threshold;
+  if (excess <= 0) return 0;
+  return NIIT_RATE * Math.min(capitalGains, excess);
+}
+
+/**
+ * Calculate total federal income tax (regular tax on ordinary income and
+ * capital gains). The Net Investment Income Tax is separate:
+ * USConfig.calculateYearlyTaxes adds calculateNetInvestmentIncomeTax.
  */
 export function calculateTotalFederalTax(
   ordinaryIncome: number,

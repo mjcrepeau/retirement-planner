@@ -69,10 +69,15 @@ export interface CountryDefaultPlan {
  * not included.
  */
 export function getCountryDefaultPlan(country: CountryCode): CountryDefaultPlan {
+  // DEFAULT_PROFILE is the US plan; filing status and the flat state tax
+  // rate are US-only, so a Canadian plan starts without them.
+  const { filingStatus, stateTaxRate, ...shared } = DEFAULT_PROFILE;
+  const base: Omit<Profile, 'country'> =
+    country === 'US' ? { ...shared, filingStatus, stateTaxRate } : shared;
   return {
     accounts: createDefaultAccounts(country),
     profile: {
-      ...DEFAULT_PROFILE,
+      ...base,
       ...getCountryConfig(country).getDefaultProfile(),
       country,
     },

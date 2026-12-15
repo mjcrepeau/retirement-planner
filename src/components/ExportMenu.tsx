@@ -192,7 +192,7 @@ export function ExportMenu({
               <span className="block text-sm font-medium text-ink">
                 {item.label}
               </span>
-              <span className="block text-xs text-ink-2">
+              <span className="block text-caption text-ink-2">
                 {item.description}
               </span>
             </span>

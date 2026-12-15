@@ -6,6 +6,8 @@ import { employerSubAccountId } from '../utils/employerSubAccounts';
 import { AccountForm } from './AccountForm';
 import { CHART_COLORS } from '../utils/constants';
 import { getDefaultWithdrawalAge, birthYearFromAge } from '../utils/withdrawalDefaults';
+import { effectiveRetirementAge } from '../utils/projections';
+import { isCouplePlan, isSpouseAccount } from '../utils/couple';
 import type { CountryConfig } from '../countries';
 
 interface AccountListProps {
@@ -37,10 +39,13 @@ function ContributionLine({
   account,
   firstYear,
   currentAge,
+  spouse,
 }: {
   account: Account;
   firstYear?: YearlyAccountBalance;
   currentAge: number;
+  /** The account counts as the spouse's (a couple's plan, marked theirs). */
+  spouse: boolean;
 }) {
   // An end age already reached (the plan's age moved past it) stops every
   // contribution; say so rather than show +$0.
@@ -56,7 +61,7 @@ function ContributionLine({
     (firstYear?.employerContributions[employerSubAccountId(account.id)] ?? 0);
   const breakdown =
     employer > 0
-      ? account.spouse
+      ? spouse
         ? `${formatCurrency(own)} from your spouse and ${formatCurrency(employer)} from their employer this year`
         : `${formatCurrency(own)} from you and ${formatCurrency(employer)} from your employer this year`
       : undefined;
@@ -85,6 +90,8 @@ export function AccountList({
 }: AccountListProps) {
   const [showForm, setShowForm] = useState(false);
   const [editingAccount, setEditingAccount] = useState<Account | undefined>();
+  // A spouse flag left from when the plan was a couple's is ignored.
+  const couple = isCouplePlan(profile, countryConfig.code);
 
   const handleSave = (account: Account) => {
     if (editingAccount) {
@@ -103,6 +110,13 @@ export function AccountList({
   const handleAdd = () => {
     setEditingAccount(undefined);
     setShowForm(true);
+  };
+
+  // Deleting what the open form is editing closes the form: saving it
+  // afterwards would update nothing.
+  const handleDelete = (id: string) => {
+    if (editingAccount?.id === id) setShowForm(false);
+    onDelete(id);
   };
 
   // The form keeps its account while it animates closed, so it is only
@@ -137,8 +151,8 @@ export function AccountList({
       ) : (
         <ul>
           {accounts.map(account => {
-            const typeLabel = `${account.spouse ? 'Spouse’s ' : ''}${getAccountTypeLabel(account.type)}`;
-            const fromAge = `from age ${account.withdrawalRules?.startAge ?? getDefaultWithdrawalAge(account, profile.retirementAge, countryConfig, birthYearFromAge(profile.currentAge))}`;
+            const typeLabel = `${isSpouseAccount(account, couple) ? 'Spouse’s ' : ''}${getAccountTypeLabel(account.type)}`;
+            const fromAge = `from age ${account.withdrawalRules?.startAge ?? getDefaultWithdrawalAge(account, effectiveRetirementAge(profile), countryConfig, birthYearFromAge(profile.currentAge))}`;
             return (
               <li
                 key={account.id}
@@ -160,7 +174,12 @@ export function AccountList({
                 </div>
                 <div className="text-right">
                   <div className="num text-sm font-medium text-ink">{formatCurrency(account.balance)}</div>
-                  <ContributionLine account={account} firstYear={firstYear} currentAge={profile.currentAge} />
+                  <ContributionLine
+                    account={account}
+                    firstYear={firstYear}
+                    currentAge={profile.currentAge}
+                    spouse={isSpouseAccount(account, couple)}
+                  />
                 </div>
                 <div className="flex -mr-1.5">
                   <button
@@ -174,7 +193,7 @@ export function AccountList({
                     </svg>
                   </button>
                   <button
-                    onClick={() => onDelete(account.id)}
+                    onClick={() => handleDelete(account.id)}
                     className="icon-btn w-7 h-7 hover:text-bad"
                     title="Delete"
                     aria-label={`Delete ${account.name}`}
@@ -203,7 +222,7 @@ export function AccountList({
           {limitIssues.map(issue => (
             <p key={`${issue.kind}-${issue.accountIds.join()}`} className="text-caption text-ink">{issue.message}</p>
           ))}
-          {profile.filingStatus === 'married_filing_jointly' && !accounts.some(a => a.spouse) && (
+          {couple && !accounts.some(a => a.spouse) && (
             <p className="text-caption text-ink-2">
               Limits are per person. If some of these are your spouse’s, edit the account and set Whose account.
             </p>

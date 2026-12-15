@@ -7,6 +7,7 @@ export interface TimelineEvent {
 
 interface RetirementTimelineProps {
   currentAge: number;
+  /** Age the retirement phase starts: today's age if already retired. */
   retirementAge: number;
   lifeExpectancy: number;
   /** Age the portfolio runs out, if before life expectancy. */
@@ -75,7 +76,12 @@ export function RetirementTimeline({
   const pct = (age: number) => Math.min(100, Math.max(0, ((age - currentAge) / span) * 100));
   // Invalid ages (flagged by SummaryCards) must not draw negative spans.
   const savingYears = Math.max(0, retirementAge - currentAge);
-  const retiredYears = Math.max(0, lifeExpectancy - retirementAge);
+  // Span on the line, and the number of years retired: the plan runs
+  // through the life-expectancy year, so both end ages count.
+  const retiredSpan = Math.max(0, lifeExpectancy - retirementAge);
+  const retiredYears = lifeExpectancy >= retirementAge ? retiredSpan + 1 : 0;
+  // Already retired: no saving phase, and "Today" is where retirement starts.
+  const retired = savingYears === 0;
   const runsOutEarly = depletionAge !== undefined && depletionAge < lifeExpectancy;
 
   // Merge milestones that land on the same age ("Social Security and RMDs").
@@ -85,22 +91,26 @@ export function RetirementTimeline({
     .forEach(e => byAge.set(e.age, [...(byAge.get(e.age) ?? []), e.label]));
 
   const items: Item[] = [
-    { key: 'today', side: 'below', align: 'start', pct: 0, kind: 'major', age: currentAge, label: 'Today' },
-    { key: 'retire', side: 'below', align: 'center', pct: pct(retirementAge), kind: 'major', age: retirementAge, label: 'Retire' },
+    { key: 'today', side: 'below', align: 'start', pct: 0, kind: 'major', age: currentAge, label: retired ? 'Today, retired' : 'Today' },
+    ...(retired
+      ? []
+      : [
+          { key: 'retire', side: 'below', align: 'center', pct: pct(retirementAge), kind: 'major', age: retirementAge, label: 'Retire' } satisfies Item,
+          {
+            key: 'span-saving',
+            side: 'below',
+            align: 'center',
+            pct: pct(currentAge + savingYears / 2),
+            kind: 'span',
+            label: `${pluralYears(savingYears)} saving`,
+          } satisfies Item,
+        ]),
     { key: 'end', side: 'below', align: 'end', pct: 100, kind: 'major', age: lifeExpectancy, label: 'Plan ends' },
-    {
-      key: 'span-saving',
-      side: 'below',
-      align: 'center',
-      pct: pct(currentAge + savingYears / 2),
-      kind: 'span',
-      label: `${pluralYears(savingYears)} saving`,
-    },
     {
       key: 'span-retired',
       side: 'below',
       align: 'center',
-      pct: pct(retirementAge + retiredYears / 2),
+      pct: pct(retirementAge + retiredSpan / 2),
       kind: 'span',
       label: `${pluralYears(retiredYears)} retired`,
     },
@@ -193,7 +203,11 @@ export function RetirementTimeline({
       {/* Screen readers get the milestones as a list; the drawing is visual only. */}
       <ol className="sr-only">
         <li>Today: age {currentAge}</li>
-        <li>Retire: age {retirementAge}, after {pluralYears(savingYears)} of saving</li>
+        {retired ? (
+          <li>Already retired</li>
+        ) : (
+          <li>Retire: age {retirementAge}, after {pluralYears(savingYears)} of saving</li>
+        )}
         {[...byAge.entries()].sort(([a], [b]) => a - b).map(([age, labels]) => (
           <li key={age}>{labels.join(' and ')}: age {age}</li>
         ))}

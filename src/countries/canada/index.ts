@@ -174,8 +174,8 @@ export const CAConfig: CountryConfig = {
     return CANADIAN_PROVINCES;
   },
 
-  calculateRetirementBenefits: (profile: Profile, currentAge: number, meansTestIncome: number) => {
-    return calculateCanadianRetirementBenefits(profile, currentAge, meansTestIncome);
+  calculateRetirementBenefits: (profile: Profile, currentAge: number, meansTestIncome: number, thresholdIndex?: number) => {
+    return calculateCanadianRetirementBenefits(profile, currentAge, meansTestIncome, thresholdIndex);
   },
 
   getMinimumWithdrawal: (age: number, balance: number, accountType: string, _birthYear?: number) => {
@@ -183,7 +183,8 @@ export const CAConfig: CountryConfig = {
   },
 
   // First RRIF minimum year (conversion at 71, first minimum the year after).
-  // Does not depend on birth year in Canada.
+  // Does not depend on birth year in Canada. An account that is already a
+  // RRIF or LIF owes minimums before this (calculateRRIFMinimum).
   getRMDStartAge: (_birthYear: number) => RRIF_FIRST_MINIMUM_AGE,
 
   getDefaultProfile: () => ({
@@ -192,7 +193,9 @@ export const CAConfig: CountryConfig = {
     retirementAge: 65,
     lifeExpectancy: 90,
     region: 'ON', // Ontario as default
-    socialSecurityBenefit: CPP_MAX_MONTHLY * 12, // CPP (using SS field)
+    // CPP (using SS field): the January 2026 maximum, since the 2027 figure
+    // isn't out yet (see CPP_MAX_MONTHLY); the form says so.
+    socialSecurityBenefit: CPP_MAX_MONTHLY * 12,
     socialSecurityStartAge: 65,
     secondaryBenefitStartAge: 65, // OAS
     secondaryBenefitAmount: OAS_MAX_MONTHLY * 12,

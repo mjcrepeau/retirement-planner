@@ -5,9 +5,9 @@
  * Run with: npx tsx src/tests/calculations.test.ts
  */
 
-import { calculateAccumulation } from '../utils/projections';
+import { calculateAccumulation, effectiveRetirementAge } from '../utils/projections';
 import { calculateWithdrawals } from '../utils/withdrawals';
-import { calculateIncomeStreamBenefits } from '../utils/incomeStreams';
+import { calculateIncomeStreamBenefits, isStreamActive } from '../utils/incomeStreams';
 import {
   calculateFederalIncomeTax,
   calculateTotalFederalTax,
@@ -15,9 +15,9 @@ import {
   calculateCapitalGainsTax,
   getStandardDeduction,
 } from '../utils/taxes';
-import { calculateTaxableSocialSecurity } from '../countries/usa/taxes';
-import { getRMDDivisor } from '../utils/constants';
-import { Account, Profile, Assumptions, IncomeStream } from '../types';
+import { calculateTaxableSocialSecurity, calculateNetInvestmentIncomeTax } from '../countries/usa/taxes';
+import { getRMDDivisor, pinCurrentYear } from '../utils/constants';
+import { Account, Profile, Assumptions, IncomeStream, RetirementResult } from '../types';
 import { getCountryConfig } from '../countries';
 import {
   calculateEmployerContribution,
@@ -25,16 +25,41 @@ import {
   matchPercentOfSalary,
 } from '../utils/employerContributions';
 import { checkContributionLimits } from '../countries/usa/contributionLimits';
-import { spendingAtAge } from '../utils/spending';
+import {
+  activeSpendingSteps,
+  nextSpendingStep,
+  orderSpendingSteps,
+  sortedSpendingSteps,
+  spendingAtAge,
+  spendingStepErrors,
+} from '../utils/spending';
 import { calculateRequiredPortfolio } from '../utils/requiredPortfolio';
+import { calculateRetirementPhase } from '../hooks/useRetirementCalc';
 import { applyReturnScenario, returnAdjustment } from '../utils/returnScenarios';
 import { employerSubAccountId, withEmployerSubAccounts } from '../utils/employerSubAccounts';
-import { getDefaultWithdrawalAge, getMaxWithdrawalAge } from '../utils/withdrawalDefaults';
+import {
+  birthYearFromAge,
+  chosenWithdrawalRules,
+  getDefaultWithdrawalAge,
+  getMaxWithdrawalAge,
+  owesMinimumEveryYear,
+  withWithdrawalAge,
+} from '../utils/withdrawalDefaults';
 import { OAS_MAX_MONTHLY, OAS_CLAWBACK_THRESHOLD } from '../countries/canada/constants';
-import { calculateOASClawback, calculateCanadianRetirementBenefits } from '../countries/canada/benefits';
+import {
+  calculateOASClawback,
+  calculateCanadianRetirementBenefits,
+  calculateCPPAdjustment,
+  calculateOASAdjustment,
+} from '../countries/canada/benefits';
+import { parseNumberInput } from '../utils/parseNumber';
 
 // Get US config for tests
 const usConfig = getCountryConfig('US');
+
+// Results depend on the calendar year (tax tables are indexed from 2027), so
+// pin it rather than read the clock.
+pinCurrentYear(2026);
 
 // Test utilities
 let passedTests = 0;
@@ -1476,10 +1501,10 @@ function testCanadianCalculations(): void {
 
   // CRA: a minimum is due every year AFTER the year the RRIF is set up,
   // at the prescribed factor for age at the beginning of the year. With
-  // conversion at 71, nothing is due at 71 and the first minimum is at 72
-  // using the age-71 factor (5.28%).
-  const rrifMin71 = caConfig.getMinimumWithdrawal(71, 100000, 'rrif');
-  assertApprox(rrifMin71, 0, 0.01, 'No RRIF minimum in the conversion year (71)');
+  // an RRSP converting at 71, nothing is due at 71 and the first minimum is
+  // at 72 using the age-71 factor (5.28%).
+  const rrspMin71 = caConfig.getMinimumWithdrawal(71, 100000, 'rrsp');
+  assertApprox(rrspMin71, 0, 0.01, 'No minimum in the RRSP conversion year (71)');
 
   const rrifMin72 = caConfig.getMinimumWithdrawal(72, 100000, 'rrif');
   assertApprox(rrifMin72, 5280, 0.01, 'RRIF min in year turning 72 = 5.28% (age 71 on Jan 1)');
@@ -1755,8 +1780,8 @@ function testCanadaProvincialFidelity(): void {
   const liraMin75 = caConfig.getMinimumWithdrawal(75, 100000, 'lira');
   assertApprox(liraMin75, 5670, 0.01, 'LIRA minimum in year turning 75 = 5.67% (modeled as converted to LIF)');
 
-  const lifMin71 = caConfig.getMinimumWithdrawal(71, 100000, 'lif');
-  assertApprox(lifMin71, 0, 0.01, 'No LIF minimum in the conversion year (71)');
+  const liraMin71 = caConfig.getMinimumWithdrawal(71, 100000, 'lira');
+  assertApprox(liraMin71, 0, 0.01, 'No minimum in the LIRA conversion year (71)');
 
   const tfsaMin = caConfig.getMinimumWithdrawal(75, 100000, 'tfsa');
   assertApprox(tfsaMin, 0, 0.01, 'TFSA has no minimum withdrawal');
@@ -1951,7 +1976,8 @@ function testInflationIndexing(): void {
   assert(age85 !== undefined, 'Has data at age 85');
   if (age85) {
     const oasReal85 = age85.governmentBenefitIncome / Math.pow(1.03, 85 - 35);
-    assertApprox(oasReal85, fullOAS, 1, `Mid-income retiree keeps full OAS at 85 (real $${oasReal85.toFixed(0)})`);
+    // Full OAS, with the 10% increase from 75
+    assertApprox(oasReal85, fullOAS * 1.1, 1, `Mid-income retiree keeps full OAS at 85 (real $${oasReal85.toFixed(0)})`);
   }
 
   // A genuinely high-real-income retiree ($200k+ real) must still be
@@ -2433,6 +2459,132 @@ function testIncomeStreamCalculator(): void {
 }
 
 // =============================================================================
+// NUMBER FIELD PARSING TESTS
+// =============================================================================
+
+function testNumberInputParsing(): void {
+  section('NUMBER FIELD PARSING');
+
+  console.log('\n--- Plain numbers and separators ---');
+  assert(parseNumberInput('150000') === 150000, 'Plain digits parse');
+  assert(parseNumberInput('150,000') === 150000, 'Thousands separators are ignored');
+  assert(parseNumberInput(' $1,234.50 ') === 1234.5, 'Dollar sign and spaces are ignored');
+  assert(parseNumberInput('5.5%') === 5.5, 'Percent sign is ignored');
+  assert(parseNumberInput('-12') === -12, 'Negative numbers parse');
+  assert(parseNumberInput('.5') === 0.5, 'Leading decimal point parses');
+
+  console.log('\n--- k / m / b suffixes ---');
+  assert(parseNumberInput('150k') === 150000, '"150k" is 150,000');
+  assert(parseNumberInput('150K') === 150000, '"150K" is 150,000 (any case)');
+  assert(parseNumberInput('1.5m') === 1500000, '"1.5m" is 1,500,000');
+  assert(parseNumberInput('2M') === 2000000, '"2M" is 2,000,000');
+  assert(parseNumberInput('1.1k') === 1100, '"1.1k" is exactly 1,100');
+  assert(parseNumberInput('$1.2b') === 1200000000, '"$1.2b" is 1.2 billion');
+  assert(parseNumberInput('1,500k') === 1500000, 'Separators and a suffix together');
+
+  console.log('\n--- Rejected input (field keeps its previous value) ---');
+  assert(parseNumberInput('1e9') === null, '"1e9" is rejected, not read as 19');
+  assert(parseNumberInput('abc') === null, 'Letters are rejected');
+  assert(parseNumberInput('150x') === null, 'An unknown suffix is rejected');
+  assert(parseNumberInput('15k0') === null, 'A suffix in the middle is rejected');
+  assert(parseNumberInput('12-3') === null, 'A stray minus is rejected');
+  assert(parseNumberInput('') === null, 'Blank returns null (the field decides what blank means)');
+  assert(parseNumberInput('k') === null, 'A suffix alone is rejected');
+}
+
+// =============================================================================
+// DEFAULT WITHDRAWAL AGES (IN MEMORY ONLY) TESTS
+// =============================================================================
+
+function testWithdrawalAgesFollowRetirement(): void {
+  section('DEFAULT WITHDRAWAL AGES FOLLOW RETIREMENT AGE');
+
+  const roth: Account = {
+    id: 'roth', name: 'Roth IRA', type: 'roth_ira', balance: 400000,
+    annualContribution: 0, contributionGrowthRate: 0, returnRate: 0.05,
+  };
+  const traditional: Account = {
+    id: 'trad', name: '401(k)', type: 'traditional_401k', balance: 300000,
+    annualContribution: 0, contributionGrowthRate: 0, returnRate: 0.05,
+  };
+
+  console.log('\n--- Filling in the default ---');
+  const at55 = withWithdrawalAge(roth, { retirementAge: 55, currentAge: 50 }, usConfig);
+  assertApprox(at55.withdrawalRules?.startAge ?? 0, 55, 0.01, 'Roth IRA with no rule starts at a retirement age of 55');
+  const at65 = withWithdrawalAge(roth, { retirementAge: 65, currentAge: 50 }, usConfig);
+  assertApprox(at65.withdrawalRules?.startAge ?? 0, 65, 0.01, 'The same account follows a retirement age of 65');
+  assert(roth.withdrawalRules === undefined, 'The stored account is not changed');
+  const chosen = withWithdrawalAge({ ...roth, withdrawalRules: { startAge: 70 } }, { retirementAge: 55, currentAge: 50 }, usConfig);
+  assertApprox(chosen.withdrawalRules?.startAge ?? 0, 70, 0.01, 'A chosen age is kept');
+
+  console.log('\n--- What the account form stores ---');
+  assert(chosenWithdrawalRules(65, 65) === undefined, 'An age equal to the default stores no rule');
+  assert(chosenWithdrawalRules(undefined, 65) === undefined, 'An untouched age stores no rule');
+  assert(chosenWithdrawalRules(62, 65)?.startAge === 62, 'An age that differs from the default is stored');
+
+  console.log('\n--- Retiring early with default ages ---');
+  const profile: Profile = {
+    currentAge: 54, retirementAge: 55, lifeExpectancy: 70, region: 'CA',
+    filingStatus: 'single', stateTaxRate: 0,
+  };
+  const assumptions: Assumptions = { inflationRate: 0.02, safeWithdrawalRate: 0.04, retirementReturnRate: 0.05 };
+  const accounts = [roth, traditional].map(a => withWithdrawalAge(a, profile, usConfig));
+  const accumulation = calculateAccumulation(accounts, profile, usConfig);
+  const result = calculateWithdrawals(accounts, profile, assumptions, accumulation, usConfig);
+  const penalties = (r: RetirementResult) => r.yearlyWithdrawals.reduce((sum, y) => sum + y.totalPenalties, 0);
+  assertApprox(penalties(result), 0, 0.01, 'Retiring at 55, the Roth IRA covers 55–59 with no early-withdrawal penalty');
+}
+
+// =============================================================================
+// SPENDING CHANGE VALIDATION TESTS
+// =============================================================================
+
+function testSpendingStepRules(): void {
+  section('SPENDING CHANGE RULES');
+
+  const base: Assumptions = {
+    inflationRate: 0.02, safeWithdrawalRate: 0.04, retirementReturnRate: 0.05,
+    spendingMode: 'amount', annualSpending: 80000,
+  };
+
+  console.log('\n--- Duplicate ages ---');
+  const duplicates: Assumptions = {
+    ...base,
+    spendingSteps: [
+      { fromAge: 75, annualSpending: 60000 },
+      { fromAge: 75, annualSpending: 50000 },
+    ],
+  };
+  assertApprox(spendingAtAge(duplicates, 76), 50000, 0.01, 'Of two changes at one age, the one listed last is used');
+  assert(sortedSpendingSteps(duplicates.spendingSteps).length === 1, 'Sorted steps keep one change per age');
+  const dupErrors = spendingStepErrors(duplicates.spendingSteps ?? [], 65);
+  assert(dupErrors.every(e => e !== undefined && e.includes('75')), 'Both duplicate rows are flagged');
+
+  console.log('\n--- Changes at or before retirement ---');
+  const early: Assumptions = { ...base, spendingSteps: [{ fromAge: 65, annualSpending: 70000 }] };
+  assertApprox(spendingAtAge(early, 65), 70000, 0.01, 'A change at the retirement age replaces the base amount from retirement');
+  const earlyErrors = spendingStepErrors(early.spendingSteps ?? [], 65);
+  assert(earlyErrors[0] !== undefined && earlyErrors[0].includes('65'), 'A change at the retirement age is flagged');
+  assert(spendingStepErrors([{ fromAge: 66, annualSpending: 1 }], 65)[0] === undefined, 'The year after retirement is accepted');
+
+  console.log('\n--- Ordering and adding ---');
+  const ordered = orderSpendingSteps([
+    { fromAge: 85, annualSpending: 40000 },
+    { fromAge: 72, annualSpending: 60000 },
+  ]);
+  assert(ordered[0].fromAge === 72 && ordered[1].fromAge === 85, 'The list is sorted by age');
+  const next = nextSpendingStep([
+    { fromAge: 85, annualSpending: 40000 },
+    { fromAge: 72, annualSpending: 60000 },
+  ], 80000, 65);
+  assert(next.fromAge === 95, 'A new change starts ten years after the highest age, not the last row');
+  assertApprox(next.annualSpending, 32000, 0.01, 'At 80% of the latest change');
+  const first = nextSpendingStep([], 80000, 65);
+  assert(first.fromAge === 75, 'The first change starts ten years after retirement');
+  assertApprox(first.annualSpending, 64000, 0.01, 'At 80% of the base amount');
+}
+
+// =============================================================================
 // INCOME STREAM WITHDRAWAL INTEGRATION TESTS
 // =============================================================================
 
@@ -2815,19 +2967,252 @@ function testContributionLimits(): void {
     '$6,000 is within the family HSA limit'
   );
 
-  // Limits rise with inflation, so a contribution growing at inflation stays within it.
+  // Limits rise with inflation, so a contribution growing at inflation stays
+  // within it. The plan starts in 2026, a year before the 2027 tables, so
+  // with 3% inflation this year's limit is $25,500 / 1.03.
+  const thisYearsLimit = 25500 / 1.03;
   const indexed = check(
-    [account('a', 'traditional_401k', 25500, { contributionGrowthRate: 0.03 })],
+    [account('a', 'traditional_401k', thisYearsLimit, { contributionGrowthRate: 0.03 })],
     { ...profile, currentAge: 30 },
     0.03
   );
   assert(indexed.length === 0, 'Contributions growing with inflation stay within indexed limits');
   const outgrows = check(
-    [account('a', 'traditional_401k', 25500, { contributionGrowthRate: 0.05 })],
+    [account('a', 'traditional_401k', thisYearsLimit, { contributionGrowthRate: 0.05 })],
     { ...profile, currentAge: 30 },
     0.03
   );
   assert(outgrows.length === 1 && outgrows[0].firstAge === 31, 'Contributions growing faster than the limit go over');
+}
+
+function testNetInvestmentIncomeTax(): void {
+  section('NET INVESTMENT INCOME TAX (US)');
+
+  const mfj: Profile = {
+    country: 'US', currentAge: 65, retirementAge: 65, lifeExpectancy: 90,
+    filingStatus: 'married_filing_jointly', stateTaxRate: 0,
+  };
+  const single: Profile = { ...mfj, filingStatus: 'single' };
+
+  console.log('\n--- 3.8% of the lesser of gains and MAGI over the threshold ---');
+
+  // MFJ: MAGI = $100k + $300k = $400k, $150k over $250k; gains $300k.
+  // NIIT = 3.8% x min($300k, $150k) = $5,700
+  assertApprox(calculateNetInvestmentIncomeTax(300000, 100000, 'married_filing_jointly'), 5700, 0.01,
+    'MFJ $100k ordinary + $300k gains: NIIT = 3.8% x $150k excess');
+
+  // MFJ: MAGI = $150k + $90k = $240k, under $250k -> 0
+  assertApprox(calculateNetInvestmentIncomeTax(90000, 150000, 'married_filing_jointly'), 0, 0.01,
+    'MFJ MAGI below $250k: no NIIT');
+
+  // MFJ: MAGI = $280k + $20k = $300k, $50k over; gains $20k are smaller.
+  // NIIT = 3.8% x $20k = $760
+  assertApprox(calculateNetInvestmentIncomeTax(20000, 280000, 'married_filing_jointly'), 760, 0.01,
+    'MFJ gains smaller than the excess: NIIT = 3.8% x gains');
+
+  // Single threshold is $200k: $150k + $100k = $250k, $50k over -> $1,900
+  assertApprox(calculateNetInvestmentIncomeTax(100000, 150000, 'single'), 1900, 0.01,
+    'Single: NIIT = 3.8% x $50k over $200k');
+
+  // No gains, no NIIT however high ordinary income is
+  assertApprox(calculateNetInvestmentIncomeTax(0, 1000000, 'single'), 0, 0.01,
+    'No investment income: no NIIT');
+
+  console.log('\n--- Included in calculateYearlyTaxes federal tax ---');
+
+  // Regular tax on $100k ordinary + $300k gains (MFJ), by hand:
+  // taxable ordinary = $100,000 - $33,200 = $66,800
+  //   $25,600 x 10% = $2,560; $41,200 x 12% = $4,944 -> $7,504
+  // gains stack from $66,800: $35,300 at 0% (to $102,100), $264,700 at 15%
+  //   = $39,705
+  // regular = $47,209; + NIIT $5,700 = $52,909
+  const withNiit = usConfig.calculateYearlyTaxes(100000, 300000, mfj);
+  assertApprox(withNiit.federalTax, 52909, 0.01,
+    'Federal tax = regular $47,209 + NIIT $5,700');
+  assertApprox(withNiit.federalTax - calculateTotalFederalTax(100000, 300000, 'married_filing_jointly'),
+    5700, 0.01, 'calculateYearlyTaxes adds exactly the NIIT to the regular tax');
+  assertApprox(usConfig.calculateYearlyTaxes(100000, 100000, single).federalTax -
+    calculateTotalFederalTax(100000, 100000, 'single'), 0, 0.01,
+    'Single MAGI exactly $200k: nothing added');
+
+  console.log('\n--- Thresholds are not indexed ---');
+
+  // At indexFactor 2 the threshold is still $250k: same $5,700
+  assertApprox(calculateNetInvestmentIncomeTax(300000, 100000, 'married_filing_jointly'), 5700, 0.01,
+    'NIIT takes no index factor');
+  const indexed = usConfig.calculateYearlyTaxes(100000, 300000, mfj, 2);
+  assertApprox(indexed.federalTax - calculateTotalFederalTax(100000, 300000, 'married_filing_jointly', 2),
+    5700, 0.01, 'calculateYearlyTaxes at indexFactor 2: NIIT still on MAGI over $250k');
+  // $240k of income is under the threshold today; at indexFactor 2 a real
+  // $240k is nominal $480k, now $230k over a threshold that did not move.
+  const realBelow = usConfig.calculateYearlyTaxes(160000, 160000, mfj, 2);
+  assertApprox(realBelow.federalTax - calculateTotalFederalTax(160000, 160000, 'married_filing_jointly', 2),
+    0.038 * 70000, 0.01, 'Doubled nominal income crosses the frozen threshold: 3.8% x $70k');
+}
+
+function testUSTaxCoverage(): void {
+  section('US TAX COVERAGE (TABLES, UPPER BRACKETS, THRESHOLDS)');
+
+  console.log('\n--- Uniform Lifetime Table (IRS Pub 590-B Table III) ---');
+
+  // Distribution periods for ages 73-120, as published (2022 tables).
+  const uniformLifetime: Record<number, number> = {
+    73: 26.5, 74: 25.5, 75: 24.6, 76: 23.7, 77: 22.9, 78: 22.0, 79: 21.1,
+    80: 20.2, 81: 19.4, 82: 18.5, 83: 17.7, 84: 16.8, 85: 16.0, 86: 15.2,
+    87: 14.4, 88: 13.7, 89: 12.9, 90: 12.2, 91: 11.5, 92: 10.8, 93: 10.1,
+    94: 9.5, 95: 8.9, 96: 8.4, 97: 7.8, 98: 7.3, 99: 6.8, 100: 6.4,
+    101: 6.0, 102: 5.6, 103: 5.2, 104: 4.9, 105: 4.6, 106: 4.3, 107: 4.1,
+    108: 3.9, 109: 3.7, 110: 3.5, 111: 3.4, 112: 3.3, 113: 3.1, 114: 3.0,
+    115: 2.9, 116: 2.8, 117: 2.7, 118: 2.5, 119: 2.3, 120: 2.0,
+  };
+  const mismatched: string[] = [];
+  const rmdMismatched: string[] = [];
+  for (const [ageKey, divisor] of Object.entries(uniformLifetime)) {
+    const age = Number(ageKey);
+    if (getRMDDivisor(age) !== divisor) mismatched.push(`${age}: ${getRMDDivisor(age)} vs ${divisor}`);
+    // Born 1950 -> RMDs from 73; $1M balance / divisor
+    const rmd = usConfig.getMinimumWithdrawal(age, 1000000, 'traditional_ira', 1950);
+    if (Math.abs(rmd - 1000000 / divisor) > 0.01) rmdMismatched.push(`${age}`);
+  }
+  assert(mismatched.length === 0,
+    `All 48 divisors (73-120) match Table III${mismatched.length ? ': ' + mismatched.join(', ') : ''}`);
+  assert(rmdMismatched.length === 0,
+    `RMD = balance / Table III divisor at every age 73-120${rmdMismatched.length ? ': ' + rmdMismatched.join(', ') : ''}`);
+  assertApprox(getRMDDivisor(121), 2.0, 0.001, 'Past 120 the divisor stays 2.0');
+  assertApprox(getRMDDivisor(72), 0, 0.001, 'No divisor before 73');
+
+  console.log('\n--- MFJ brackets above 22% (taxable income) ---');
+
+  // Cumulative MFJ tax at each bracket top:
+  //   $25,600 x 10% = $2,560
+  //   + $78,450 x 12% = $9,414 -> $11,974 at $104,050
+  //   + $114,200 x 22% = $25,124 -> $37,098 at $218,250
+  //   + $198,400 x 24% = $47,616 -> $84,714 at $416,650
+  //   + $112,450 x 32% = $35,984 -> $120,698 at $529,100
+  //   + $264,550 x 35% = $92,592.50 -> $213,290.50 at $793,650
+  // $300k: $37,098 + $81,750 x 24% ($19,620) = $56,718
+  assertApprox(calculateFederalIncomeTax(300000, 'married_filing_jointly'), 56718, 0.01,
+    'MFJ $300k taxable (24% bracket) = $56,718');
+  // $450k: $84,714 + $33,350 x 32% ($10,672) = $95,386
+  assertApprox(calculateFederalIncomeTax(450000, 'married_filing_jointly'), 95386, 0.01,
+    'MFJ $450k taxable (32% bracket) = $95,386');
+  // $600k: $120,698 + $70,900 x 35% ($24,815) = $145,513
+  assertApprox(calculateFederalIncomeTax(600000, 'married_filing_jointly'), 145513, 0.01,
+    'MFJ $600k taxable (35% bracket) = $145,513');
+  // $900k: $213,290.50 + $106,350 x 37% ($39,349.50) = $252,640
+  assertApprox(calculateFederalIncomeTax(900000, 'married_filing_jointly'), 252640, 0.01,
+    'MFJ $900k taxable (37% bracket) = $252,640');
+
+  console.log('\n--- Single brackets 22%-37% (taxable income) ---');
+
+  // Cumulative single tax at each bracket top:
+  //   $12,800 x 10% = $1,280
+  //   + $39,225 x 12% = $4,707 -> $5,987 at $52,025
+  //   + $57,100 x 22% = $12,562 -> $18,549 at $109,125
+  //   + $99,200 x 24% = $23,808 -> $42,357 at $208,325
+  //   + $56,225 x 32% = $17,992 -> $60,349 at $264,550
+  //   + $396,825 x 35% = $138,888.75 -> $199,237.75 at $661,375
+  // $80k: $5,987 + $27,975 x 22% ($6,154.50) = $12,141.50
+  assertApprox(calculateFederalIncomeTax(80000, 'single'), 12141.50, 0.01,
+    'Single $80k taxable (22% bracket) = $12,141.50');
+  // $150k: $18,549 + $40,875 x 24% ($9,810) = $28,359
+  assertApprox(calculateFederalIncomeTax(150000, 'single'), 28359, 0.01,
+    'Single $150k taxable (24% bracket) = $28,359');
+  // $240k: $42,357 + $31,675 x 32% ($10,136) = $52,493
+  assertApprox(calculateFederalIncomeTax(240000, 'single'), 52493, 0.01,
+    'Single $240k taxable (32% bracket) = $52,493');
+  // $400k: $60,349 + $135,450 x 35% ($47,407.50) = $107,756.50
+  assertApprox(calculateFederalIncomeTax(400000, 'single'), 107756.50, 0.01,
+    'Single $400k taxable (35% bracket) = $107,756.50');
+  // $800k: $199,237.75 + $138,625 x 37% ($51,291.25) = $250,529
+  assertApprox(calculateFederalIncomeTax(800000, 'single'), 250529, 0.01,
+    'Single $800k taxable (37% bracket) = $250,529');
+
+  console.log('\n--- Single capital gains 15% -> 20% boundary ($563,200) ---');
+
+  // Gross ordinary $516,600 - $16,600 deduction = $500,000 taxable; gains
+  // stack from there.
+  // $63,200 of gains reach the boundary exactly: all at 15% = $9,480
+  assertApprox(calculateCapitalGainsTax(63200, 516600, 'single'), 9480, 0.01,
+    'Single: gains filling up to $563,200 are all at 15%');
+  // $100k of gains: $63,200 x 15% ($9,480) + $36,800 x 20% ($7,360) = $16,840
+  assertApprox(calculateCapitalGainsTax(100000, 516600, 'single'), 16840, 0.01,
+    'Single: gains straddling $563,200 split 15% / 20%');
+  // Ordinary taxable $600k already past the boundary: $10k gains x 20% = $2,000
+  assertApprox(calculateCapitalGainsTax(10000, 616600, 'single'), 2000, 0.01,
+    'Single: gains above $563,200 taxed at 20%');
+
+  console.log('\n--- Capital gains raise provisional income for SS taxability ---');
+
+  const mfj: Profile = {
+    country: 'US', currentAge: 67, retirementAge: 67, lifeExpectancy: 90,
+    filingStatus: 'married_filing_jointly', stateTaxRate: 0.05,
+  };
+  // MFJ $30k SS + $20k ordinary: PI = $20k + $15k = $35k (50% tier)
+  //   taxable = min(0.5 x $3,000, $15,000) = $1,500
+  assertApprox(usConfig.getTaxableGovernmentBenefits(0, 30000, 20000, mfj), 1500, 0.01,
+    'MFJ $30k SS + $20k ordinary: $1,500 of SS taxable');
+  // Add $20k gains to other income: PI = $55k (85% tier)
+  //   tier1 = min(0.5 x $12,000, $15,000) = $6,000
+  //   taxable = min(0.85 x $11,000 + $6,000, 0.85 x $30,000) = $15,350
+  assertApprox(usConfig.getTaxableGovernmentBenefits(0, 30000, 40000, mfj), 15350, 0.01,
+    'Same plus $20k gains: PI $55k makes $15,350 of SS taxable');
+
+  // Engine: single filer, all-gains brokerage (basis $0), $24k SS stream,
+  // 6% of $2M = $120k spending -> $96k withdrawn, all of it gain.
+  //   PI = $96,000 + $12,000 = $108,000 > $34k: taxable SS = 85% cap = $20,400
+  //   ordinary $20,400 - $16,600 = $3,800 x 10% = $380
+  //   gains stack from $3,800: $47,250 at 0% (to $51,050), $48,750 x 15%
+  //   = $7,312.50 -> federal $7,692.50
+  // (If gains were left out of PI, no SS would be taxable and the tax would
+  // be $4,252.50.)
+  const brokerage: Account = {
+    id: 'brk', name: 'Brokerage', type: 'taxable', balance: 2000000, costBasis: 0,
+    annualContribution: 0, contributionGrowthRate: 0, returnRate: 0,
+  };
+  const gainsProfile: Profile = { ...mfj, filingStatus: 'single', stateTaxRate: 0, lifeExpectancy: 68 };
+  const gainsAssumptions: Assumptions = { inflationRate: 0, safeWithdrawalRate: 0.06, retirementReturnRate: 0 };
+  const gainsStreams: IncomeStream[] = [
+    { id: 'ss', name: 'Social Security', monthlyAmount: 2000, startAge: 67, taxTreatment: 'social_security' },
+  ];
+  const gainsAccum = calculateAccumulation([brokerage], gainsProfile, usConfig);
+  const gainsYear = calculateWithdrawals(
+    [brokerage], gainsProfile, gainsAssumptions, gainsAccum, usConfig, gainsStreams
+  ).yearlyWithdrawals[0];
+  assertApprox(gainsYear.withdrawals.brk, 96000, 0.01, 'Engine withdraws $96k of gains');
+  assertApprox(gainsYear.federalTax, 7692.50, 0.01,
+    'Engine: realized gains push SS to 85% taxable (federal $7,692.50)');
+
+  console.log('\n--- SS thresholds stay frozen while brackets index ---');
+
+  // Today: MFJ $30k SS + $25k other -> PI $40k -> $4,000 taxable (50% tier).
+  // ordinary $29,000 < $33,200 deduction -> $0 federal tax.
+  const todaySS = usConfig.getTaxableGovernmentBenefits(0, 30000, 25000, mfj);
+  assertApprox(todaySS, 4000, 0.01, 'Today: $4,000 of $30k SS taxable');
+  assertApprox(usConfig.calculateYearlyTaxes(25000 + todaySS, 0, mfj).federalTax, 0, 0.01,
+    'Today: $0 federal tax');
+  // Same real income at indexFactor 2: $60k SS + $50k other -> PI $80k,
+  // over the unindexed $44k: $6,000 + 0.85 x $36,000 = $36,600 (not $8,000).
+  const futureSS = usConfig.getTaxableGovernmentBenefits(0, 60000, 50000, mfj);
+  assertApprox(futureSS, 36600, 0.01, 'indexFactor 2: $36,600 of $60k SS taxable (thresholds not doubled)');
+  // Brackets do double: ordinary $86,600 - $66,400 deduction = $20,200,
+  // all inside the doubled $51,200 10% bracket -> $2,020
+  assertApprox(usConfig.calculateYearlyTaxes(50000 + futureSS, 0, mfj, 2).federalTax, 2020, 0.01,
+    'indexFactor 2: federal tax $2,020 on the same real income (brackets indexed, SS thresholds not)');
+
+  console.log('\n--- State tax with capital gains (calculateYearlyTaxes) ---');
+
+  // MFJ 5%: ($60,000 ordinary + $40,000 gains - $33,200) x 5% = $3,340
+  assertApprox(usConfig.calculateYearlyTaxes(60000, 40000, mfj).regionalTax, 3340, 0.01,
+    'MFJ 5%: state tax on ordinary + gains less deduction = $3,340');
+  // indexFactor 2: ($120,000 + $80,000 - $66,400) x 5% = $6,680
+  assertApprox(usConfig.calculateYearlyTaxes(120000, 80000, mfj, 2).regionalTax, 6680, 0.01,
+    'MFJ 5% at indexFactor 2: deduction indexed, state tax $6,680');
+  // Single 5%: ordinary $10,000 below the $16,600 deduction, gains $20,000:
+  // ($10,000 + $20,000 - $16,600) x 5% = $670
+  assertApprox(
+    usConfig.calculateYearlyTaxes(10000, 20000, { ...mfj, filingStatus: 'single' }).regionalTax,
+    670, 0.01, 'Single 5%: unused deduction offsets gains in the state base ($670)');
 }
 
 function testFixedIncomeStreams(): void {
@@ -3052,6 +3437,340 @@ function testReturnScenarios(): void {
   const mid = totalFor('expected');
   const high = totalFor('optimistic');
   assert(low < mid && mid < high, `Portfolio at retirement rises with returns (${low.toFixed(0)} < ${mid.toFixed(0)} < ${high.toFixed(0)})`);
+}
+
+function testAlreadyRetiredPlan(): void {
+  section('ALREADY-RETIRED PLAN');
+
+  // A retirement age in the past starts the withdrawal phase today, not in
+  // past calendar years with spending deflated below today's amount.
+  const roth: Account = {
+    id: 'roth', name: 'Roth IRA', type: 'roth_ira', balance: 1000000,
+    annualContribution: 0, contributionGrowthRate: 0, returnRate: 0.05,
+  };
+  const profile: Profile = {
+    country: 'US', region: 'CA', currentAge: 70, retirementAge: 65, lifeExpectancy: 75,
+    filingStatus: 'single', stateTaxRate: 0,
+  };
+  const assumptions: Assumptions = {
+    inflationRate: 0.03, safeWithdrawalRate: 0.04, retirementReturnRate: 0.05,
+    spendingMode: 'amount', annualSpending: 40000,
+  };
+  const accum = calculateAccumulation([roth], profile, usConfig);
+  const result = calculateWithdrawals([roth], profile, assumptions, accum, usConfig, []);
+  const first = result.yearlyWithdrawals[0];
+  assert(first.age === 70, `First retirement row is today's age (got ${first.age})`);
+  assert(first.year === accum.yearlyBalances[0].year, `First retirement row is this year (got ${first.year})`);
+  assertApprox(first.targetSpending, 40000, 0.01, 'First year spends the amount in today’s dollars');
+  assert(result.yearlyWithdrawals.length === 6, 'One row per year from 70 to 75');
+  assert(effectiveRetirementAge(profile) === 70, 'Effective retirement age is today’s age once retired');
+  assert(effectiveRetirementAge({ currentAge: 50, retirementAge: 60 }) === 60, 'Otherwise it is the planned age');
+}
+
+function testEmptyPortfolioRetirement(): void {
+  section('RETIREMENT WITH NOTHING SAVED');
+
+  // An account with no balance and no contributions projects $0, but the
+  // retirement phase still runs: the pension is paid and taxed, and the
+  // spending it doesn't cover runs out at once.
+  const empty: Account = {
+    id: 'empty', name: 'Empty', type: 'traditional_401k', balance: 0,
+    annualContribution: 0, contributionGrowthRate: 0, returnRate: 0.05,
+  };
+  const profile: Profile = {
+    country: 'US', region: 'CA', currentAge: 60, retirementAge: 65, lifeExpectancy: 80,
+    filingStatus: 'single', stateTaxRate: 0,
+  };
+  const assumptions: Assumptions = {
+    inflationRate: 0, safeWithdrawalRate: 0.04, retirementReturnRate: 0.05,
+    spendingMode: 'amount', annualSpending: 80000,
+  };
+  const streams: IncomeStream[] = [
+    { id: 'pension', name: 'Pension', monthlyAmount: 5000, startAge: 65, taxTreatment: 'fully_taxable' },
+  ];
+  const accum = calculateAccumulation([empty], profile, usConfig);
+  assertApprox(accum.totalAtRetirement, 0, 0.01, 'Nothing is projected at retirement');
+  const result = calculateRetirementPhase([empty], profile, assumptions, accum, usConfig, streams);
+  assert(result.yearlyWithdrawals.length === 16, 'Every retirement year is simulated');
+  assert(result.portfolioDepletionAge === 65, `Spending above income runs out at retirement (got ${result.portfolioDepletionAge})`);
+  const first = result.yearlyWithdrawals[0];
+  assertApprox(first.incomeStreamIncome, 60000, 0.01, 'The pension is still paid');
+  assert(first.totalTax > 0, `The pension is still taxed (tax $${first.totalTax.toFixed(0)})`);
+  assertApprox(first.afterTaxIncome, 60000 - first.totalTax, 0.01, 'After-tax income is the pension less its tax');
+  assert(first.spendingShortfall > 0, 'The uncovered spending is a shortfall');
+  assert(
+    calculateRetirementPhase([], profile, assumptions, accum, usConfig, streams).yearlyWithdrawals.length === 0,
+    'No accounts, no retirement phase'
+  );
+}
+
+function testRequiredPortfolioBounds(): void {
+  section('PORTFOLIO NEEDED FAR ABOVE THE PROJECTION');
+
+  // With no return, inflation or tax the need is the spending itself:
+  // 26 years (65 to 90) of $40,000. The projection ($500, or nothing) is
+  // thousands of times too small, which used to give no answer.
+  const roth: Account = {
+    id: 'roth', name: 'Roth IRA', type: 'roth_ira', balance: 500,
+    annualContribution: 0, contributionGrowthRate: 0, returnRate: 0,
+  };
+  const profile: Profile = {
+    country: 'US', region: 'CA', currentAge: 60, retirementAge: 65, lifeExpectancy: 90,
+    filingStatus: 'single', stateTaxRate: 0,
+  };
+  const assumptions: Assumptions = {
+    inflationRate: 0, safeWithdrawalRate: 0.04, retirementReturnRate: 0,
+    spendingMode: 'amount', annualSpending: 40000,
+  };
+  const required = (account: Account) =>
+    calculateRequiredPortfolio([account], profile, assumptions, calculateAccumulation([account], profile, usConfig), usConfig, []);
+  assertApprox(required(roth) ?? -1, 1040000, 1040000 * 0.001, 'A tiny projection still gets an answer');
+  assertApprox(required({ ...roth, balance: 0 }) ?? -1, 1040000, 1040000 * 0.001, 'A $0 projection still gets an answer');
+
+  // With several empty accounts the need is split equally between them.
+  const pair: Account[] = [
+    { ...roth, balance: 0 },
+    { ...roth, id: 'roth2', balance: 0 },
+  ];
+  const pairNeed = calculateRequiredPortfolio(pair, profile, assumptions, calculateAccumulation(pair, profile, usConfig), usConfig, []);
+  assertApprox(pairNeed ?? -1, 1040000, 1040000 * 0.001, 'Several empty accounts still get an answer');
+
+  // Far below the projection: $2,000 a year needs $52,000 against a $60M
+  // projection. The search's precision is relative to the answer, not the
+  // projection, so it is still within 0.1%.
+  const large = { ...roth, balance: 60000000 };
+  const smallNeed = calculateRequiredPortfolio(
+    [large], profile, { ...assumptions, annualSpending: 2000 }, calculateAccumulation([large], profile, usConfig), usConfig, []
+  );
+  assertApprox(smallNeed ?? -1, 52000, 52, 'A need far below the projection is found to within 0.1%');
+
+  // A return of -100% empties the portfolio after the first year, whatever
+  // its size: no portfolio lasts.
+  assert(
+    calculateRequiredPortfolio([roth], profile, { ...assumptions, retirementReturnRate: -1 }, calculateAccumulation([roth], profile, usConfig), usConfig, []) === null,
+    'A plan no portfolio can meet has no answer'
+  );
+}
+
+function testEarlyAccessOrder(): void {
+  section('EARLY ACCESS: PENALTY-FREE ACCOUNTS FIRST');
+
+  // Retired at 50 with nothing available yet: the 401(k) opens at 60 (its
+  // default, the penalty-free age) and the Roth IRA at 55. Before 55 the
+  // spending must come from an account before its start age, and the Roth
+  // carries no penalty while the 401(k) carries 10%.
+  const accounts: Account[] = [
+    { id: 'k', name: '401(k)', type: 'traditional_401k', balance: 1000000, annualContribution: 0, contributionGrowthRate: 0, returnRate: 0 },
+    { id: 'r', name: 'Roth IRA', type: 'roth_ira', balance: 1000000, annualContribution: 0, contributionGrowthRate: 0, returnRate: 0, withdrawalRules: { startAge: 55 } },
+  ];
+  const profile: Profile = {
+    country: 'US', region: 'CA', currentAge: 50, retirementAge: 50, lifeExpectancy: 80,
+    filingStatus: 'single', stateTaxRate: 0,
+  };
+  const assumptions: Assumptions = {
+    inflationRate: 0, safeWithdrawalRate: 0.04, retirementReturnRate: 0,
+    spendingMode: 'amount', annualSpending: 50000,
+  };
+  const result = calculateWithdrawals(accounts, profile, assumptions, calculateAccumulation(accounts, profile, usConfig), usConfig, []);
+  const y50 = result.yearlyWithdrawals[0];
+  assertApprox(y50.withdrawals['r'], 50000, 1, 'The Roth IRA is drawn early, tax- and penalty-free');
+  assertApprox(y50.withdrawals['k'], 0, 0.01, 'The 401(k) is left alone');
+  assertApprox(y50.totalPenalties, 0, 0.01, 'No early-withdrawal penalty');
+  const penalties = result.yearlyWithdrawals.reduce((sum, y) => sum + y.totalPenalties, 0);
+  assertApprox(penalties, 0, 0.01, 'No penalty in any year');
+}
+
+function testDepletionMeansShortfall(): void {
+  section('RUNNING OUT MEANS FALLING SHORT');
+
+  // 10% of the portfolio is spent for ten years (60–69), emptying it, and
+  // from 70 Social Security covers all of the spending. Spending is never
+  // short, so the plan does not run out, though the account is empty.
+  const profile: Profile = {
+    country: 'US', region: 'CA', currentAge: 60, retirementAge: 60, lifeExpectancy: 75,
+    filingStatus: 'single', stateTaxRate: 0,
+  };
+  const assumptions: Assumptions = { inflationRate: 0, safeWithdrawalRate: 0.1, retirementReturnRate: 0 };
+  const ss: IncomeStream[] = [
+    { id: 'ss', name: 'Social Security', monthlyAmount: 1000, startAge: 70, taxTreatment: 'social_security' },
+  ];
+  const run = (balance: number, streams: IncomeStream[]) => {
+    const roth: Account = {
+      id: 'roth', name: 'Roth IRA', type: 'roth_ira', balance,
+      annualContribution: 0, contributionGrowthRate: 0, returnRate: 0,
+    };
+    return calculateWithdrawals([roth], profile, assumptions, calculateAccumulation([roth], profile, usConfig), usConfig, streams);
+  };
+  const covered = run(100000, ss);
+  assert(covered.portfolioDepletionAge === null, `Income covering spending once the account is empty is not running out (got ${covered.portfolioDepletionAge})`);
+  assert(covered.accountDepletionAges['roth'] === 69, 'The account itself is empty at 69');
+  assert(covered.yearlyWithdrawals.every(y => y.spendingShortfall === 0), 'No year is short');
+
+  // An awkward balance leaves floating-point residue (about 3e-11) short in
+  // the last year drawn: rounding, not running out a year early.
+  const residue = run(77777.7, ss);
+  assert(residue.portfolioDepletionAge === null, `Sub-dollar residue is not running out (got ${residue.portfolioDepletionAge})`);
+  assert(residue.yearlyWithdrawals.every(y => y.spendingShortfall === 0), 'Sub-dollar shortfalls are recorded as none');
+
+  // Without the income, the first short year is when it runs out.
+  const short = run(100000, []);
+  assert(short.portfolioDepletionAge === 70, `Spending with nothing to draw runs out at 70 (got ${short.portfolioDepletionAge})`);
+  assertApprox(short.yearlyWithdrawals.find(y => y.age === 70)!.spendingShortfall, 10000, 0.01, 'The shortfall is the spending');
+}
+
+function testRMDFromLateStartAccounts(): void {
+  section('RMDS FROM ACCOUNTS SET TO START LATER');
+
+  // An imported plan can set a traditional account to start after the RMD
+  // age. The RMD covers every traditional balance, so that account must be
+  // drawn from the RMD age anyway, or the RMD goes unmet.
+  const accounts: Account[] = [
+    { id: 't1', name: 'IRA 1', type: 'traditional_ira', balance: 1000000, annualContribution: 0, contributionGrowthRate: 0, returnRate: 0, withdrawalRules: { startAge: 80 } },
+    { id: 't2', name: 'IRA 2', type: 'traditional_ira', balance: 100000, annualContribution: 0, contributionGrowthRate: 0, returnRate: 0 },
+  ];
+  const profile: Profile = {
+    country: 'US', region: 'CA', currentAge: 74, retirementAge: 74, lifeExpectancy: 85,
+    filingStatus: 'single', stateTaxRate: 0,
+  };
+  const assumptions: Assumptions = { inflationRate: 0, safeWithdrawalRate: 0.01, retirementReturnRate: 0 };
+  const result = calculateWithdrawals(accounts, profile, assumptions, calculateAccumulation(accounts, profile, usConfig), usConfig, []);
+  const y74 = result.yearlyWithdrawals[0];
+  // Age 74 today means born before 1960, so RMDs started at 73.
+  assert(y74.rmdAmount > 1100000 / 30, `An RMD is due on both IRAs (RMD $${y74.rmdAmount.toFixed(0)})`);
+  assert(y74.totalWithdrawal >= y74.rmdAmount - 0.01, `The whole RMD is taken ($${y74.totalWithdrawal.toFixed(0)} of $${y74.rmdAmount.toFixed(0)})`);
+  assert(y74.withdrawals['t1'] > 0, 'The late-start IRA is drawn for its RMD');
+  assert(
+    result.yearlyWithdrawals.every(y => y.totalWithdrawal >= y.rmdAmount - 0.01),
+    'Every year’s RMD is met'
+  );
+}
+
+function testTaxTableYear(): void {
+  section('TAX TABLES INDEXED FROM THEIR OWN YEAR');
+
+  // The tests pin today to 2026, a year before the 2027 tax tables. With 3%
+  // inflation, 2026's brackets are the 2027 ones divided by 1.03, and 2027's
+  // are the tables as published.
+  const traditional: Account = {
+    id: 'trad', name: '401(k)', type: 'traditional_401k', balance: 2000000,
+    annualContribution: 0, contributionGrowthRate: 0, returnRate: 0,
+  };
+  const profile: Profile = {
+    country: 'US', region: 'CA', currentAge: 65, retirementAge: 65, lifeExpectancy: 67,
+    filingStatus: 'single', stateTaxRate: 0,
+  };
+  const assumptions: Assumptions = { inflationRate: 0.03, safeWithdrawalRate: 0.04, retirementReturnRate: 0 };
+  const run = () => calculateWithdrawals(
+    [traditional], profile, assumptions, calculateAccumulation([traditional], profile, usConfig), usConfig, []
+  );
+  const [y2026, y2027] = run().yearlyWithdrawals;
+  assert(y2026.year === 2026 && y2027.year === 2027, 'Rows follow the pinned year');
+  assertApprox(y2026.federalTax, calculateTotalFederalTax(80000, 0, 'single', 1 / 1.03), 0.01, '2026 tax uses the 2027 brackets deflated one year');
+  assertApprox(y2027.federalTax, calculateTotalFederalTax(80000 * 1.03, 0, 'single', 1), 0.01, '2027 tax uses the 2027 brackets as published');
+
+  // The spending multiplier stays based on today: 2026 spends the
+  // withdrawal rate's amount, undeflated.
+  assertApprox(y2026.targetSpending, 80000, 0.01, 'Spending is in today’s dollars, not the tables’');
+
+  // Plans made in a later year index the tables further.
+  pinCurrentYear(2030);
+  const later = run().yearlyWithdrawals[0];
+  pinCurrentYear(2026);
+  assert(later.year === 2030, 'The first row is the pinned year');
+  assertApprox(later.federalTax, calculateTotalFederalTax(80000, 0, 'single', Math.pow(1.03, 3)), 0.01, '2030 tax indexes the 2027 brackets three years');
+
+  // Contribution limits are 2027 amounts too: $25,500 is 2027's 401(k)
+  // limit, so in 2026 (limit $25,500 / 1.03) it is over.
+  const saver: Account = { ...traditional, balance: 0, annualContribution: 25500 };
+  const working: Profile = { ...profile, currentAge: 45 };
+  const issues = checkContributionLimits([saver], calculateAccumulation([saver], working, usConfig), 0.03);
+  assert(issues.length === 1 && issues[0].firstAge === 45, '2027’s limit contributed in 2026 is over 2026’s limit');
+  assertApprox(issues[0].limit, 25500 / 1.03, 0.01, 'The limit shown is 2026’s, in today’s dollars');
+}
+
+function testGrossUpAtHighMarginalRates(): void {
+  section('SPENDING AMOUNT AT VERY HIGH MARGINAL RATES');
+
+  // Before 60 the only account is a 401(k) drawn early: each extra dollar
+  // pays the 10% penalty, 13.3% state tax and federal tax on itself and on
+  // the Social Security it makes taxable. The tax-on-tax loop shrinks too
+  // slowly at that rate and used to stop about $2 short.
+  const k: Account = {
+    id: 'k', name: '401(k)', type: 'traditional_401k', balance: 2000000,
+    annualContribution: 0, contributionGrowthRate: 0, returnRate: 0.05,
+  };
+  const profile: Profile = {
+    country: 'US', region: 'CA', currentAge: 50, retirementAge: 50, lifeExpectancy: 70,
+    filingStatus: 'single', stateTaxRate: 0.133,
+  };
+  const assumptions: Assumptions = {
+    inflationRate: 0.03, safeWithdrawalRate: 0.04, retirementReturnRate: 0.05,
+    spendingMode: 'amount', annualSpending: 60000,
+  };
+  const ss: IncomeStream[] = [
+    { id: 'ss', name: 'Social Security', monthlyAmount: 3000, startAge: 50, taxTreatment: 'social_security' },
+  ];
+  const result = calculateWithdrawals([k], profile, assumptions, calculateAccumulation([k], profile, usConfig), usConfig, ss);
+  const worst = result.yearlyWithdrawals.reduce(
+    (max, y) => Math.max(max, Math.abs(y.afterTaxIncome - y.targetSpending)),
+    0
+  );
+  assert(worst < 0.5, `After-tax income meets the spending amount every year (worst gap $${worst.toFixed(2)})`);
+  const y52 = result.yearlyWithdrawals.find(y => y.age === 52)!;
+  assert(y52.totalPenalties > 0, 'The early 401(k) withdrawal is penalized');
+  assertApprox(y52.afterTaxIncome, 60000 * Math.pow(1.03, 2), 0.5, 'Age 52 spends its amount after tax');
+}
+
+function testEmployerSubAccountStartAge(): void {
+  section('ROTH 401(K) EMPLOYER BALANCE START AGE');
+
+  const roth: Account = {
+    id: 'roth401k', name: 'Roth 401(k)', type: 'roth_401k', balance: 50000,
+    annualContribution: 0, contributionGrowthRate: 0, returnRate: 0,
+    employer: { flatPercent: 0.03, matchTiers: [] },
+  };
+  const subFor = (account: Account) => withEmployerSubAccounts([account])[1];
+
+  // No age chosen: the pre-tax balance has none either, so it gets a
+  // traditional 401(k)'s default, the penalty-free age, not the Roth's.
+  const unset = subFor(roth);
+  assert(unset.withdrawalRules === undefined, 'No start age chosen, none copied');
+  const birthYear = 2026 - 50;
+  assert(getDefaultWithdrawalAge(unset, 50, usConfig, birthYear) === 60, 'It defaults to 60 like any traditional 401(k)');
+  assert(getDefaultWithdrawalAge(roth, 50, usConfig, birthYear) === 50, 'The Roth 401(k) itself defaults to retirement');
+
+  // A chosen age past the penalty-free age applies to the whole plan.
+  assert(subFor({ ...roth, withdrawalRules: { startAge: 65 } }).withdrawalRules?.startAge === 65, 'A chosen 65 is shared');
+  // An earlier one would draw the pre-tax money with the penalty: not copied.
+  assert(subFor({ ...roth, withdrawalRules: { startAge: 55 } }).withdrawalRules === undefined, 'A chosen 55 is not copied');
+
+  // Retiring at 50 with the Roth set to start then (as plans saved its
+  // default age): before 60 only the Roth is drawn, so no penalty is paid.
+  const profile: Profile = {
+    country: 'US', region: 'CA', currentAge: 40, retirementAge: 50, lifeExpectancy: 70,
+    filingStatus: 'single', stateTaxRate: 0, salary: 100000, salaryGrowthRate: 0,
+  };
+  const expanded = withEmployerSubAccounts([{ ...roth, withdrawalRules: { startAge: 50 } }]);
+  const assumptions: Assumptions = {
+    inflationRate: 0, safeWithdrawalRate: 0.04, retirementReturnRate: 0,
+    spendingMode: 'amount', annualSpending: 5000,
+  };
+  const result = calculateWithdrawals(expanded, profile, assumptions, calculateAccumulation(expanded, profile, usConfig), usConfig, []);
+  const early = result.yearlyWithdrawals.filter(y => y.age < 60);
+  assert(early.every(y => (y.withdrawals[employerSubAccountId('roth401k')] ?? 0) === 0), 'The employer balance waits until 60');
+  assertApprox(early.reduce((sum, y) => sum + y.totalPenalties, 0), 0, 0.01, 'No early-withdrawal penalty');
+}
+
+function testIncomeStreamEndAgeZero(): void {
+  section('INCOME STREAM END AGE OF ZERO');
+
+  // Only a missing end age means lifelong; an end age of 0 has ended.
+  const stream: IncomeStream = {
+    id: 'p', name: 'Pension', monthlyAmount: 1000, startAge: 0, endAge: 0, taxTreatment: 'fully_taxable',
+  };
+  assert(!isStreamActive(stream, 65), 'An end age of 0 is not lifelong');
+  assertApprox(calculateIncomeStreamBenefits([stream], 65).totalIncome, 0, 0.01, 'It pays nothing at 65');
+  assert(isStreamActive({ ...stream, endAge: undefined }, 65), 'No end age is lifelong');
 }
 
 function testRoth401kEmployerMoney(): void {
@@ -3329,6 +4048,426 @@ function testCanadianIncomeSplitting(): void {
   );
 }
 
+function testCanadianOASAge75Increase(): void {
+  section('CANADA: OAS 10% INCREASE FROM 75');
+
+  const profile: Profile = {
+    country: 'CA', currentAge: 64, retirementAge: 65, lifeExpectancy: 90, region: 'ON',
+    socialSecurityBenefit: 0, secondaryBenefitStartAge: 65,
+  };
+  const oas = (p: Profile, age: number, income = 0) =>
+    calculateCanadianRetirementBenefits(p, age, income).reduce((sum, b) => sum + b.annualAmount, 0);
+  const fullOAS = OAS_MAX_MONTHLY * 12;
+
+  assertApprox(oas(profile, 70), fullOAS, 0.01, 'Full OAS at 70 is the age-65 amount');
+  assertApprox(oas(profile, 74), fullOAS, 0.01, 'No increase at 74');
+  assertApprox(oas(profile, 75), fullOAS * 1.1, 0.01, 'OAS is 10% higher from 75');
+  assertApprox(oas(profile, 80), oas(profile, 70) * 1.1, 0.01, 'OAS from 65 at 80 is 1.10× the age-70 amount');
+
+  // The 10% applies to the deferred pension: the two increases multiply.
+  const deferred: Profile = { ...profile, secondaryBenefitStartAge: 70 };
+  assertApprox(oas(deferred, 72), fullOAS * 1.36, 0.01, 'Deferred to 70: 36% more before 75');
+  assertApprox(oas(deferred, 76), fullOAS * 1.36 * 1.1, 0.01, 'Deferred to 70: 10% on top of the deferred amount from 75');
+
+  // The clawback is capped at the larger pension: at the income that
+  // removes a 65–74 pension, the 10% increase is still paid at 75+.
+  const eliminationIncome = OAS_CLAWBACK_THRESHOLD + fullOAS / 0.15;
+  assertApprox(oas(profile, 74, eliminationIncome), 0, 0.01, 'At 74 this income claws back all OAS');
+  assertApprox(oas(profile, 80, eliminationIncome), fullOAS * 0.1, 0.01, 'At 80 the same income leaves the 10% increase');
+  assertApprox(oas(profile, 80, 1e7), 0, 0.01, 'A high enough income still claws back all of it');
+}
+
+function testExistingRRIFMinimums(): void {
+  section('CANADA: EXISTING RRIF/LIF MINIMUMS BEFORE 71');
+
+  // A fund that is already a RRIF or LIF owes the minimum every year, at
+  // 1 / (90 − age on January 1) below 71. Year turning 66 → age 65 on
+  // January 1 → 1/25 = 4%.
+  assertApprox(caConfig.getMinimumWithdrawal(66, 500000, 'rrif'), 20000, 0.01,
+    'RRIF of $500k in the year turning 66 (65 on Jan 1): minimum $20,000');
+  assertApprox(caConfig.getMinimumWithdrawal(66, 500000, 'lif'), 20000, 0.01,
+    'LIF follows the same minimum');
+  assertApprox(caConfig.getMinimumWithdrawal(65, 100000, 'rrif'), 100000 / 26, 0.01,
+    'RRIF in the year turning 65 (64 on Jan 1): 1/26');
+  assertApprox(caConfig.getMinimumWithdrawal(71, 100000, 'rrif'), 5000, 0.01,
+    'RRIF in the year turning 71 (70 on Jan 1): 5%');
+  assertApprox(caConfig.getMinimumWithdrawal(72, 100000, 'rrif'), 5280, 0.01,
+    'From 71 on Jan 1 the table applies as before');
+
+  // Accounts that convert at 71 keep the first minimum at 72.
+  for (const type of ['rrsp', 'employer_rrsp', 'lira', 'fhsa']) {
+    assertApprox(caConfig.getMinimumWithdrawal(66, 500000, type), 0, 0.01, `No ${type} minimum before conversion`);
+  }
+
+  // End to end: a RRIF retiree at 65 draws at least the minimum.
+  const rrif: Account = {
+    id: 'rrif', name: 'RRIF', type: 'rrif', balance: 500000,
+    annualContribution: 0, contributionGrowthRate: 0, returnRate: 0,
+  };
+  const profile: Profile = {
+    country: 'CA', currentAge: 66, retirementAge: 66, lifeExpectancy: 68, region: 'ON',
+    socialSecurityBenefit: 0, secondaryBenefitAmount: 0,
+  };
+  const result = calculateWithdrawals(
+    [rrif], profile,
+    { inflationRate: 0, safeWithdrawalRate: 0.01, retirementReturnRate: 0 },
+    calculateAccumulation([rrif], profile, caConfig), caConfig, []
+  );
+  assertApprox(result.yearlyWithdrawals[0]?.rmdAmount ?? -1, 20000, 0.01,
+    'Engine: RRIF minimum applies at 66');
+}
+
+function testBenefitStartAgeClamping(): void {
+  section('CANADA: CPP/OAS START AGES CLAMPED');
+
+  // Imported files can hold any start age; the engine keeps them legal.
+  assertApprox(calculateCPPAdjustment(55, 1000), 640, 0.01, 'CPP from 55 is taken at 60 (0.64×), not 0.28×');
+  assertApprox(calculateCPPAdjustment(75, 1000), 1420, 0.01, 'CPP from 75 earns the age-70 increase (1.42×), not 1.84×');
+  assertApprox(calculateCPPAdjustment(62, 1000), 784, 0.01, 'In-range CPP start ages are unchanged');
+  assertApprox(calculateOASAdjustment(75, 1000, 75), 1360 * 1.1, 0.01, 'OAS from 75 earns the age-70 deferral (1.36×), plus the 75+ increase');
+  assertApprox(calculateOASAdjustment(72, 1000, 72), 1360, 0.01, 'OAS deferral stops at 70');
+  assertApprox(calculateOASAdjustment(60, 1000, 65), 1000, 0.01, 'OAS from 60 is taken at 65');
+
+  const profile: Profile = {
+    country: 'CA', currentAge: 50, retirementAge: 60, lifeExpectancy: 90, region: 'ON',
+    socialSecurityBenefit: 12000, socialSecurityStartAge: 55,
+    secondaryBenefitAmount: 0,
+  };
+  const cpp = (p: Profile, age: number) =>
+    calculateCanadianRetirementBenefits(p, age, 0).reduce((sum, b) => sum + b.annualAmount, 0);
+  assertApprox(cpp(profile, 57), 0, 0.01, 'CPP set to start at 55 pays nothing before 60');
+  assertApprox(cpp(profile, 60), 12000 * 0.64, 0.01, 'and pays the age-60 amount from 60');
+  const oasProfile: Profile = { ...profile, socialSecurityBenefit: 0, secondaryBenefitAmount: 9000, secondaryBenefitStartAge: 60 };
+  assertApprox(cpp(oasProfile, 62), 0, 0.01, 'OAS set to start at 60 pays nothing before 65');
+  assertApprox(cpp(oasProfile, 66), 9000, 0.01, 'and pays the full amount from 65 (not zero)');
+}
+
+function testProvincialIndexation(): void {
+  section('CANADA: PROVINCIAL INDEXATION');
+
+  const f = 1.854; // e.g. ~31 years at 2%
+  const profile = (region: string): Profile =>
+    ({ country: 'CA', currentAge: 64, retirementAge: 65, lifeExpectancy: 90, region });
+  const tax = (region: string, income: number, factor: number) =>
+    caConfig.calculateYearlyTaxes(income, 0, profile(region), factor);
+
+  const income = 40000 * f; // $74,160 nominal
+  assertApprox(tax('PE', income, f).federalTax, tax('ON', income, f).federalTax, 0.01,
+    'Federal tax does not depend on the province');
+
+  // Manitoba (frozen since 2025) and PEI (changed only by budget) do not
+  // index by law, but are modeled as keeping pace with inflation: frozen
+  // brackets over a decades-long projection would be heavy bracket creep.
+  for (const region of ['MB', 'PE']) {
+    assertApprox(tax(region, income, f).regionalTax, tax(region, 40000, 1).regionalTax * f, 0.01,
+      `${region} brackets are modeled as indexed (no bracket creep)`);
+  }
+
+  // Indexed provinces scale exactly with the factor.
+  for (const region of ['NB', 'BC', 'AB', 'NS', 'SK']) {
+    assertApprox(tax(region, income, f).regionalTax, tax(region, 40000, 1).regionalTax * f, 0.01,
+      `${region} brackets are indexed`);
+  }
+
+  // Ontario: the $150k and $220k thresholds stay put. At 1.854 the indexed
+  // $110,049 threshold would pass $150k, so it stops there and the 11.16%
+  // bracket disappears.
+  const onIncome = 300000;
+  const basic =
+    55023 * f * 0.0505 +
+    (150000 - 55023 * f) * 0.0915 +
+    (220000 - 150000) * 0.1216 +
+    (onIncome - 220000) * 0.1316 -
+    13261 * f * 0.0505;
+  const surtax = 0.20 * (basic - 5940 * f) + 0.36 * (basic - 7603 * f);
+  assertApprox(tax('ON', onIncome, f).regionalTax, basic + surtax, 0.01,
+    'Ontario keeps $150k/$220k fixed while indexing the rest');
+  assert(tax('ON', 140000 * 1.2, 1.2).regionalTax > tax('ON', 140000, 1).regionalTax * 1.2 + 1,
+    'Ontario income above $150k sees bracket creep');
+  assertApprox(tax('ON', 100000 * 1.2, 1.2).regionalTax, tax('ON', 100000, 1).regionalTax * 1.2, 0.01,
+    'Ontario income below the fixed thresholds is indexed as before');
+}
+
+function testCanadianBenefitBreakdown(): void {
+  section('CANADA: OAS GROSS AND CLAWBACK REPORTED');
+
+  const profile: Profile = {
+    country: 'CA', currentAge: 64, retirementAge: 65, lifeExpectancy: 90, region: 'ON',
+    socialSecurityBenefit: 12000, socialSecurityStartAge: 65, secondaryBenefitStartAge: 65,
+  };
+  const fullOAS = OAS_MAX_MONTHLY * 12;
+  const income = OAS_CLAWBACK_THRESHOLD + 20000;
+  const benefits = calculateCanadianRetirementBenefits(profile, 70, income);
+  const cpp = benefits.find(b => b.benefit === 'cpp');
+  const oas = benefits.find(b => b.benefit === 'oas');
+  assertApprox(cpp?.clawback ?? -1, 0, 0.01, 'CPP has no clawback');
+  assertApprox(cpp?.grossAnnualAmount ?? -1, 12000, 0.01, 'CPP gross is what is paid');
+  assertApprox(oas?.grossAnnualAmount ?? -1, fullOAS, 0.01, 'OAS gross is the pension before clawback');
+  assertApprox(oas?.clawback ?? -1, 3000, 0.01, 'OAS clawback is 15% of the excess');
+  assertApprox(oas?.annualAmount ?? -1, fullOAS - 3000, 0.01, 'OAS paid is gross less clawback');
+
+  // A full clawback still reports the entry, paying nothing.
+  const clawedBack = calculateCanadianRetirementBenefits(profile, 70, 1e7).find(b => b.benefit === 'oas');
+  assertApprox(clawedBack?.annualAmount ?? -1, 0, 0.01, 'Fully clawed back OAS pays nothing');
+  assertApprox(clawedBack?.clawback ?? -1, fullOAS, 0.01, 'and reports the whole pension as clawback');
+}
+
+function testOASClawbackIncomeBase(): void {
+  section('CANADA: OAS CLAWBACK TESTS INCOME BEFORE THE REPAYMENT');
+
+  // A large RRIF keeps income over the threshold every year. The recovery
+  // tax is assessed on income with the whole pension in it, so each year's
+  // clawback is 15% of (last year's withdrawals + last year's gross OAS −
+  // threshold): it must not use the OAS left after last year's clawback.
+  const profile: Profile = {
+    country: 'CA', region: 'ON', currentAge: 71, retirementAge: 72, lifeExpectancy: 82,
+    socialSecurityBenefit: 0, secondaryBenefitStartAge: 65,
+  };
+  const accounts: Account[] = [{
+    id: 'rrif', name: 'RRIF', type: 'rrif', balance: 2300000, annualContribution: 0,
+    contributionGrowthRate: 0, returnRate: 0.05, withdrawalRules: { startAge: 72 },
+  }];
+  const assumptions: Assumptions = { inflationRate: 0, safeWithdrawalRate: 0.04, retirementReturnRate: 0.05 };
+  const rows = calculateWithdrawals(
+    accounts, profile, assumptions, calculateAccumulation(accounts, profile, caConfig), caConfig, []
+  ).yearlyWithdrawals;
+  const grossOAS = (age: number) => OAS_MAX_MONTHLY * 12 * (age >= 75 ? 1.1 : 1);
+
+  let matches = true;
+  for (let i = 1; i < rows.length; i++) {
+    const prev = rows[i - 1];
+    const clawback = Math.min(
+      grossOAS(rows[i].age),
+      Math.max(0, (prev.totalWithdrawal + grossOAS(prev.age) - OAS_CLAWBACK_THRESHOLD) * 0.15)
+    );
+    if (Math.abs(rows[i].governmentBenefitIncome - (grossOAS(rows[i].age) - clawback)) > 1) matches = false;
+  }
+  assert(matches, 'Every year\'s OAS is the gross less 15% of last year\'s income with the gross OAS over the threshold');
+  const at74 = rows.find(r => r.age === 74)!;
+  const at73 = rows.find(r => r.age === 73)!;
+  assertApprox(
+    at74.governmentBenefitIncome,
+    grossOAS(74) - (at73.totalWithdrawal + grossOAS(73) - OAS_CLAWBACK_THRESHOLD) * 0.15,
+    1,
+    'Hand computation for 74'
+  );
+  // Withdrawals rise every year, so the clawback does too: OAS paid only
+  // falls, except where the pension itself rises 10% at 75.
+  const steady = rows.slice(1).every((r, i) =>
+    r.age === 75 || r.governmentBenefitIncome <= rows[i].governmentBenefitIncome + 0.01
+  );
+  assert(steady, 'OAS paid does not swing back up from year to year');
+}
+
+function testOASClawbackThresholdYear(): void {
+  section('CANADA: OAS CLAWBACK THRESHOLD IN TODAY\'S DOLLARS');
+
+  // OAS_CLAWBACK_THRESHOLD is a 2027 figure; the income it is tested
+  // against is in today's dollars. In 2026 at 3% inflation the threshold in
+  // today's dollars is 97,801 / 1.03; in 2029 it is 97,801 × 1.03².
+  const thresholdIndex = (year: number) => Math.pow(1.03, year - 2027);
+  const fullOAS = OAS_MAX_MONTHLY * 12;
+  assertApprox(
+    calculateOASClawback(120000, fullOAS, thresholdIndex(2026)),
+    (120000 - OAS_CLAWBACK_THRESHOLD / 1.03) * 0.15,
+    0.01,
+    'Clawback uses the threshold deflated to 2026 dollars'
+  );
+
+  // Engine: an already-retired plan's first year tests its spending (in
+  // today's dollars) against the threshold in today's dollars.
+  const profile: Profile = {
+    country: 'CA', region: 'ON', currentAge: 70, retirementAge: 70, lifeExpectancy: 75,
+    socialSecurityBenefit: 0, secondaryBenefitStartAge: 65,
+  };
+  const accounts: Account[] = [{
+    id: 'tfsa', name: 'TFSA', type: 'tfsa', balance: 5000000, annualContribution: 0,
+    contributionGrowthRate: 0, returnRate: 0.03,
+  }];
+  const assumptions: Assumptions = {
+    inflationRate: 0.03, safeWithdrawalRate: 0.04, retirementReturnRate: 0.03,
+    spendingMode: 'amount', annualSpending: 120000,
+  };
+  const firstYearOAS = (year: number) => {
+    pinCurrentYear(year);
+    const row = calculateWithdrawals(
+      accounts, profile, assumptions, calculateAccumulation(accounts, profile, caConfig), caConfig, []
+    ).yearlyWithdrawals[0];
+    pinCurrentYear(2026);
+    return row.governmentBenefitIncome;
+  };
+  for (const year of [2026, 2027, 2029]) {
+    const clawback = (120000 - OAS_CLAWBACK_THRESHOLD * thresholdIndex(year)) * 0.15;
+    assertApprox(firstYearOAS(year), fullOAS - clawback, 0.01, `Planned in ${year}: OAS is the pension less 15% over the threshold in ${year} dollars`);
+  }
+}
+
+function testStateTaxExcludesSocialSecurity(): void {
+  section('US: STATE TAX LEAVES OUT SOCIAL SECURITY');
+
+  // MFJ, $60k Social Security + $60k traditional: $45,100 of the benefit is
+  // federally taxable, but most states don't tax it, so the 5% state rate
+  // applies to $60,000 − $33,200 standard deduction = $26,800.
+  const profile: Profile = {
+    country: 'US', region: 'CA', currentAge: 66, retirementAge: 67, lifeExpectancy: 67,
+    filingStatus: 'married_filing_jointly', stateTaxRate: 0.05,
+  };
+  const taxableSS = calculateTaxableSocialSecurity(60000, 60000, 'married_filing_jointly');
+  assertApprox(taxableSS, 45100, 0.01, 'Federally taxable Social Security');
+  const direct = usConfig.calculateYearlyTaxes(60000 + taxableSS, 0, profile, 1, taxableSS);
+  assertApprox(direct.regionalTax, (60000 - 33200) * 0.05, 0.01, 'State tax is on the other income only');
+  assertApprox(
+    usConfig.calculateYearlyTaxes(60000, 0, profile, 1).regionalTax,
+    direct.regionalTax,
+    0.01,
+    'Without benefits the state tax is unchanged'
+  );
+  assertApprox(
+    usConfig.calculateYearlyTaxes(20000 + 30000, 0, profile, 1, 30000).regionalTax,
+    0,
+    0.01,
+    'The state base does not go below zero'
+  );
+
+  // End to end: the engine passes the taxable benefit through.
+  const accounts: Account[] = [{
+    id: 'ira', name: 'IRA', type: 'traditional_ira', balance: 1000000, annualContribution: 0,
+    contributionGrowthRate: 0, returnRate: 0, withdrawalRules: { startAge: 67 },
+  }];
+  const streams: IncomeStream[] = [
+    { id: 'ss', name: 'Social Security', monthlyAmount: 5000, startAge: 67, taxTreatment: 'social_security' },
+  ];
+  const assumptions: Assumptions = { inflationRate: 0, safeWithdrawalRate: 0.12, retirementReturnRate: 0 };
+  const row = calculateWithdrawals(
+    accounts, profile, assumptions, calculateAccumulation(accounts, profile, usConfig), usConfig, streams
+  ).yearlyWithdrawals[0];
+  assertApprox(row.totalWithdrawal, 60000, 0.01, 'Engine withdraws $60k on top of the benefit');
+  assertApprox(row.stateTax, 1340, 0.01, 'Engine state tax leaves out Social Security');
+}
+
+function testStaleSpendingSteps(): void {
+  section('SPENDING: CHANGES AT OR BEFORE RETIREMENT ARE IGNORED');
+
+  // The form refuses these, but an imported plan or a retirement age raised
+  // later can hold them. They must not replace the base amount.
+  const assumptions: Assumptions = {
+    inflationRate: 0, safeWithdrawalRate: 0.04, retirementReturnRate: 0,
+    spendingMode: 'amount', annualSpending: 50000,
+    spendingSteps: [
+      { fromAge: 60, annualSpending: 10000 },
+      { fromAge: 65, annualSpending: 20000 },
+      { fromAge: 70, annualSpending: 30000 },
+    ],
+  };
+  assert(
+    activeSpendingSteps(assumptions, 65).map(s => s.fromAge).join() === '70',
+    'Only the change after retirement is active'
+  );
+  assertApprox(spendingAtAge(assumptions, 65, 65), 50000, 0.01, 'Base amount at retirement');
+  assertApprox(spendingAtAge(assumptions, 70, 65), 30000, 0.01, 'Later change still applies');
+  assertApprox(spendingAtAge(assumptions, 65), 20000, 0.01, 'Without a retirement age every step applies (old signature)');
+
+  const profile: Profile = {
+    country: 'US', region: 'CA', currentAge: 64, retirementAge: 65, lifeExpectancy: 72,
+    filingStatus: 'single', stateTaxRate: 0,
+  };
+  const accounts: Account[] = [{
+    id: 'roth', name: 'Roth', type: 'roth_ira', balance: 1000000, annualContribution: 0,
+    contributionGrowthRate: 0, returnRate: 0,
+  }];
+  const run = (p: Profile) => calculateWithdrawals(
+    accounts, p, assumptions, calculateAccumulation(accounts, p, usConfig), usConfig, []
+  ).yearlyWithdrawals;
+  const rows = run(profile);
+  assertApprox(rows.find(r => r.age === 65)!.targetSpending, 50000, 0.01, 'Engine spends the base amount from retirement');
+  assertApprox(rows.find(r => r.age === 69)!.targetSpending, 50000, 0.01, 'and until the next valid change');
+  assertApprox(rows.find(r => r.age === 70)!.targetSpending, 30000, 0.01, 'then the change after retirement');
+
+  // Already retired: the form accepts a change after the planned
+  // retirement age even if it is before today, and it is in effect now.
+  const retired = run({ ...profile, currentAge: 68 });
+  assertApprox(retired[0].targetSpending, 50000, 0.01, 'Already retired: changes at or before the planned retirement are still ignored');
+  assertApprox(
+    run({ ...profile, currentAge: 71 })[0].targetSpending,
+    30000,
+    0.01,
+    'Already retired: a change since the planned retirement is in effect today'
+  );
+
+  // The portfolio needed ignores them too. A $0 change at retirement used to
+  // zero the search's upper bound, so the answer came back missing.
+  const small: Account[] = [{ ...accounts[0], balance: 1000 }];
+  const smallAccum = calculateAccumulation(small, profile, usConfig);
+  const withoutStale = calculateRequiredPortfolio(
+    small, profile, { ...assumptions, spendingSteps: [] }, smallAccum, usConfig, []
+  );
+  const withStale = calculateRequiredPortfolio(
+    small, profile, { ...assumptions, spendingSteps: [{ fromAge: 65, annualSpending: 0 }] }, smallAccum, usConfig, []
+  );
+  assertApprox(withoutStale ?? -1, 400000, 400000 * 0.001, 'Portfolio needed: 8 years of $50,000');
+  assert(
+    withStale !== null && Math.abs(withStale - (withoutStale ?? 0)) < 1,
+    `Portfolio needed ignores a $0 change at the retirement age (${withStale} vs ${withoutStale})`
+  );
+}
+
+function testConvertedFundStartAges(): void {
+  section('CANADA: RRIF/LIF START AGES FOLLOW RETIREMENT');
+
+  // A RRIF or LIF owes a minimum every year, so withdrawals start at
+  // retirement: that is its default and latest start age, not 72.
+  const birthYear = 2026 - 60;
+  const account = (type: string): Account => ({
+    id: type, name: type, type: type as Account['type'], balance: 500000, annualContribution: 0,
+    contributionGrowthRate: 0, returnRate: 0.05,
+  });
+  for (const type of ['rrif', 'lif']) {
+    assertApprox(getDefaultWithdrawalAge(account(type), 75, caConfig, birthYear), 75, 0, `${type}: default is the retirement age past 72`);
+    assertApprox(getDefaultWithdrawalAge(account(type), 60, caConfig, birthYear), 60, 0, `${type}: default is the retirement age before 72`);
+    assertApprox(getMaxWithdrawalAge(account(type), 90, caConfig, birthYear, 65), 65, 0, `${type}: latest start is the retirement age`);
+  }
+  assertApprox(getMaxWithdrawalAge(account('rrif'), 90, caConfig, birthYear), 72, 0, 'Without a retirement age the old cap applies');
+  // The account form words the cap from this: retirement for these, the
+  // first minimum for the rest.
+  assert(
+    owesMinimumEveryYear(account('rrif'), caConfig, birthYear) &&
+      owesMinimumEveryYear(account('lif'), caConfig, birthYear) &&
+      !owesMinimumEveryYear(account('rrsp'), caConfig, birthYear) &&
+      !owesMinimumEveryYear({ ...account('ira'), type: 'traditional_ira' }, usConfig, birthYear),
+    'Only a RRIF or LIF owes a minimum every year'
+  );
+  assertApprox(getDefaultWithdrawalAge(account('rrsp'), 75, caConfig, birthYear), 72, 0, 'An RRSP still defaults to its first minimum at 72');
+  assertApprox(getMaxWithdrawalAge(account('rrsp'), 90, caConfig, birthYear, 65), 72, 0, 'An RRSP can still start as late as 72');
+
+  // Engine: a RRIF set to start at 70 while retiring at 65 still pays its
+  // minimum from 65, from the RRIF itself.
+  const profile: Profile = {
+    country: 'CA', region: 'ON', currentAge: 64, retirementAge: 65, lifeExpectancy: 70,
+    socialSecurityBenefit: 0, secondaryBenefitAmount: 0,
+  };
+  const accounts: Account[] = [
+    { ...account('rrif'), withdrawalRules: { startAge: 70 } },
+    { ...account('tfsa'), type: 'tfsa' },
+  ];
+  const assumptions: Assumptions = { inflationRate: 0, safeWithdrawalRate: 0.01, retirementReturnRate: 0 };
+  const accumulation = calculateAccumulation(accounts, profile, caConfig);
+  const first = calculateWithdrawals(accounts, profile, assumptions, accumulation, caConfig, []).yearlyWithdrawals[0];
+  assertApprox(
+    first.withdrawals.rrif,
+    accumulation.finalBalances.rrif / 26,
+    1,
+    'The RRIF minimum at 65 (1/(90 − 64)) comes from the RRIF'
+  );
+}
+
+function testBirthYearUsesPinnedYear(): void {
+  section('BIRTH YEAR FOLLOWS THE PINNED CALENDAR YEAR');
+  pinCurrentYear(2031);
+  assertApprox(birthYearFromAge(40), 1991, 0, 'birthYearFromAge reads currentCalendarYear');
+  pinCurrentYear(2026);
+  assertApprox(birthYearFromAge(40), 1986, 0, 'and follows it back');
+}
+
 function runAllTests(): void {
   console.log('\n' + '🧪 RETIREMENT CALCULATOR MATH TESTS '.padEnd(60, '='));
   console.log('Running comprehensive tests on all calculations...\n');
@@ -3354,15 +4493,41 @@ function runAllTests(): void {
   testWithdrawalDefaults();
   testEarlyWithdrawalPenalties();
   testIncomeStreamCalculator();
+  testSpendingStepRules();
+  testWithdrawalAgesFollowRetirement();
+  testNumberInputParsing();
   testIncomeStreamWithdrawals();
   testEmployerContributions();
   testContributionLimits();
+  testNetInvestmentIncomeTax();
+  testUSTaxCoverage();
   testFixedIncomeStreams();
   testSpendingAmountMode();
   testReturnScenarios();
+  testAlreadyRetiredPlan();
+  testEmptyPortfolioRetirement();
+  testRequiredPortfolioBounds();
+  testEarlyAccessOrder();
+  testDepletionMeansShortfall();
+  testRMDFromLateStartAccounts();
+  testTaxTableYear();
+  testGrossUpAtHighMarginalRates();
+  testEmployerSubAccountStartAge();
+  testIncomeStreamEndAgeZero();
   testRoth401kEmployerMoney();
   testCoupleAccountSettings();
   testCanadianIncomeSplitting();
+  testCanadianOASAge75Increase();
+  testExistingRRIFMinimums();
+  testBenefitStartAgeClamping();
+  testProvincialIndexation();
+  testCanadianBenefitBreakdown();
+  testOASClawbackIncomeBase();
+  testOASClawbackThresholdYear();
+  testStateTaxExcludesSocialSecurity();
+  testStaleSpendingSteps();
+  testConvertedFundStartAges();
+  testBirthYearUsesPinnedYear();
 
   console.log('\n' + '='.repeat(60));
   console.log('TEST SUMMARY');

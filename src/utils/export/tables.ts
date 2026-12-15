@@ -5,12 +5,14 @@ import {
   IncomeStream,
   Profile,
   RetirementResult,
+  TaxTreatment,
   YearlyWithdrawal,
   getAccountTypeLabel,
   getIncomeTaxTreatmentLabel,
 } from '../../types';
-import type { CountryCode } from '../../countries';
+import type { CountryCode, CountryConfig } from '../../countries';
 import { inflationFactor } from './realDollars';
+import { RETURN_SCENARIO_LABELS, describeAdjustment } from '../returnScenarios';
 import type { ExportColumn, ExportMeta, ExportRow, ExportTable } from './types';
 
 export type AccumulationTableId = 'summary' | 'balances' | 'contributions';
@@ -23,6 +25,72 @@ export type WithdrawalTableId =
 
 export function currencyForCountry(country: CountryCode): string {
   return country === 'CA' ? 'CAD' : 'USD';
+}
+
+// ---------------------------------------------------------------------------
+// Country wording, shared by the on-screen tables and the exports
+// ---------------------------------------------------------------------------
+
+/** The yearly minimum withdrawal from pre-tax accounts. */
+export function minimumWithdrawalLabel(country: CountryCode): string {
+  return country === 'CA' ? 'RRIF minimum' : 'RMD';
+}
+
+/**
+ * The profile's government benefits (governmentBenefitIncome): CPP and OAS in
+ * Canada. US Social Security is an income stream, so a US plan rarely has any.
+ */
+export function governmentBenefitsLabel(country: CountryCode): string {
+  return country === 'CA' ? 'CPP/OAS' : 'Government benefits';
+}
+
+/** Income streams plus government benefits, as one column. */
+export const INCOME_STREAMS_AND_BENEFITS_LABEL = 'Income streams & benefits';
+
+const TREATMENT_ORDER: TaxTreatment[] = ['pretax', 'roth', 'taxable', 'hsa'];
+
+const TREATMENT_WORDS: Record<CountryCode, Record<TaxTreatment, [string, string]>> = {
+  // [name, how it is withdrawn]
+  US: {
+    pretax: ['Pre-tax', 'RMD required'],
+    roth: ['Roth', 'tax-free'],
+    taxable: ['Taxable', 'capital gains'],
+    hsa: ['HSA', ''],
+  },
+  CA: {
+    pretax: ['Registered', 'RRIF minimum'],
+    roth: ['TFSA', 'tax-free'],
+    taxable: ['Non-registered', 'capital gains'],
+    hsa: ['HSA', ''],
+  },
+};
+
+/**
+ * Legend entries for tables coloured by tax treatment: one per treatment the
+ * country's account types use (so no HSA in Canada), in the country's terms.
+ * `withdrawal` adds how each is taxed or withdrawn.
+ */
+export function taxTreatmentLegend(
+  config: Pick<CountryConfig, 'code' | 'accountTypes'>,
+  withdrawal = false
+): { treatment: TaxTreatment; label: string }[] {
+  const used = new Set(config.accountTypes.map(type => type.taxTreatment));
+  return TREATMENT_ORDER.filter(treatment => used.has(treatment)).map(treatment => {
+    const [name, detail] = TREATMENT_WORDS[config.code][treatment];
+    return { treatment, label: withdrawal && detail ? `${name} (${detail})` : name };
+  });
+}
+
+/**
+ * Says which return scenario a set of results shows, or null for returns as
+ * entered. Every rate an export prints is already shifted, so the note says so.
+ */
+export function returnScenarioNote(assumptions: Assumptions): string | null {
+  const applied = assumptions.appliedReturnScenario;
+  if (!applied) return null;
+  return `${RETURN_SCENARIO_LABELS[applied.scenario]}: ${describeAdjustment(
+    applied.adjustment
+  ).toLowerCase()} than entered (already included in the rates shown)`;
 }
 
 export function buildExportMeta(
@@ -50,6 +118,11 @@ function accountColumns(accounts: Account[], suffix = ''): ExportColumn[] {
   }));
 }
 
+/** Export headers are title case ("RRIF Minimum"); the screen uses sentence case. */
+function titleCase(label: string): string {
+  return label.replace(/(^|\s)([a-z])/g, (_, space: string, letter: string) => space + letter.toUpperCase());
+}
+
 const AGE_COLUMNS: ExportColumn[] = [
   { key: 'age', label: 'Age', type: 'number' },
   { key: 'year', label: 'Year', type: 'number' },
@@ -65,6 +138,43 @@ const FACTOR_COLUMN: ExportColumn = {
 // Accumulation phase
 // ---------------------------------------------------------------------------
 
+export interface AccumulationYearFlow {
+  /** Your and employer contributions for the year starting at this age. */
+  contributions: number;
+  /**
+   * Investment growth over the same year, or null on the last (retirement-age)
+   * row, which has no next balance. Balance + contributions + growth is the
+   * next row's balance.
+   */
+  growth: number | null;
+}
+
+/**
+ * What changes a row's balance into the next row's: the year's contributions
+ * (which land in the next balance; see YearlyAccountBalance) and the rest,
+ * investment growth. Shared by the on-screen table and the CSV.
+ */
+export function accumulationYearFlows(
+  accounts: Account[],
+  result: AccumulationResult
+): AccumulationYearFlow[] {
+  const years = result.yearlyBalances;
+  return years.map((yearData, index) => {
+    const contributions = accounts.reduce(
+      (sum, account) =>
+        sum +
+        (yearData.contributions[account.id] || 0) +
+        (yearData.employerContributions[account.id] || 0),
+      0
+    );
+    const next = years[index + 1];
+    return {
+      contributions,
+      growth: next ? next.totalBalance - yearData.totalBalance - contributions : null,
+    };
+  });
+}
+
 export function buildAccumulationTable(
   tableId: AccumulationTableId,
   accounts: Account[],
@@ -76,16 +186,9 @@ export function buildAccumulationTable(
   const factorFor = (age: number) => inflationFactor(age - currentAge, inflationRate);
 
   if (tableId === 'summary') {
+    const flows = accumulationYearFlows(accounts, result);
     const rows: ExportRow[] = result.yearlyBalances.map((yearData, index) => {
-      const previousBalance =
-        index > 0 ? result.yearlyBalances[index - 1].totalBalance : yearData.totalBalance;
-      const totalContributions = accounts.reduce(
-        (sum, account) =>
-          sum +
-          (yearData.contributions[account.id] || 0) +
-          (yearData.employerContributions[account.id] || 0),
-        0
-      );
+      const { contributions: totalContributions, growth } = flows[index];
       const factor = factorFor(yearData.age);
 
       return {
@@ -93,9 +196,9 @@ export function buildAccumulationTable(
         year: yearData.year,
         totalBalance: yearData.totalBalance,
         totalBalanceReal: yearData.totalBalance / factor,
-        growth: index === 0 ? null : yearData.totalBalance - previousBalance,
         totalContributions,
         totalContributionsReal: totalContributions / factor,
+        growth,
         inflationFactor: factor,
       };
     });
@@ -107,13 +210,13 @@ export function buildAccumulationTable(
         ...AGE_COLUMNS,
         { key: 'totalBalance', label: 'Total Balance', type: 'currency' },
         { key: 'totalBalanceReal', label: 'Total Balance (Real)', type: 'currency' },
-        { key: 'growth', label: 'Year Growth', type: 'currency' },
         { key: 'totalContributions', label: 'Total Contributions', type: 'currency' },
         {
           key: 'totalContributionsReal',
           label: 'Total Contributions (Real)',
           type: 'currency',
         },
+        { key: 'growth', label: 'Investment Growth', type: 'currency' },
         FACTOR_COLUMN,
       ],
       rows,
@@ -298,7 +401,7 @@ export function buildWithdrawalTable(
         { key: 'targetSpending', label: spendingLabel, type: 'currency' },
         { key: 'targetSpendingReal', label: `${spendingLabel} (Real)`, type: 'currency' },
         { key: 'totalWithdrawal', label: 'Withdrawals', type: 'currency' },
-        { key: 'retirementIncome', label: 'Retirement Income', type: 'currency' },
+        { key: 'retirementIncome', label: titleCase(INCOME_STREAMS_AND_BENEFITS_LABEL), type: 'currency' },
         { key: 'grossIncome', label: 'Gross Income', type: 'currency' },
         { key: 'totalTax', label: 'Total Taxes', type: 'currency' },
         { key: 'afterTaxIncome', label: 'After-Tax Income', type: 'currency' },
@@ -333,7 +436,7 @@ export function buildWithdrawalTable(
       title: 'Retirement — Withdrawals by Account',
       columns: [
         ...AGE_COLUMNS,
-        { key: 'rmd', label: 'RMD', type: 'currency' },
+        { key: 'rmd', label: titleCase(minimumWithdrawalLabel(meta.country)), type: 'currency' },
         ...accountColumns(accounts),
         { key: 'total', label: 'Total', type: 'currency' },
         { key: 'penalties', label: 'Early Withdrawal Penalties', type: 'currency' },
@@ -441,7 +544,7 @@ export function buildWithdrawalTable(
       ? [
           {
             key: 'governmentBenefits',
-            label: 'Government Benefits',
+            label: titleCase(governmentBenefitsLabel(meta.country)),
             type: 'currency' as const,
           },
         ]
@@ -510,12 +613,20 @@ export function buildAccountsTable(
 ): ExportTable {
   const firstYear = accumulation?.yearlyBalances[0];
   const rows: ExportRow[] = accounts.map(account => {
+    // The pre-tax balance generated for a Roth 401(k)'s employer money is not
+    // an account the user entered; say so rather than list it like one.
+    const parent = account.employerFundsFor
+      ? accounts.find(other => other.id === account.employerFundsFor)
+      : undefined;
+    const typeLabel = account.employerFundsFor
+      ? `Generated: ${parent ? `${parent.name}’s` : 'Roth 401(k)'} employer money, pre-tax`
+      : getAccountTypeLabel(account.type);
     const percentOfPay =
       account.contributionMode === 'salaryPercent' &&
       ((firstYear?.salary ?? 0) > 0 || (account.salary ?? 0) > 0);
     return {
       name: account.name,
-      type: `${getAccountTypeLabel(account.type)}${account.spouse ? ', spouse’s' : ''}`,
+      type: `${typeLabel}${account.spouse ? ', spouse’s' : ''}`,
       ownSalary: account.salary && account.salary > 0 ? account.salary : null,
       contributionEndAge: account.contributionEndAge ?? null,
       balance: account.balance,

@@ -118,6 +118,52 @@ export const PROVINCIAL_TAX_BRACKETS: Record<string, TaxBracket[]> = {
   ],
 };
 
+// How each jurisdiction's brackets and basic personal amount are modeled in
+// future years. 'cpi': indexed to inflation (the engine scales them by the
+// assumed inflation rate); 'none': they stay at the figures above. Every
+// province is 'cpi' today; 'none' is kept for a province whose freeze should
+// be projected as permanent.
+//
+// Simplifications, all modeled as 'cpi':
+// - AB indexes by the lesser of 2% and Alberta CPI (the "Alberta
+//   escalator"); the cap is not modeled.
+// - BC has paused indexation for 2027–2030 (Budget 2026), resuming in 2031.
+//   Only a cumulative index factor reaches the tax code, not the year, so
+//   the pause is not modeled.
+// - SK's basic personal amount also gets legislated $500 increases through
+//   2028 on top of indexation; only the indexation is modeled.
+// - NS indexes since 2025.
+// - MB removed indexation by statute from 2025 (Budget 2025), and PE has
+//   never indexed (it raises its brackets in budgets instead). Holding their
+//   brackets at today's dollars for a 30-to-55-year projection would assume
+//   neither province ever adjusts them again, pushing ordinary incomes into
+//   the top rates, so both are modeled as keeping pace with inflation.
+// Ontario's two fixed thresholds (PROVINCIAL_FIXED_THRESHOLDS) are different:
+// a deliberate freeze of the high-income thresholds, held since 2014.
+export type ProvincialIndexation = 'cpi' | 'none';
+
+export const PROVINCIAL_INDEXATION: Record<string, ProvincialIndexation> = {
+  AB: 'cpi',
+  BC: 'cpi',
+  MB: 'cpi',
+  NB: 'cpi',
+  NL: 'cpi',
+  NS: 'cpi',
+  NT: 'cpi',
+  NU: 'cpi',
+  ON: 'cpi',
+  PE: 'cpi',
+  QC: 'cpi',
+  SK: 'cpi',
+  YT: 'cpi',
+};
+
+// Bracket thresholds fixed in law in a province that otherwise indexes:
+// they stay at these amounts while the others grow.
+export const PROVINCIAL_FIXED_THRESHOLDS: Record<string, number[]> = {
+  ON: [150000, 220000],
+};
+
 // Ontario surtax (2027): 20% of basic ON tax above the first threshold plus
 // 36% of basic ON tax above the second (both apply concurrently above the
 // second threshold). Thresholds are indexed to inflation annually.
@@ -222,6 +268,12 @@ export const OAS_START_AGE_MIN = 65;
 export const OAS_START_AGE_MAX = 70;
 export const OAS_START_AGE_DEFAULT = 65;
 export const OAS_DEFERRAL_INCREASE_RATE = 0.006; // 0.6% per month
+// From the month after the 75th birthday the pension is 10% higher (since
+// July 2022). The increase applies to the pension as paid, so a deferred
+// pension gets 10% of its deferred amount. Modeled from the year the
+// holder turns 75.
+export const OAS_AGE_75_INCREASE_AGE = 75;
+export const OAS_AGE_75_INCREASE_RATE = 0.10;
 export const OAS_CLAWBACK_THRESHOLD = 97801; // 2027 income year threshold
 export const OAS_CLAWBACK_RATE = 0.15; // 15% recovery tax
 // Full elimination point for a non-deferred pension at ages 65-74 (reference

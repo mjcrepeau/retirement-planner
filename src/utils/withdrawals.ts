@@ -7,6 +7,7 @@ import {
   YearlyWithdrawal,
   getTaxTreatment,
   isTraditional,
+  type TaxTreatment,
 } from '../types';
 import type { IncomeStream } from '../types';
 import {
@@ -14,13 +15,22 @@ import {
   calculateStateTax,
   getStandardDeduction,
 } from './taxes';
-import { getRMDDivisor, getRMDStartAge } from './constants';
+import {
+  getRMDDivisor,
+  getRMDStartAge,
+  SHORTFALL_TOLERANCE,
+  TAX_DATA_YEAR,
+  currentCalendarYear,
+} from './constants';
+import { TAX_DATA_YEAR as CA_TAX_DATA_YEAR } from '../countries/canada/constants';
+import { taxIndexFactor } from './taxBrackets';
 import { getLowBracketFillTarget as getUSLowBracketFillTarget } from '../countries/usa/taxes';
 import type { CountryConfig } from '../countries';
 import { calculatePenalties, type AccountWithdrawal } from './penaltyCalculator';
-import { getDefaultWithdrawalAge, birthYearFromAge } from './withdrawalDefaults';
+import { getDefaultWithdrawalAge, getMaxWithdrawalAge } from './withdrawalDefaults';
 import { calculateIncomeStreamBenefits } from './incomeStreams';
 import { spendingAtAge, spendsAmount } from './spending';
+import { effectiveRetirementAge } from './projections';
 
 interface AccountState {
   id: string;
@@ -62,6 +72,29 @@ function calculateRMD(
 }
 
 /**
+ * The age an account can be drawn from: its configured start age, or the
+ * default for its type. An account with a minimum withdrawal (US RMDs,
+ * Canadian RRIF minimums) is always available from that minimum's start age,
+ * even if a later age was configured (the form prevents that, but an
+ * imported file may not), so the minimum can be taken from it.
+ */
+function accountStartAge(
+  account: Account,
+  retirementAge: number,
+  birthYear: number,
+  countryConfig?: CountryConfig
+): number {
+  const configured = account.withdrawalRules?.startAge ??
+    (countryConfig
+      ? getDefaultWithdrawalAge(account, retirementAge, countryConfig, birthYear)
+      : retirementAge);
+  const minimumStartAge = countryConfig
+    ? getMaxWithdrawalAge(account, Infinity, countryConfig, birthYear, retirementAge)
+    : isTraditional(account.type) ? getRMDStartAge(birthYear) : Infinity;
+  return Math.min(configured, minimumStartAge);
+}
+
+/**
  * Filter accounts by withdrawal availability based on age
  */
 function getAvailableAccounts(
@@ -76,14 +109,7 @@ function getAvailableAccounts(
     // Find the full account object to get withdrawal rules
     const account = accounts.find(a => a.id === state.id);
     if (!account) return true; // If we can't find it, allow withdrawal
-
-    // Get withdrawal start age (from rules or default)
-    const withdrawalAge = account.withdrawalRules?.startAge ??
-      (countryConfig
-        ? getDefaultWithdrawalAge(account, retirementAge, countryConfig, birthYear)
-        : retirementAge);
-
-    return currentAge >= withdrawalAge;
+    return currentAge >= accountStartAge(account, retirementAge, birthYear, countryConfig);
   });
 }
 
@@ -92,17 +118,23 @@ function getAvailableAccounts(
  */
 export function calculateWithdrawals(
   accounts: Account[],
-  profile: Profile,
+  planProfile: Profile,
   assumptions: Assumptions,
   accumulationResult: AccumulationResult,
   countryConfig?: CountryConfig,
   incomeStreams?: IncomeStream[]
 ): RetirementResult {
+  // An already-retired plan (retirement age in the past) starts drawing
+  // today; everything below, account start-age defaults included, uses it.
+  const profile: Profile = { ...planProfile, retirementAge: effectiveRetirementAge(planProfile) };
   const retirementYears = profile.lifeExpectancy - profile.retirementAge;
-  const currentYear = new Date().getFullYear();
+  const currentYear = currentCalendarYear();
   const retirementStartYear = currentYear + (profile.retirementAge - profile.currentAge);
-  // Birth year determines the RMD start age (US SECURE 2.0: 73 vs 75)
-  const birthYear = birthYearFromAge(profile.currentAge);
+  // Birth year determines the RMD start age (US SECURE 2.0: 73 vs 75).
+  // Estimated from today's age, as birthYearFromAge does.
+  const birthYear = currentYear - profile.currentAge;
+  // Tax tables are published for their own year, so they're indexed from it.
+  const taxDataYear = countryConfig?.code === 'CA' ? CA_TAX_DATA_YEAR : TAX_DATA_YEAR;
 
   // Initialize account states with final balances from accumulation
   const accountStates: AccountState[] = accounts.map(account => {
@@ -129,23 +161,31 @@ export function calculateWithdrawals(
   // Spending is either the withdrawal rate times the portfolio (pre-tax,
   // then grown with inflation) or an after-tax amount in today's dollars,
   // set again each year from the spending steps.
+  // Spending changes count only after the plan's retirement age, the rule
+  // the form applies; one dated at or before it is ignored rather than
+  // replacing the base amount. (In an already-retired plan a change dated
+  // between that age and today is in effect now, so it still applies.)
   const spendingIsAfterTax = spendsAmount(assumptions);
   let targetSpending = spendingIsAfterTax
-    ? spendingAtAge(assumptions, profile.retirementAge) *
+    ? spendingAtAge(assumptions, profile.retirementAge, planProfile.retirementAge) *
       Math.pow(1 + assumptions.inflationRate, profile.retirementAge - profile.currentAge)
     : totalPortfolio * assumptions.safeWithdrawalRate;
   const firstYearSpending = targetSpending;
 
   // Taxable income from the previous simulated year, expressed in TODAY'S
-  // dollars, used for benefit means-testing (e.g., OAS clawback). Deflating
-  // to today's dollars keeps the comparison against current-year thresholds
-  // in like units — the thresholds are indexed to inflation in law. For the
+  // dollars, used for benefit means-testing (e.g., OAS clawback). It is
+  // compared with thresholds also put in today's dollars (below), so the
+  // units match; the thresholds are indexed to inflation in law. For the
   // first retirement year, approximate using that year's target spending.
   const retirementInflationMultiplier = Math.pow(
     1 + assumptions.inflationRate,
     profile.retirementAge - profile.currentAge
   );
   let previousYearTaxableIncomeToday = targetSpending / retirementInflationMultiplier;
+  // Means-test thresholds (the OAS clawback's) are TAX_DATA_YEAR figures;
+  // this puts them in today's dollars too, like the income they're tested
+  // against.
+  const meansTestThresholdIndex = taxIndexFactor(currentYear, assumptions.inflationRate, taxDataYear);
 
   // Portion of government retirement benefit income (Social Security,
   // CPP/OAS) that counts as taxable income. US: 85%, Canada: 100%.
@@ -166,29 +206,30 @@ export function calculateWithdrawals(
     const age = profile.retirementAge + i;
     const year = retirementStartYear + i;
 
-    // Fallback depletion check: balance already at zero entering the year
-    // (e.g., spending fully covered by benefits). The primary signal is the
-    // first year with a spending shortfall, recorded after withdrawals.
-    const totalRemaining = accountStates.reduce((sum, acc) => sum + acc.balance, 0);
-    if (totalRemaining <= 0 && portfolioDepletionAge === null) {
-      portfolioDepletionAge = age;
-    }
-
-    // Common inflation factor for this year
+    // Price level relative to today: scales spending, benefits and income
+    // streams, which are entered in today's dollars.
     const yearsFromNow = age - profile.currentAge;
     const inflationMultiplier = Math.pow(1 + assumptions.inflationRate, yearsFromNow);
+    // Tax brackets, deductions and the bracket-fill target are TAX_DATA_YEAR
+    // values, indexed to this calendar year.
+    const taxIndex = taxIndexFactor(year, assumptions.inflationRate, taxDataYear);
     if (spendingIsAfterTax) {
-      targetSpending = spendingAtAge(assumptions, age) * inflationMultiplier;
+      targetSpending = spendingAtAge(assumptions, age, planProfile.retirementAge) * inflationMultiplier;
     }
 
     // Calculate government retirement benefits (Social Security, CPP/OAS, etc.)
     let governmentBenefits = 0;
+    // This year's benefit clawback (OAS recovery tax), in today's dollars.
+    let clawbackToday = 0;
     if (countryConfig) {
       // Use the prior simulated year's taxable income, in today's dollars,
       // for means-testing (e.g., OAS clawback). For the first retirement
       // year, this is approximated using that year's target spending.
-      const benefits = countryConfig.calculateRetirementBenefits(profile, age, previousYearTaxableIncomeToday);
+      const benefits = countryConfig.calculateRetirementBenefits(
+        profile, age, previousYearTaxableIncomeToday, meansTestThresholdIndex
+      );
       governmentBenefits = benefits.reduce((sum, b) => sum + b.annualAmount, 0);
+      clawbackToday = benefits.reduce((sum, b) => sum + (b.clawback ?? 0), 0);
       // Adjust for inflation
       governmentBenefits *= inflationMultiplier;
     } else {
@@ -263,7 +304,7 @@ export function calculateWithdrawals(
         birthYear,
         countryConfig,
         nonPortfolioTaxableIncome,
-        inflationMultiplier
+        taxIndex
       );
 
       // Calculate early withdrawal penalties
@@ -312,12 +353,13 @@ export function calculateWithdrawals(
       if (countryConfig) {
         // Use the country's consolidated tax calculation, which handles
         // capital gains stacking, inclusion rates, and regional tax rules.
-        // Brackets/deductions are indexed by the year's inflation multiplier.
+        // Brackets/deductions are indexed from their tables' year.
         const taxes = countryConfig.calculateYearlyTaxes(
           ordinaryIncome,
           capitalGains,
           profile,
-          inflationMultiplier
+          taxIndex,
+          benefitTaxable
         );
         federalTax = taxes.federalTax;
         stateTax = taxes.regionalTax;
@@ -328,11 +370,12 @@ export function calculateWithdrawals(
           ordinaryIncome,
           capitalGains,
           profile.filingStatus || 'single',
-          inflationMultiplier
+          taxIndex
         );
+        // Most states don't tax Social Security.
         stateTax = calculateStateTax(
-          ordinaryIncome + capitalGains -
-            getStandardDeduction(profile.filingStatus || 'single') * inflationMultiplier,
+          ordinaryIncome - benefitTaxable + capitalGains -
+            getStandardDeduction(profile.filingStatus || 'single') * taxIndex,
           profile.stateTaxRate || 0
         );
         yearTaxableIncome = ordinaryIncome + capitalGains;
@@ -356,14 +399,35 @@ export function calculateWithdrawals(
     // "% of portfolio" spending is a pre-tax target. A spending amount is
     // what you spend after tax, so the withdrawal must also cover the tax it
     // causes: add the tax to the need and rerun until it settles. Each pass
-    // only adds tax on the extra withdrawal (a marginal rate below 100%), so
-    // this converges in a few passes.
+    // only adds tax on the extra withdrawal, so the gap shrinks by the
+    // marginal rate each pass. At very high marginal rates (penalty, state
+    // tax and Social Security phase-in together) that is too slow, so once
+    // a pass shrinks the gap by less than 30% it steps by the secant of the
+    // last two passes instead, kept inside the range known to hold the
+    // answer.
     let trial = simulateYear(targetSpending);
     if (spendingIsAfterTax) {
-      for (let pass = 0; pass < 25; pass++) {
-        const need = targetSpending + trial.totalTax;
-        if (Math.abs(need - trial.spendingNeed) < 0.5) break;
-        trial = simulateYear(need);
+      // gap > 0: the need doesn't yet cover spending plus its tax.
+      let previous: { need: number; gap: number } | null = null;
+      let below = -Infinity; // Largest need known to fall short
+      let above = Infinity; // Smallest need known to overshoot
+      for (let pass = 0; pass < 40; pass++) {
+        const need = trial.spendingNeed;
+        const gap = targetSpending + trial.totalTax - need;
+        if (Math.abs(gap) < 0.5) break;
+        if (gap > 0) below = Math.max(below, need);
+        else above = Math.min(above, need);
+
+        let next = need + gap; // Fixed-point step: spending plus this tax
+        if (previous && Math.abs(gap) > 0.7 * Math.abs(previous.gap)) {
+          const slope = (gap - previous.gap) / (need - previous.need);
+          if (Number.isFinite(slope) && slope < 0) next = need - gap / slope;
+        }
+        if (!(next > below && next < above)) {
+          next = Number.isFinite(above) && Number.isFinite(below) ? (below + above) / 2 : need + gap;
+        }
+        previous = { need, gap };
+        trial = simulateYear(next);
       }
     }
 
@@ -381,10 +445,11 @@ export function calculateWithdrawals(
     } = trial;
     lifetimeTaxesPaid += totalTax;
 
-    // The year the portfolio first fails to cover target spending is the
-    // depletion year (previously this was reported one year late, at the
-    // first year that STARTED at zero).
-    if (withdrawals.shortfall > 0 && portfolioDepletionAge === null) {
+    // The portfolio runs out in the first year it fails to cover spending
+    // by more than rounding. An empty portfolio with spending covered by
+    // income has not run out (accountDepletionAges tracks empty accounts).
+    const shortfall = withdrawals.shortfall > SHORTFALL_TOLERANCE ? withdrawals.shortfall : 0;
+    if (shortfall > 0 && portfolioDepletionAge === null) {
       portfolioDepletionAge = age;
     }
 
@@ -417,14 +482,20 @@ export function calculateWithdrawals(
       totalRemainingBalance: accountStates.reduce((sum, acc) => sum + acc.balance, 0),
       earlyWithdrawalPenalties: penalties,
       totalPenalties,
-      spendingShortfall: withdrawals.shortfall,
+      spendingShortfall: shortfall,
     });
 
     // Track this year's taxable income, deflated to today's dollars, for
     // next year's benefit means-testing (e.g., OAS clawback). Taxable
     // income — not gross — so tax-free withdrawals (TFSA, Roth) don't
-    // trigger clawback.
-    previousYearTaxableIncomeToday = yearTaxableIncome / inflationMultiplier;
+    // trigger clawback. The recovery tax is assessed on net income before
+    // its own repayment is deducted, i.e. with the whole pension, but the
+    // taxable income above holds only the OAS left after the clawback, so
+    // add the clawback back. (Without it the next year's clawback is
+    // understated and swings from year to year.) A couple splitting income
+    // is tested on half of this household figure, which is then half the
+    // household income with the whole pension in it.
+    previousYearTaxableIncomeToday = yearTaxableIncome / inflationMultiplier + clawbackToday;
 
     // Inflate target spending for next year
     targetSpending *= (1 + assumptions.inflationRate);
@@ -480,7 +551,7 @@ function performTaxOptimizedWithdrawal(
   birthYear: number,
   countryConfig?: CountryConfig,
   nonPortfolioTaxableIncome?: number,
-  inflationMultiplier: number = 1
+  taxIndex: number = 1
 ): WithdrawalResult {
   const result: WithdrawalResult = {
     total: 0,
@@ -558,13 +629,13 @@ function performTaxOptimizedWithdrawal(
 
   // Step 2: Fill up to the low tax bracket with additional traditional withdrawals
   // (country-specific target balances tax efficiency against future tax torpedo risk)
-  // The fill target is defined in current-year dollars, so index it by the
-  // year's inflation multiplier to match the (indexed) brackets it fills.
+  // The fill target is defined in TAX_DATA_YEAR dollars, so index it like
+  // the brackets it fills.
   const filingStatus = profile.filingStatus || 'single';
   const baseFillTarget = countryConfig
     ? countryConfig.getLowBracketFillTarget(filingStatus, profile)
     : getUSLowBracketFillTarget(filingStatus);
-  const targetOrdinaryIncome = baseFillTarget * inflationMultiplier;
+  const targetOrdinaryIncome = baseFillTarget * taxIndex;
   const currentOrdinaryIncome = result.traditionalWithdrawal +
     (nonPortfolioTaxableIncome || 0);
   const roomInBracket = Math.max(0, targetOrdinaryIncome - currentOrdinaryIncome);
@@ -668,46 +739,32 @@ function performTaxOptimizedWithdrawal(
     }
   }
 
-  // Step 7: Last resort - use unavailable accounts if we still need money
-  // (This triggers early withdrawal penalties)
+  // Step 7: Last resort - draw accounts before their start age if we still
+  // need money. Penalty-free ones go first (Roth, taxable, HSA, then
+  // traditional accounts past the penalty age); accounts that would incur an
+  // early-withdrawal penalty (US traditional before 59.5) go last.
   if (remainingNeed > 0) {
     // Get accounts that are NOT yet available
     const unavailableAccounts = accountStates.filter(state => {
       const account = accounts.find(a => a.id === state.id);
       if (!account) return false;
 
-      const withdrawalAge = account.withdrawalRules?.startAge ??
-        (countryConfig
-          ? getDefaultWithdrawalAge(account, profile.retirementAge, countryConfig, birthYear)
-          : profile.retirementAge);
-
+      const withdrawalAge = accountStartAge(account, profile.retirementAge, birthYear, countryConfig);
       return age < withdrawalAge && state.balance > 0;
     });
 
-    // Use unavailable traditional accounts first (they have penalties)
-    const unavailableTraditional = unavailableAccounts.filter(acc =>
-      isTraditionalAccount(acc.type)
-    );
-    for (const acc of unavailableTraditional) {
-      if (remainingNeed <= 0) break;
-      const withdrawal = Math.min(remainingNeed, acc.balance);
-      acc.balance -= withdrawal;
-      result.byAccount[acc.id] += withdrawal;
-      result.traditionalWithdrawal += withdrawal;
-      result.total += withdrawal;
-      remainingNeed -= withdrawal;
-      recordWithdrawal(acc, withdrawal);
+    const isPenalized = (type: string) => {
+      if (!countryConfig) return false; // Penalties are only computed with a country
+      const info = countryConfig.getPenaltyInfo(type);
+      return info.appliesToAccountType && age < info.penaltyAge;
+    };
+    const treatmentOrder: Record<TaxTreatment, number> = { roth: 0, taxable: 1, hsa: 2, pretax: 3 };
+    const rank = (acc: AccountState) =>
+      (isPenalized(acc.type) ? 10 : 0) +
+      (isTraditionalAccount(acc.type) ? 3 : treatmentOrder[getTaxTreatment(acc.type)]);
+    const fallbackOrder = [...unavailableAccounts].sort((a, b) => rank(a) - rank(b));
 
-      if (acc.balance <= 0 && accountDepletionAges[acc.id] === null) {
-        accountDepletionAges[acc.id] = age;
-      }
-    }
-
-    // Then use other unavailable accounts if still needed
-    const unavailableOthers = unavailableAccounts.filter(acc =>
-      !isTraditionalAccount(acc.type)
-    );
-    for (const acc of unavailableOthers) {
+    for (const acc of fallbackOrder) {
       if (remainingNeed <= 0) break;
       const withdrawal = Math.min(remainingNeed, acc.balance);
       // Gain ratio must be read from the pre-withdrawal balance, as in step 4
@@ -716,7 +773,9 @@ function performTaxOptimizedWithdrawal(
       result.byAccount[acc.id] += withdrawal;
 
       const treatment = getTaxTreatment(acc.type);
-      if (treatment === 'roth') {
+      if (isTraditionalAccount(acc.type)) {
+        result.traditionalWithdrawal += withdrawal;
+      } else if (treatment === 'roth') {
         result.rothWithdrawal += withdrawal;
       } else if (treatment === 'taxable') {
         result.taxableWithdrawal += withdrawal;

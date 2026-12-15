@@ -26,7 +26,7 @@ Backward compatible: no migration, unset fields mean "one person".
 - `IncomeStream.owner?: 'partner'`.
 - `Assumptions.withdrawalsBegin?: 'bothRetired' | 'firstRetired'`.
 - `YearlyAccountBalance.salaryByPerson`; `YearlyWithdrawal` gains `salaryByPerson`, `contributions`, `employerContributions`, `payrollTax` (all zero outside modeled gap years) and `taxByPerson` (Canada).
-- Scenario schema 4 → 5 in `src/utils/export/scenario.ts` (`parseProfile`, `parseAccount`, `parseIncomeStream`, `parseAssumptions`); older files load unchanged.
+- Scenario schema 4 → 5 in `src/utils/export/scenario.ts` (stale: the shipped couple fields took version 5, so a revival would be 5 → 6) (`parseProfile`, `parseAccount`, `parseIncomeStream`, `parseAssumptions`); older files load unchanged.
 
 ## New helper: `src/utils/household.ts`
 
@@ -65,7 +65,7 @@ Read the design-system artifact's `project/README.md` first. Tokens and named ty
 
 - `src/utils/export/tables.ts`: owner column, per-person salary, second age column, gap-year columns; CSV and `PrintReport.tsx` pick these up. Print report lists the people.
 - `MethodologyPanel.tsx`: a Households section and the new limitations.
-- `CLAUDE.md`: household model, schema 5, new simplifications; drop the "models one person" notes.
+- `CLAUDE.md`: household model, schema 5 (6 if revived), new simplifications; drop the "models one person" notes.
 - Offer to update the design-system artifact if a component's look changes.
 
 ## Commit order

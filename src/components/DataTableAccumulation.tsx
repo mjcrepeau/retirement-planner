@@ -1,7 +1,12 @@
 import { useState } from 'react';
-import { Account, AccumulationResult, Assumptions, Profile, getTaxTreatment } from '../types';
+import { Account, AccumulationResult, Assumptions, Profile, TaxTreatment, getTaxTreatment } from '../types';
 import { useCountry } from '../contexts/CountryContext';
-import { buildAccumulationTable, buildExportMeta } from '../utils/export';
+import {
+  accumulationYearFlows,
+  buildAccumulationTable,
+  buildExportMeta,
+  taxTreatmentLegend,
+} from '../utils/export';
 import { CsvDownloadButton } from './CsvDownloadButton';
 import { Figure } from './Figure';
 import { SegmentedControl } from './SegmentedControl';
@@ -21,6 +26,13 @@ function formatCurrencyWithCode(value: number, currency: string = 'USD'): string
     maximumFractionDigits: 0,
   }).format(value);
 }
+
+const LEGEND_SWATCH: Record<TaxTreatment, string> = {
+  pretax: 'bg-pretax',
+  roth: 'bg-roth',
+  taxable: 'bg-taxable',
+  hsa: 'bg-hsa',
+};
 
 type ViewMode = 'summary' | 'balances' | 'contributions';
 
@@ -61,7 +73,7 @@ export function DataTableAccumulation({
   profile,
   assumptions,
 }: DataTableAccumulationProps) {
-  const { country } = useCountry();
+  const { country, config } = useCountry();
   const currency = country === 'CA' ? 'CAD' : 'USD';
   const formatCurrency = (value: number) => formatCurrencyWithCode(value, currency);
 
@@ -71,6 +83,8 @@ export function DataTableAccumulation({
     result.yearlyBalances.some(year => (year.employerContributions[account.id] || 0) > 0);
 
   if (!result.yearlyBalances.length) return null;
+
+  const flows = accumulationYearFlows(accounts, result);
 
   const buildCsvTable = () =>
     buildAccumulationTable(
@@ -137,44 +151,45 @@ export function DataTableAccumulation({
           className="fade-in overflow-x-auto"
         >
           {viewMode === 'summary' && (
-            <table className={TABLE}>
-              <thead>
-                <tr>
-                  <th className={TH_AGE}>Age</th>
-                  <th className={`${TH} text-left text-ink-2`}>Year</th>
-                  <th className={`${TH} text-right text-ink-2`}>Total balance</th>
-                  <th className={`${TH} text-right text-ink-2`}>Year growth</th>
-                  <th className={`${TH} text-right text-ink-2`}>Total contributions</th>
-                </tr>
-              </thead>
-              <tbody className={TBODY}>
-                {result.yearlyBalances.map((yearData, index) => {
-                  const prevBalance = index > 0 ? result.yearlyBalances[index - 1].totalBalance : yearData.totalBalance;
-                  const totalContrib = accounts.reduce(
-                    (sum, acc) =>
-                      sum +
-                      (yearData.contributions[acc.id] || 0) +
-                      (yearData.employerContributions[acc.id] || 0),
-                    0
-                  );
-                  const growth = yearData.totalBalance - prevBalance;
-
-                  return (
-                    <tr key={yearData.age} className={ROW}>
-                      <td className={TD_AGE}>{yearData.age}</td>
-                      <td className={`${TD} text-left text-ink-2`}>{yearData.year}</td>
-                      <td className={`${TD} text-right text-ink`}>{formatCurrency(yearData.totalBalance)}</td>
-                      <td className={`${TD} text-right ${growth >= 0 ? 'text-good' : 'text-bad'}`}>
-                        {index === 0 ? '–' : (growth >= 0 ? '+' : '') + formatCurrency(growth)}
-                      </td>
-                      <td className={`${TD} text-right text-ink-2`}>
-                        {formatCurrency(totalContrib)}
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
+            <>
+              <table className={TABLE}>
+                <thead>
+                  <tr>
+                    <th className={TH_AGE}>Age</th>
+                    <th className={`${TH} text-left text-ink-2`}>Year</th>
+                    <th className={`${TH} text-right text-ink-2`}>Total balance</th>
+                    <th className={`${TH} text-right text-ink-2`}>Contributions</th>
+                    <th className={`${TH} text-right text-ink-2`}>Investment growth</th>
+                  </tr>
+                </thead>
+                <tbody className={TBODY}>
+                  {result.yearlyBalances.map((yearData, index) => {
+                    const { contributions, growth } = flows[index];
+                    return (
+                      <tr key={yearData.age} className={ROW}>
+                        <td className={TD_AGE}>{yearData.age}</td>
+                        <td className={`${TD} text-left text-ink-2`}>{yearData.year}</td>
+                        <td className={`${TD} text-right text-ink`}>{formatCurrency(yearData.totalBalance)}</td>
+                        <td className={`${TD} text-right text-ink-2`}>
+                          {formatCurrency(contributions)}
+                        </td>
+                        <td
+                          className={`${TD} text-right ${
+                            growth === null ? 'text-ink-3' : growth >= 0 ? 'text-good' : 'text-bad'
+                          }`}
+                        >
+                          {growth === null ? '–' : (growth >= 0 ? '+' : '') + formatCurrency(growth)}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+              <p className="text-caption text-ink-2 mt-2 max-w-[72ch]">
+                Contributions and investment growth are for the year starting at each age; with
+                the balance, they make the next row’s balance.
+              </p>
+            </>
           )}
 
           {viewMode === 'balances' && (
@@ -284,22 +299,12 @@ export function DataTableAccumulation({
 
         {/* Legend */}
         <div className="mt-4 flex flex-wrap gap-x-4 gap-y-2 text-ui text-ink-2">
-          <div className="flex items-center gap-1.5">
-            <span className="w-3 h-3 rounded-sm bg-pretax" aria-hidden="true"></span>
-            <span>Pre-tax</span>
-          </div>
-          <div className="flex items-center gap-1.5">
-            <span className="w-3 h-3 rounded-sm bg-roth" aria-hidden="true"></span>
-            <span>Roth</span>
-          </div>
-          <div className="flex items-center gap-1.5">
-            <span className="w-3 h-3 rounded-sm bg-taxable" aria-hidden="true"></span>
-            <span>Taxable</span>
-          </div>
-          <div className="flex items-center gap-1.5">
-            <span className="w-3 h-3 rounded-sm bg-hsa" aria-hidden="true"></span>
-            <span>HSA</span>
-          </div>
+          {taxTreatmentLegend(config).map(({ treatment, label }) => (
+            <div key={treatment} className="flex items-center gap-1.5">
+              <span className={`w-3 h-3 rounded-sm ${LEGEND_SWATCH[treatment]}`} aria-hidden="true"></span>
+              <span>{label}</span>
+            </div>
+          ))}
         </div>
       </Collapse>
     </Figure>

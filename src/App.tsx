@@ -5,17 +5,23 @@ import { createDefaultAccounts, getCountryDefaultPlan } from './utils/defaultPla
 import { STORAGE_KEYS } from './utils/storageKeys';
 import {
   buildScenario,
+  checkScenarioFileSize,
   downloadJson,
   parseScenario,
   scenarioFilename,
   type ScenarioFile,
 } from './utils/export';
 import { useRetirementCalc } from './hooks/useRetirementCalc';
-import { useLocalStorage } from './hooks/useLocalStorage';
+import { useLocalStorage, useReloadOnStorageChange, useStorageFailure } from './hooks/useLocalStorage';
+import {
+  dismissStorageFailure,
+  reportStorageFailure,
+  writeStorageEntries,
+} from './utils/storageWrite';
 import { useTheme } from './hooks/useTheme';
 import { CountryProvider, useCountry } from './contexts/CountryContext';
-import { getCountryConfig, type CountryCode } from './countries';
-import { getDefaultWithdrawalAge, birthYearFromAge } from './utils/withdrawalDefaults';
+import { type CountryCode, type CountryConfig } from './countries';
+import { withWithdrawalAge } from './utils/withdrawalDefaults';
 import { Layout } from './components/Layout';
 import { AccountList } from './components/AccountList';
 import { ProfileForm } from './components/ProfileForm';
@@ -50,44 +56,55 @@ import {
 } from './utils/returnScenarios';
 import type { ReturnScenario } from './types';
 
-/**
- * Normalize accounts loaded from localStorage to add withdrawal rules if missing
- * This ensures backwards compatibility with accounts saved before withdrawal rules were added
- */
-function normalizeAccount(
-  account: Account,
-  profile: Profile
-): Account {
-  // If account already has withdrawal rules, return as-is
-  if (account.withdrawalRules) {
-    return account;
-  }
-
-  // Apply default withdrawal age based on account type and country config
-  const countryConfig = getCountryConfig(profile.country);
-  const defaultAge = getDefaultWithdrawalAge(
-    account,
-    profile.retirementAge,
-    countryConfig,
-    birthYearFromAge(profile.currentAge)
-  );
-
+/** Fill in a stored profile's missing country and region. */
+function withProfileCountry(
+  profile: Profile,
+  country: CountryCode,
+  countryConfig: CountryConfig
+): Profile {
+  if (profile.country && profile.region) return profile;
   return {
-    ...account,
-    withdrawalRules: { startAge: defaultAge },
+    ...profile,
+    country: profile.country ?? country,
+    region:
+      profile.region ||
+      countryConfig.getDefaultProfile().region ||
+      (country === 'US' ? DEFAULT_PROFILE.region : ''),
   };
 }
 
 /**
- * Persist a country's default accounts, profile and income streams. Callers
- * reload afterwards so every hook and provider re-initializes from storage.
+ * A country's default plan as storage entries: the country, its default
+ * accounts, profile and income streams (assumptions carry over). Callers
+ * write them in one go and reload, so every hook and provider re-initializes
+ * from storage.
  */
-function writeCountryDefaultPlan(country: CountryCode): void {
+function countryDefaultPlanEntries(country: CountryCode): Record<string, string> {
   const plan = getCountryDefaultPlan(country);
-  localStorage.setItem(STORAGE_KEYS.accounts, JSON.stringify(plan.accounts));
-  localStorage.setItem(STORAGE_KEYS.profile, JSON.stringify(plan.profile));
-  localStorage.setItem(STORAGE_KEYS.incomeStreams, JSON.stringify(plan.incomeStreams));
+  return {
+    [STORAGE_KEYS.country]: country,
+    [STORAGE_KEYS.accounts]: JSON.stringify(plan.accounts),
+    [STORAGE_KEYS.profile]: JSON.stringify(plan.profile),
+    [STORAGE_KEYS.incomeStreams]: JSON.stringify(plan.incomeStreams),
+  };
 }
+
+/**
+ * Write the entries all or nothing, then reload. If the browser refuses, the
+ * old plan is left in place, and the failure is reported instead.
+ */
+function writePlanAndReload(entries: Record<string, string>): boolean {
+  const result = writeStorageEntries(localStorage, entries);
+  if (!result.ok) {
+    console.warn('Could not save the plan:', result.error);
+    reportStorageFailure();
+    return false;
+  }
+  window.location.reload();
+  return true;
+}
+
+const PLAN_STORAGE_KEYS = Object.values(STORAGE_KEYS);
 
 type TabType = 'accumulation' | 'retirement' | 'summary' | 'methodology';
 
@@ -101,32 +118,34 @@ function AppContent() {
   // Country context
   const { country, config: countryConfig } = useCountry();
 
+  // Another tab importing, resetting or switching country reloads this one,
+  // so it never writes an old copy of the plan over the new one.
+  useReloadOnStorageChange(PLAN_STORAGE_KEYS);
+
   // Load profile first (needed for account normalization)
-  const [profile, setProfile] = useLocalStorage<Profile>(
+  const [storedProfile, setProfile] = useLocalStorage<Profile>(
     'retirement-planner-profile',
     DEFAULT_PROFILE
   );
+  // Plans saved before Canada support have no country or region: take the
+  // country from the context and that country's default region.
+  const profile = useMemo(
+    () => withProfileCountry(storedProfile, country, countryConfig),
+    [storedProfile, country, countryConfig]
+  );
 
-  // Use localStorage for accounts with normalization
-  const [rawAccounts, setRawAccounts] = useLocalStorage<Account[]>(
+  // The accounts as stored (and as saved to a plan file).
+  const [accounts, setAccounts] = useLocalStorage<Account[]>(
     'retirement-planner-accounts',
     createDefaultAccounts()
   );
 
-  // Normalize accounts to add withdrawal rules if missing (backwards compatibility)
-  const accounts = rawAccounts.map(account => normalizeAccount(account, profile));
-
-  // Wrapper for setAccounts that saves normalized accounts
-  const setAccounts = useCallback((value: Account[] | ((prev: Account[]) => Account[])) => {
-    if (typeof value === 'function') {
-      setRawAccounts(prev => {
-        const updated = value(prev);
-        return updated.map(account => normalizeAccount(account, profile));
-      });
-    } else {
-      setRawAccounts(value.map(account => normalizeAccount(account, profile)));
-    }
-  }, [setRawAccounts, profile]);
+  // With default withdrawal ages filled in, for the results only (see
+  // withWithdrawalAge).
+  const accountsWithAges = useMemo(
+    () => accounts.map(account => withWithdrawalAge(account, profile, countryConfig)),
+    [accounts, profile, countryConfig]
+  );
 
   const [assumptions, setAssumptions] = useLocalStorage<Assumptions>(
     'retirement-planner-assumptions',
@@ -198,6 +217,9 @@ function AppContent() {
   // What the import dialogs keep showing while they animate closed.
   const shownImport = useRetained(pendingImport);
   const shownImportError = useRetained(importError);
+  // A save the browser refused (see utils/storageWrite).
+  const storageFailure = useStorageFailure();
+  const shownStorageFailure = useRetained(storageFailure);
   const [isPrinting, setIsPrinting] = useState(false);
   const printGeneratedAt = useRef(new Date());
 
@@ -208,8 +230,8 @@ function AppContent() {
   const [scenarioState] = useState(() => createSettlingState<ReturnScenario>('expected', LENS_REST_MS));
   const shownScenario = useSettledValue(scenarioState);
   const shown = useMemo(
-    () => applyReturnScenario(withEmployerSubAccounts(accounts), assumptions, shownScenario),
-    [accounts, assumptions, shownScenario]
+    () => applyReturnScenario(withEmployerSubAccounts(accountsWithAges), assumptions, shownScenario),
+    [accountsWithAges, assumptions, shownScenario]
   );
 
   const { accumulation, retirement, requiredPortfolio } = useRetirementCalc(shown.accounts, profile, shown.assumptions, countryConfig, incomeStreams);
@@ -219,9 +241,9 @@ function AppContent() {
   const limitIssues = useMemo(
     () =>
       country === 'US'
-        ? checkContributionLimits(shown.accounts, accumulation, assumptions.inflationRate)
+        ? checkContributionLimits(shown.accounts, accumulation, assumptions.inflationRate, profile)
         : [],
-    [country, shown.accounts, accumulation, assumptions.inflationRate]
+    [country, shown.accounts, accumulation, assumptions.inflationRate, profile]
   );
 
   const handleAddAccount = (account: Account) => {
@@ -264,10 +286,11 @@ function AppContent() {
     // Reset to the CURRENT country's defaults (the hooks' own reset values
     // are the US defaults). Write storage directly and reload, as country
     // switching and import do, so every hook re-initializes from it.
-    writeCountryDefaultPlan(country);
-    localStorage.setItem(STORAGE_KEYS.assumptions, JSON.stringify(DEFAULT_ASSUMPTIONS));
     setShowResetConfirm(false);
-    window.location.reload();
+    writePlanAndReload({
+      ...countryDefaultPlanEntries(country),
+      [STORAGE_KEYS.assumptions]: JSON.stringify(DEFAULT_ASSUMPTIONS),
+    });
   }, [country]);
 
   const cancelReset = useCallback(() => {
@@ -292,6 +315,14 @@ function AppContent() {
   }, [country, profile, accounts, incomeStreams, assumptions]);
 
   const handleLoadPlanFile = useCallback(async (file: File) => {
+    // Refuse a file too large to be a plan before reading it into memory.
+    const sizeError = checkScenarioFileSize(file.size);
+    if (sizeError) {
+      setPendingImport(null);
+      setImportError(sizeError);
+      return;
+    }
+
     let text: string;
     try {
       text = await file.text();
@@ -317,18 +348,23 @@ function AppContent() {
     // Write the whole persisted state at once, then reload. This is the same
     // approach country switching uses: it guarantees every provider and hook
     // re-initializes from the new data (including account normalization and
-    // the country config) rather than trying to sync state in place.
-    localStorage.setItem(STORAGE_KEYS.country, pendingImport.country);
-    localStorage.setItem(STORAGE_KEYS.profile, JSON.stringify(pendingImport.profile));
-    localStorage.setItem(STORAGE_KEYS.accounts, JSON.stringify(pendingImport.accounts));
-    localStorage.setItem(
-      STORAGE_KEYS.incomeStreams,
-      JSON.stringify(pendingImport.incomeStreams)
-    );
-    localStorage.setItem(
-      STORAGE_KEYS.assumptions,
-      JSON.stringify(pendingImport.assumptions)
-    );
+    // the country config) rather than trying to sync state in place. The
+    // write is all or nothing, so a full storage can't leave half a plan.
+    const result = writeStorageEntries(localStorage, {
+      [STORAGE_KEYS.country]: pendingImport.country,
+      [STORAGE_KEYS.profile]: JSON.stringify(pendingImport.profile),
+      [STORAGE_KEYS.accounts]: JSON.stringify(pendingImport.accounts),
+      [STORAGE_KEYS.incomeStreams]: JSON.stringify(pendingImport.incomeStreams),
+      [STORAGE_KEYS.assumptions]: JSON.stringify(pendingImport.assumptions),
+    });
+    if (!result.ok) {
+      console.warn('Could not save the loaded plan:', result.error);
+      setPendingImport(null);
+      setImportError(
+        "Your browser wouldn't store the plan. Its storage may be full, or turned off (some private windows do this)."
+      );
+      return;
+    }
 
     window.location.reload();
   }, [pendingImport]);
@@ -383,7 +419,14 @@ function AppContent() {
       maximumFractionDigits: 0,
     }).format(value);
   const totalBalance = accounts.reduce((sum, acc) => sum + acc.balance, 0);
-  const totalMonthlyIncome = incomeStreams.reduce((sum, s) => sum + s.monthlyAmount, 0);
+  // One stream reads as its amount; several start and stop at different
+  // ages, so their sum may never be paid at once: count them instead.
+  const incomeSummary =
+    incomeStreams.length === 0
+      ? 'None'
+      : incomeStreams.length === 1
+        ? `${formatMoney(incomeStreams[0].monthlyAmount)}/mo`
+        : `${incomeStreams.length} streams`;
 
   const hasAccounts = accounts.length > 0;
 
@@ -408,7 +451,7 @@ function AppContent() {
 
             <Figure
               title="Portfolio composition at retirement"
-              caption={`Balances at age ${profile.retirementAge} by tax treatment and by account.`}
+              caption={`Balances at age ${Math.max(profile.retirementAge, profile.currentAge)} by tax treatment and by account, in the future dollars of that year.`}
             >
               <ChartComposition accounts={shown.accounts} result={accumulation} />
             </Figure>
@@ -419,7 +462,7 @@ function AppContent() {
           <>
             <Figure
               title="Account growth"
-              caption={`Projected balance of each account from age ${profile.currentAge} to ${profile.retirementAge}, in the dollars of each year.`}
+              caption={`Projected balance of each account from age ${profile.currentAge} to ${Math.max(profile.retirementAge, profile.currentAge)}, in the future dollars of each year.`}
             >
               <ChartAccumulation accounts={shown.accounts} result={accumulation} />
             </Figure>
@@ -441,21 +484,21 @@ function AppContent() {
           <>
             <Figure
               title="Portfolio drawdown"
-              caption={`Remaining balance of each account from age ${profile.retirementAge} to ${profile.lifeExpectancy}, after that year's withdrawals.`}
+              caption={`Remaining balance of each account from age ${Math.max(profile.retirementAge, profile.currentAge)} through ${profile.lifeExpectancy} at the end of each year, after that year's withdrawals and growth, in the future dollars of each year.`}
             >
               <ChartDrawdown accounts={shown.accounts} result={retirement} />
             </Figure>
 
             <Figure
               title="Annual retirement income"
-              caption="Gross income by source each year, with the tax paid and what remains after it."
+              caption="Gross income by source each year, with the tax paid and what remains after it, in the future dollars of each year."
             >
               <ChartIncome result={retirement} incomeStreams={incomeStreams} />
             </Figure>
 
             <Figure
               title="Tax burden over time"
-              caption="Tax paid each year of retirement, and the effective rate on that year's income."
+              caption="Tax paid each year of retirement, in the future dollars of each year, and the effective rate on that year's income."
             >
               <ChartTax result={retirement} />
             </Figure>
@@ -570,6 +613,15 @@ function AppContent() {
         </p>
       </Modal>
 
+      <Modal
+        open={storageFailure !== null}
+        title="Couldn't save your plan"
+        onClose={dismissStorageFailure}
+        actions={<button onClick={dismissStorageFailure} className="btn btn-primary">OK</button>}
+      >
+        <p className="text-ink">{shownStorageFailure}</p>
+      </Modal>
+
       <div className="grid grid-cols-1 lg:grid-cols-[22rem_minmax(0,1fr)] xl:grid-cols-[24rem_minmax(0,1fr)] gap-6 lg:gap-10 items-start">
         {/* Inputs: one glass panel floating over the page */}
         <aside className="glass rounded-[20px] p-1.5" aria-label="Plan inputs">
@@ -602,7 +654,7 @@ function AppContent() {
 
           <SidebarSection
             title="Income streams"
-            summary={totalMonthlyIncome > 0 ? `${formatMoney(totalMonthlyIncome)}/mo` : 'None'}
+            summary={incomeSummary}
             isOpen={expandedSection === 'incomeStreams'}
             onToggle={() => toggleSection('incomeStreams')}
           >
@@ -699,10 +751,9 @@ function AppContent() {
 // Wrapper component that provides the CountryProvider with reset callback
 function App() {
   const handleCountryChange = useCallback((newCountry: CountryCode) => {
-    // Reset accounts, profile and income streams to country-specific
-    // defaults (assumptions carry over), then reload to reinitialize.
-    writeCountryDefaultPlan(newCountry);
-    window.location.reload();
+    // Store the country with its default accounts, profile and income
+    // streams (assumptions carry over), then reload to reinitialize.
+    writePlanAndReload(countryDefaultPlanEntries(newCountry));
   }, []);
 
   return (

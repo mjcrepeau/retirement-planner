@@ -7,12 +7,19 @@ import {
   Assumptions,
   IncomeStream,
 } from '../types';
-import { STANDARD_DEDUCTION_MFJ, STANDARD_DEDUCTION_SINGLE } from '../utils/constants';
+import {
+  SHORTFALL_TOLERANCE,
+  STANDARD_DEDUCTION_MFJ,
+  STANDARD_DEDUCTION_SINGLE,
+  TAX_DATA_YEAR,
+  currentCalendarYear,
+} from '../utils/constants';
 import { useCountry } from '../contexts/CountryContext';
 import { presentValue } from '../utils/export/realDollars';
 import { formatCompactCurrency, formatCurrency as formatCurrencyWithCode } from '../utils/format';
-import { birthYearFromAge } from '../utils/withdrawalDefaults';
-import { sortedSpendingSteps, spendingAtAge, spendsAmount } from '../utils/spending';
+import { effectiveRetirementAge } from '../utils/projections';
+import { isCouplePlan, isSpouseAccount } from '../utils/couple';
+import { activeSpendingSteps, spendingAtAge, spendsAmount } from '../utils/spending';
 import { RetirementTimeline, type TimelineEvent } from './RetirementTimeline';
 import { Collapse } from './Collapse';
 import { useTap } from '../hooks/useTap';
@@ -88,6 +95,7 @@ export function SummaryCards({
 }: SummaryCardsProps) {
   const { country, config: countryConfig } = useCountry();
   const isCanada = country === 'CA';
+  const couple = isCouplePlan(profile, country);
   const currency = isCanada ? 'CAD' : 'USD';
   const formatCurrency = (value: number) => formatCurrencyWithCode(value, currency);
   const [openTile, setOpenTile] = useState<string | null>(null);
@@ -177,9 +185,15 @@ export function SummaryCards({
     yearlyWithdrawals,
   } = retirementResult;
 
-  // Validate age configuration
-  const hasInvalidAges = profile.lifeExpectancy <= profile.retirementAge ||
-    profile.retirementAge <= profile.currentAge;
+  // A retirement age at or before today's age means the plan is already
+  // retired: the engine starts the retirement phase today.
+  const retireAge = effectiveRetirementAge(profile);
+  const alreadyRetired = profile.retirementAge <= profile.currentAge;
+  const portfolioPhrase = alreadyRetired ? 'portfolio today' : 'portfolio at retirement';
+  const firstYearPhrase = alreadyRetired ? 'this year' : 'in your first year of retirement';
+
+  // The plan needs at least one year after retirement starts.
+  const hasInvalidAges = profile.lifeExpectancy <= retireAge;
 
   // The simulation runs through the life-expectancy year, so the portfolio can
   // run out early, run out in that final year, or never run out.
@@ -193,8 +207,11 @@ export function SummaryCards({
     ? STANDARD_DEDUCTION_MFJ
     : STANDARD_DEDUCTION_SINGLE;
 
-  const yearsToRetirement = Math.max(0, profile.retirementAge - profile.currentAge);
-  const retirementYears = Math.max(0, profile.lifeExpectancy - profile.retirementAge);
+  const yearsToRetirement = retireAge - profile.currentAge;
+  // The simulation covers every age from retirement through life
+  // expectancy, both included.
+  const retirementYears = Math.max(0, profile.lifeExpectancy - retireAge + 1);
+  const retirementYearsText = `${retirementYears} ${retirementYears === 1 ? 'year' : 'years'}`;
 
   // Deflate nominal future-dollar values to today's purchasing power.
   // The model runs in nominal dollars (returns compound at the nominal rate,
@@ -204,7 +221,7 @@ export function SummaryCards({
   const totalAtRetirementReal = presentValue(totalAtRetirement, yearsToRetirement, inflationRate);
   const sustainableMonthlyWithdrawalReal = presentValue(sustainableMonthlyWithdrawal, yearsToRetirement, inflationRate);
   const sustainableAnnualWithdrawalReal = presentValue(sustainableAnnualWithdrawal, yearsToRetirement, inflationRate);
-  // Lifetime taxes: deflate each year's nominal tax to today's dollars, then sum.
+  // Taxes in retirement: deflate each year's nominal tax to today's dollars, then sum.
   // Using a single deflator on the nominal total would understate (older years
   // weigh less than younger ones); per-year is the correct present-value sum.
   const lifetimeTaxesReal = yearlyWithdrawals.reduce(
@@ -243,9 +260,10 @@ export function SummaryCards({
     0
   );
 
-  const avgAnnualPenalty = yearlyWithdrawals.length > 0
-    ? lifetimePenalties / yearlyWithdrawals.length
-    : 0;
+  // Averaged over the years that had a penalty, not every retirement year.
+  const penaltyYears = yearlyWithdrawals.filter(y => y.totalPenalties > 0).length;
+  const penaltyYearsText = penaltyYears === 1 ? 'the 1 year' : `the ${penaltyYears} years`;
+  const avgAnnualPenalty = penaltyYears > 0 ? lifetimePenalties / penaltyYears : 0;
 
   // "≈ $X today" note. Omitted when nominal and real round to the same value
   // (already retired, zero inflation), so figures don't repeat themselves.
@@ -269,8 +287,11 @@ export function SummaryCards({
   // "Amount I'll spend" mode: the withdrawal figures become after-tax
   // spending, and the headline is compared with the portfolio needed.
   const amountMode = spendsAmount(assumptions);
-  const spendingToday = spendingAtAge(assumptions, profile.retirementAge);
-  const spendingSteps = sortedSpendingSteps(assumptions.spendingSteps);
+  // The engine's rule: changes dated at or before the plan's retirement age
+  // are ignored. The first year's spending already includes any change in
+  // effect by then (an already-retired plan), so only later ones are listed.
+  const spendingToday = spendingAtAge(assumptions, retireAge, profile.retirementAge);
+  const spendingSteps = activeSpendingSteps(assumptions, retireAge);
   const firstYear = yearlyWithdrawals[0];
   const showNeeded = amountMode && requiredPortfolio !== null;
   const neededReal = presentValue(requiredPortfolio ?? 0, yearsToRetirement, inflationRate);
@@ -285,13 +306,14 @@ export function SummaryCards({
     <>
       <p>
         {formatCurrency(spendingToday)} a year in today's dollars, after tax, rising with{' '}
-        {formatPercent(assumptions.inflationRate)} inflation to {formatCurrency(sustainableAnnualWithdrawal)} in
-        your first year of retirement.
+        {formatPercent(assumptions.inflationRate)} inflation to {formatCurrency(sustainableAnnualWithdrawal)}{' '}
+        {firstYearPhrase}.
       </p>
       {firstYear && firstYear.totalTax > 0 && (
         <p>
           To spend that, the first year withdraws {formatCurrency(firstYear.totalWithdrawal)} and pays{' '}
-          {formatCurrency(firstYear.totalTax)} in tax, with income streams and benefits covering the rest.
+          {formatCurrency(firstYear.totalTax)} in tax
+          {firstYear.grossIncome > firstYear.totalWithdrawal ? ', with income streams and benefits covering the rest.' : '.'}
         </p>
       )}
       {spendingSteps.length > 0 && (
@@ -306,58 +328,60 @@ export function SummaryCards({
     </>
   );
 
+  // The tiles' note says which kind of spending it is: pre-tax in the "% of
+  // portfolio" mode, after tax in the amount mode.
+  const spendingNote = (nominal: number, real: number) => {
+    const kind = amountMode ? 'After tax' : 'Pre-tax';
+    const today = todayNote(nominal, real);
+    return today ? `${kind}, ${today}` : kind;
+  };
+  const firstYearIncome = firstYear ? Math.max(0, firstYear.grossIncome - firstYear.totalWithdrawal) : 0;
+  const rateDetails = (
+    <>
+      <p>
+        Spending {firstYearPhrase} is {formatPercent(assumptions.safeWithdrawalRate)} of your{' '}
+        {formatCurrency(totalAtRetirement)} {portfolioPhrase}, before tax. Each year it rises with{' '}
+        {formatPercent(assumptions.inflationRate)} inflation, so its buying power stays roughly constant: about{' '}
+        {formatCurrency(sustainableAnnualWithdrawalReal)} a year in today's dollars.
+      </p>
+      <p>
+        Income streams and benefits count toward this amount: they reduce what is withdrawn rather than being
+        added on top. Taxes come out of it too, so what is left to spend after tax is less.
+      </p>
+      {firstYear && (
+        <p>
+          In the first year, {formatCurrency(firstYear.totalWithdrawal)} comes from your accounts
+          {firstYearIncome > 0 && <> and {formatCurrency(firstYearIncome)} from income streams and benefits</>}, and{' '}
+          {formatCurrency(firstYear.totalTax)} goes to tax.
+        </p>
+      )}
+    </>
+  );
+
   const tiles: Tile[] = [
-    amountMode ? {
+    {
       id: 'monthly',
       label: 'Monthly spending',
       fullValue: formatCurrency(sustainableMonthlyWithdrawal),
       value: formatCompactCurrency(sustainableMonthlyWithdrawal),
-      note: todayNote(sustainableMonthlyWithdrawal, sustainableMonthlyWithdrawalReal),
-      formula: `${formatCurrency(sustainableAnnualWithdrawal)} ÷ 12 = ${formatCurrency(sustainableMonthlyWithdrawal)}, after tax`,
-      details: spendingDetails,
-    } : {
-      id: 'monthly',
-      label: 'Monthly withdrawal',
-      fullValue: formatCurrency(sustainableMonthlyWithdrawal),
-      value: formatCompactCurrency(sustainableMonthlyWithdrawal),
-      note: todayNote(sustainableMonthlyWithdrawal, sustainableMonthlyWithdrawalReal),
-      formula: `${formatCurrency(totalAtRetirement)} × ${formatPercent(assumptions.safeWithdrawalRate)} ÷ 12 = ${formatCurrency(sustainableMonthlyWithdrawal)}`,
-      details: (
-        <>
-          <p>
-            Based on the {formatPercent(assumptions.safeWithdrawalRate)} safe withdrawal rate applied to your{' '}
-            {formatCurrency(totalAtRetirement)} portfolio at retirement.
-          </p>
-          <p>
-            Actual withdrawals are adjusted for {formatPercent(assumptions.inflationRate)} annual inflation. In
-            today's dollars that's {formatCurrency(sustainableMonthlyWithdrawalReal)} a month, roughly constant year
-            over year.
-          </p>
-        </>
-      ),
+      note: spendingNote(sustainableMonthlyWithdrawal, sustainableMonthlyWithdrawalReal),
+      formula: amountMode
+        ? `${formatCurrency(sustainableAnnualWithdrawal)} ÷ 12 = ${formatCurrency(sustainableMonthlyWithdrawal)}, after tax`
+        : `Spending = ${formatCurrency(totalAtRetirement)} ${portfolioPhrase} × ${formatPercent(assumptions.safeWithdrawalRate)} ÷ 12 = ${formatCurrency(sustainableMonthlyWithdrawal)}, pre-tax`,
+      details: amountMode ? spendingDetails : rateDetails,
     },
-    amountMode ? {
+    {
       id: 'annual',
       label: 'Annual spending',
       fullValue: formatCurrency(sustainableAnnualWithdrawal),
       value: formatCompactCurrency(sustainableAnnualWithdrawal),
-      note: todayNote(sustainableAnnualWithdrawal, sustainableAnnualWithdrawalReal),
-      formula: `${formatCurrency(spendingToday)} today × ${formatPercent(assumptions.inflationRate)} inflation over ${yearsToRetirement} years = ${formatCurrency(sustainableAnnualWithdrawal)}, after tax`,
-      details: spendingDetails,
-    } : {
-      id: 'annual',
-      label: 'Annual withdrawal',
-      fullValue: formatCurrency(sustainableAnnualWithdrawal),
-      value: formatCompactCurrency(sustainableAnnualWithdrawal),
-      note: todayNote(sustainableAnnualWithdrawal, sustainableAnnualWithdrawalReal),
-      formula: `${formatCurrency(totalAtRetirement)} × ${formatPercent(assumptions.safeWithdrawalRate)} = ${formatCurrency(sustainableAnnualWithdrawal)}`,
-      details: (
-        <p>
-          This is your first-year withdrawal. Each year it increases by the inflation rate (
-          {formatPercent(assumptions.inflationRate)}), so its buying power stays roughly constant: about{' '}
-          {formatCurrency(sustainableAnnualWithdrawalReal)} in today's dollars.
-        </p>
-      ),
+      note: spendingNote(sustainableAnnualWithdrawal, sustainableAnnualWithdrawalReal),
+      formula: amountMode
+        ? yearsToRetirement > 0
+          ? `${formatCurrency(spendingToday)} today × (1 + ${formatPercent(assumptions.inflationRate)})^${yearsToRetirement} = ${formatCurrency(sustainableAnnualWithdrawal)}, after tax`
+          : `${formatCurrency(sustainableAnnualWithdrawal)} a year, after tax`
+        : `Spending = ${formatCurrency(totalAtRetirement)} ${portfolioPhrase} × ${formatPercent(assumptions.safeWithdrawalRate)} = ${formatCurrency(sustainableAnnualWithdrawal)}, pre-tax`,
+      details: amountMode ? spendingDetails : rateDetails,
     },
     {
       id: 'longevity',
@@ -369,14 +393,14 @@ export function SummaryCards({
         ? `Runs out ${yearsShortText} early`
         : depletesAtEnd
           ? 'Runs out in the final year'
-          : 'Never runs out',
+          : `Lasts past ${profile.lifeExpectancy}`,
       noteClassName: depletesEarly ? 'text-bad' : depletesAtEnd ? 'text-warn' : undefined,
-      formula: 'Simulated year by year until the balance reaches $0',
+      formula: `Simulated year by year: the first age at which the portfolio can't cover that year's spending (short by more than ${formatCurrency(SHORTFALL_TOLERANCE)})`,
       details: (
         <>
           <p>
-            Simulation runs from age {profile.retirementAge} to {profile.lifeExpectancy} ({retirementYears} years),
-            assuming a {formatPercent(assumptions.retirementReturnRate)} annual return during retirement.
+            Simulation runs from age {retireAge} through {profile.lifeExpectancy} ({retirementYearsText}),
+            with every account earning the {formatPercent(assumptions.retirementReturnRate)} Return in retirement.
           </p>
           {depletesEarly ? (
             <p className="text-bad">
@@ -397,23 +421,23 @@ export function SummaryCards({
     },
     {
       id: 'taxes',
-      label: 'Lifetime taxes',
+      label: 'Taxes in retirement',
       fullValue: formatCurrency(lifetimeTaxesPaid),
       value: formatCompactCurrency(lifetimeTaxesPaid),
       valueClassName: 'text-tax',
-      note: todayNote(lifetimeTaxesPaid, lifetimeTaxesReal) ?? 'Paid in retirement',
+      note: todayNote(lifetimeTaxesPaid, lifetimeTaxesReal),
       formula: isCanada
         ? 'Federal + provincial taxes + early withdrawal penalties, summed over every retirement year'
         : 'Federal + state taxes + early withdrawal penalties, summed over every retirement year',
       details: (
         <>
-          <p>Over {retirementYears} years of retirement:</p>
+          <p>Over {retirementYearsText} of retirement:</p>
           <ul className="space-y-0.5 pl-3">
             <li>Federal taxes: {formatCurrency(lifetimeFederalTax)}</li>
             <li>{isCanada ? 'Provincial' : 'State'} taxes: {formatCurrency(lifetimeStateTax)}</li>
             {lifetimePenalties > 0 && <li>Early withdrawal penalties: {formatCurrency(lifetimePenalties)}</li>}
           </ul>
-          <p>Lifetime effective tax rate: {formatPercent(avgEffectiveTaxRate)}</p>
+          <p>Effective tax rate in retirement: {formatPercent(avgEffectiveTaxRate)}</p>
           {todayNote(lifetimeTaxesPaid, lifetimeTaxesReal) && (
             <p>
               In today's dollars (deflated year by year): federal {formatCurrency(lifetimeFederalTaxReal)},{' '}
@@ -423,8 +447,9 @@ export function SummaryCards({
           )}
           {!isCanada && (
             <p>
-              Standard deduction: {formatCurrency(standardDeduction)} (
-              {profile.filingStatus === 'married_filing_jointly' ? 'married filing jointly' : 'single'})
+              Standard deduction: {formatCurrency(standardDeduction)} in {TAX_DATA_YEAR} (
+              {profile.filingStatus === 'married_filing_jointly' ? 'married filing jointly' : 'single'}), indexed
+              with inflation in later years
             </p>
           )}
         </>
@@ -437,15 +462,19 @@ export function SummaryCards({
           fullValue: formatCurrency(lifetimePenalties),
           value: formatCompactCurrency(lifetimePenalties),
           valueClassName: 'text-bad',
-          note: `Avg ${formatCompactCurrency(avgAnnualPenalty)} a year`,
+          note: penaltyYears === 1
+            ? 'In 1 year'
+            : `Avg ${formatCompactCurrency(avgAnnualPenalty)} a year in ${penaltyYearsText} with a penalty`,
           formula: 'Sum of all early withdrawal penalties across retirement years',
           details: (
             <>
               <p>Penalties on withdrawals from traditional accounts before age 59½.</p>
               <ul className="space-y-0.5 pl-3">
                 <li>Total penalties: {formatCurrency(lifetimePenalties)}</li>
-                <li>Average per year: {formatCurrency(avgAnnualPenalty)}</li>
-                <li>Years with penalties: {yearlyWithdrawals.filter(y => y.totalPenalties > 0).length}</li>
+                <li>Years with a penalty: {penaltyYears}</li>
+                {penaltyYears > 1 && (
+                  <li>Average a year in {penaltyYearsText} with a penalty: {formatCurrency(avgAnnualPenalty)}</li>
+                )}
               </ul>
               <p>Delaying retirement or drawing from penalty-free accounts first would reduce these costs.</p>
             </>
@@ -468,14 +497,14 @@ export function SummaryCards({
   // required minimum withdrawals begin if any traditional account exists.
   const events: TimelineEvent[] = incomeStreams.map(s => ({ age: s.startAge, label: s.name }));
   if (isCanada && (profile.socialSecurityBenefit ?? 0) > 0) {
-    events.push({ age: profile.socialSecurityStartAge ?? 65, label: 'CPP' });
+    events.push({ age: profile.socialSecurityStartAge || 65, label: 'CPP' });
   }
   if (isCanada && (profile.secondaryBenefitAmount ?? 0) > 0) {
-    events.push({ age: profile.secondaryBenefitStartAge ?? 65, label: 'OAS' });
+    events.push({ age: profile.secondaryBenefitStartAge || 65, label: 'OAS' });
   }
   if (accounts.some(a => countryConfig.isTraditionalAccount(a.type))) {
     events.push({
-      age: countryConfig.getRMDStartAge(birthYearFromAge(profile.currentAge)),
+      age: countryConfig.getRMDStartAge(currentCalendarYear() - profile.currentAge),
       label: isCanada ? 'RRIF minimums begin' : 'RMDs begin',
     });
   }
@@ -484,13 +513,13 @@ export function SummaryCards({
   const endingByAge = new Map<number, Account[]>();
   accounts.forEach(account => {
     const age = account.contributionEndAge;
-    if (age === undefined || age <= profile.currentAge || age >= profile.retirementAge) return;
+    if (age === undefined || age <= profile.currentAge || age >= retireAge) return;
     endingByAge.set(age, [...(endingByAge.get(age) ?? []), account]);
   });
   endingByAge.forEach((ending, age) => {
     events.push({
       age,
-      label: ending.every(a => a.spouse) ? 'Spouse stops contributing' : 'Contributions end',
+      label: ending.every(a => isSpouseAccount(a, couple)) ? 'Spouse stops contributing' : 'Contributions end',
     });
   });
 
@@ -500,17 +529,18 @@ export function SummaryCards({
     <div className="space-y-7">
       {hasInvalidAges && (
         <Callout tone="warn" title="Check your ages">
-          Current age ({profile.currentAge}) should be less than retirement age ({profile.retirementAge}), which
-          should be less than life expectancy ({profile.lifeExpectancy}).
+          Life expectancy ({profile.lifeExpectancy}) should be later than{' '}
+          {alreadyRetired ? `your current age (${profile.currentAge})` : `retirement age (${profile.retirementAge})`},
+          so the plan has years of retirement to simulate.
         </Callout>
       )}
 
       {/* At retirement: the headline figure, typeset in full on the page */}
-      <section aria-label="At retirement">
+      <section aria-label={alreadyRetired ? 'Today' : 'At retirement'}>
         <div className="flex flex-wrap items-baseline justify-between gap-x-6 gap-y-1">
           <div className="min-w-0">
             <p className="type-label">
-              Portfolio at retirement, age {profile.retirementAge}
+              {alreadyRetired ? 'Portfolio today' : 'Portfolio at retirement'}, age {retireAge}
             </p>
             <p className="type-display text-ink mt-2.5">
               {formatCurrency(totalAtRetirement)}
@@ -563,7 +593,13 @@ export function SummaryCards({
 
         <Collapse open={heroOpen} id={heroDetailsId}>
           <div className="pt-3 max-w-[64ch]">
-            <Derivation formula={`Sum of all account balances after ${yearsToRetirement} years of growth`}>
+            <Derivation
+              formula={
+                alreadyRetired
+                  ? 'Sum of all account balances today'
+                  : `Sum of all account balances after ${yearsToRetirement} ${yearsToRetirement === 1 ? 'year' : 'years'} of growth`
+              }
+            >
               <ul className="space-y-0.5">
                 {groups.map(g => (
                   <li key={g.id}>
@@ -571,10 +607,12 @@ export function SummaryCards({
                   </li>
                 ))}
               </ul>
-              <p>
-                In today's dollars: {formatCurrency(totalAtRetirementReal)}, deflated at {formatPercent(inflationRate)}{' '}
-                inflation over {yearsToRetirement} years.
-              </p>
+              {showReal && (
+                <p>
+                  In today's dollars: {formatCurrency(totalAtRetirementReal)}, deflated at {formatPercent(inflationRate)}{' '}
+                  inflation over {yearsToRetirement} {yearsToRetirement === 1 ? 'year' : 'years'}.
+                </p>
+              )}
               {showNeeded && (
                 <p>
                   Needed: the smallest portfolio, with the same mix of accounts, whose withdrawals cover your
@@ -665,7 +703,7 @@ export function SummaryCards({
 
       <RetirementTimeline
         currentAge={profile.currentAge}
-        retirementAge={profile.retirementAge}
+        retirementAge={retireAge}
         lifeExpectancy={profile.lifeExpectancy}
         depletionAge={depletesEarly ? portfolioDepletionAge! : undefined}
         events={events}
@@ -674,8 +712,10 @@ export function SummaryCards({
       {depletesEarly && (
         <Callout tone="bad" title="Your portfolio runs out early">
           It's projected to run out at age {portfolioDepletionAge}, {yearsShortText} before your planned life
-          expectancy. Saving more, lowering the withdrawal rate, or retiring later would
-          extend it.
+          expectancy.{' '}
+          {alreadyRetired
+            ? `${amountMode ? 'Spending less' : 'Lowering the withdrawal rate'} would extend it.`
+            : `Saving more, ${amountMode ? 'spending less' : 'lowering the withdrawal rate'}, or retiring later would extend it.`}
         </Callout>
       )}
     </div>

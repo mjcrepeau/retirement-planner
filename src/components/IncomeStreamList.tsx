@@ -3,6 +3,7 @@ import { Collapse } from './Collapse';
 import { IncomeStream, getIncomeTaxTreatmentLabel } from '../types';
 import { IncomeStreamForm } from './IncomeStreamForm';
 import { CHART_COLORS } from '../utils/constants';
+import { useCountry } from '../contexts/CountryContext';
 
 interface IncomeStreamListProps {
   incomeStreams: IncomeStream[];
@@ -29,6 +30,7 @@ function getTaxTreatmentColor(treatment: IncomeStream['taxTreatment']): string {
 }
 
 export function IncomeStreamList({ incomeStreams, onAdd, onUpdate, onDelete }: IncomeStreamListProps) {
+  const { country } = useCountry();
   const [showForm, setShowForm] = useState(false);
   const [editingStream, setEditingStream] = useState<IncomeStream | undefined>();
 
@@ -49,6 +51,13 @@ export function IncomeStreamList({ incomeStreams, onAdd, onUpdate, onDelete }: I
   const handleAdd = () => {
     setEditingStream(undefined);
     setShowForm(true);
+  };
+
+  // Deleting what the open form is editing closes the form: saving it
+  // afterwards would update nothing.
+  const handleDelete = (id: string) => {
+    if (editingStream?.id === id) setShowForm(false);
+    onDelete(id);
   };
 
   // The form keeps its stream while it animates closed, so it is only
@@ -77,7 +86,9 @@ export function IncomeStreamList({ incomeStreams, onAdd, onUpdate, onDelete }: I
 
       {incomeStreams.length === 0 && !showForm ? (
         <p className="text-ink-2 text-sm py-3">
-          Add Social Security, pensions, or other income you expect in retirement.
+          {country === 'CA'
+            ? 'Add a spouse’s CPP or OAS, pensions, or other income you expect in retirement.'
+            : 'Add Social Security, pensions, or other income you expect in retirement.'}
         </p>
       ) : (
         <ul>
@@ -94,7 +105,9 @@ export function IncomeStreamList({ incomeStreams, onAdd, onUpdate, onDelete }: I
               <div className="min-w-0">
                 <div className="text-sm font-medium text-ink truncate">{stream.name}</div>
                 <div className="text-caption text-ink-2 truncate">
-                  {getIncomeTaxTreatmentLabel(stream.taxTreatment)}, age {stream.startAge}{stream.endAge ? `–${stream.endAge}` : '+'}
+                  {country === 'CA' && stream.taxTreatment === 'social_security'
+                    ? 'US Social Security'
+                    : getIncomeTaxTreatmentLabel(stream.taxTreatment)}, age {stream.startAge}{stream.endAge ? `–${stream.endAge}` : '+'}
                 </div>
               </div>
               <div className="text-right">
@@ -113,7 +126,7 @@ export function IncomeStreamList({ incomeStreams, onAdd, onUpdate, onDelete }: I
                   </svg>
                 </button>
                 <button
-                  onClick={() => onDelete(stream.id)}
+                  onClick={() => handleDelete(stream.id)}
                   className="icon-btn w-7 h-7 hover:text-bad"
                   title="Delete"
                   aria-label={`Delete ${stream.name}`}
@@ -128,7 +141,7 @@ export function IncomeStreamList({ incomeStreams, onAdd, onUpdate, onDelete }: I
 
           {incomeStreams.length > 0 && (
             <li className="flex justify-between items-baseline pt-2.5">
-              <span className="text-sm font-medium text-ink-2">Total</span>
+              <span className="text-sm font-medium text-ink-2">Total when all are paying</span>
               <span className="num text-sm font-semibold text-ink mr-[3.75rem]">
                 {formatCurrency(totalMonthly)}/mo
               </span>

@@ -1,6 +1,12 @@
 import type { CountryConfig, AccountTypeConfig, Region, AccountGroup, PenaltyInfo } from '../index';
 import type { Profile } from '../../types';
-import { calculateTotalFederalTax, getStandardDeduction, getLowBracketFillTarget, calculateTaxableSocialSecurity } from './taxes';
+import {
+  calculateTotalFederalTax,
+  calculateNetInvestmentIncomeTax,
+  getStandardDeduction,
+  getLowBracketFillTarget,
+  calculateTaxableSocialSecurity,
+} from './taxes';
 import { calculateSocialSecurityBenefits } from './benefits';
 import { calculateRMD } from './withdrawals';
 import { US_STATES, getRMDStartAge } from './constants';
@@ -67,7 +73,7 @@ const USA_ACCOUNT_GROUPS: AccountGroup[] = [
     label: 'Taxable Accounts',
     color: CHART_COLORS.taxable,
     accountTypes: ['taxable'],
-    description: 'Taxed on dividends and capital gains',
+    description: 'Capital gains taxed when withdrawn',
   },
   {
     id: 'hsa',
@@ -89,13 +95,20 @@ export const USConfig: CountryConfig = {
     ordinaryIncome: number,
     capitalGains: number,
     profile: Profile,
-    indexFactor: number = 1
+    indexFactor: number = 1,
+    taxableBenefitIncome: number = 0
   ): { federalTax: number; regionalTax: number; taxableIncome: number } => {
     const filingStatus = profile.filingStatus;
-    const federalTax = calculateTotalFederalTax(ordinaryIncome, capitalGains, filingStatus, indexFactor);
+    // Regular income tax plus the 3.8% Net Investment Income Tax on gains
+    // once MAGI passes its (unindexed) threshold.
+    const federalTax =
+      calculateTotalFederalTax(ordinaryIncome, capitalGains, filingStatus, indexFactor) +
+      calculateNetInvestmentIncomeTax(capitalGains, ordinaryIncome, filingStatus);
     const standardDeduction = getStandardDeduction(filingStatus) * indexFactor;
+    // The flat state rate applies to income less the standard deduction,
+    // leaving out Social Security, which most states don't tax.
     const regionalTax = calculateStateTax(
-      ordinaryIncome + capitalGains - standardDeduction,
+      Math.max(0, ordinaryIncome - taxableBenefitIncome + capitalGains - standardDeduction),
       profile.stateTaxRate || 0
     );
     // Capital gains are fully includable for US income measurement purposes.

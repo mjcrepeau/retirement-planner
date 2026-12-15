@@ -3,6 +3,7 @@ import { NumberInput } from './NumberInput';
 import { Tooltip } from './Tooltip';
 import { Collapse } from './Collapse';
 import { DEFAULT_RETURN_SPREAD } from '../utils/returnScenarios';
+import { nextSpendingStep, orderSpendingSteps, spendingStepErrors } from '../utils/spending';
 
 interface AssumptionsFormProps {
   assumptions: Assumptions;
@@ -51,15 +52,13 @@ export function AssumptionsForm({
     });
   };
 
-  const setSteps = (next: SpendingStep[]) => onChange({ ...assumptions, spendingSteps: next });
+  // The list is kept in age order, so it reads as the timeline it is.
+  const setSteps = (next: SpendingStep[]) =>
+    onChange({ ...assumptions, spendingSteps: orderSpendingSteps(next) });
+  const stepErrors = spendingStepErrors(steps, retirementAge);
 
   const addStep = () => {
-    // A new change starts ten years after the last one (or retirement), at
-    // 80% of the spending before it: the usual shape of a step down.
-    const last = steps[steps.length - 1];
-    const fromAge = (last?.fromAge ?? retirementAge) + 10;
-    const before = last?.annualSpending ?? assumptions.annualSpending ?? 0;
-    setSteps([...steps, { fromAge, annualSpending: roundToThousand(before * 0.8) }]);
+    setSteps([...steps, nextSpendingStep(steps, assumptions.annualSpending ?? 0, retirementAge)]);
   };
 
   return (
@@ -86,7 +85,7 @@ export function AssumptionsForm({
         <div>
           <label className="field-label">
             Return in retirement (%)
-            <Tooltip text="Expected annual return during retirement (typically more conservative)" />
+            <Tooltip text="Yearly return on every account from retirement on, in place of each account's expected return (typically more conservative)." />
           </label>
           <NumberInput
             value={assumptions.retirementReturnRate}
@@ -98,13 +97,13 @@ export function AssumptionsForm({
             defaultValue={0.05}
             className="field"
           />
-          <p className="field-hint">Conservative assumption: 5%</p>
+          <p className="field-hint">Conservative assumption: 5%. Every account earns this from retirement; each account’s expected return applies until then.</p>
         </div>
 
         <div>
           <h4 className="text-ui font-semibold text-ink mb-2.5">
             Return scenarios
-            <Tooltip text="The Returns switch above the results shifts every account's return and the retirement return by these amounts, to see the plan with weaker or stronger markets." />
+            <Tooltip text="The Returns switch above the results shifts every account's expected return and the Return in retirement by these amounts, to see the plan with weaker or stronger markets." />
           </h4>
           <div className="grid grid-cols-2 gap-3 items-end">
             <div>
@@ -194,9 +193,10 @@ export function AssumptionsForm({
                             onChange={(val) =>
                               setSteps(steps.map((s, i) => (i === index ? { ...s, fromAge: val } : s)))
                             }
-                            min={18}
+                            min={Math.min(120, retirementAge + 1)}
                             max={120}
                             defaultValue={step.fromAge}
+                            invalid={!!stepErrors[index]}
                             ariaLabel={`Spending change ${index + 1}: from age`}
                             className="field"
                           />
@@ -221,6 +221,9 @@ export function AssumptionsForm({
                               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.8} d="M6 18L18 6M6 6l12 12" />
                             </svg>
                           </button>
+                          {stepErrors[index] && (
+                            <p className="field-error col-span-3">{stepErrors[index]}</p>
+                          )}
                         </li>
                       ))}
                     </ul>
@@ -240,7 +243,7 @@ export function AssumptionsForm({
             <div>
               <label className="field-label">
                 Safe withdrawal rate (%)
-                <Tooltip text="Percentage of portfolio to withdraw annually in retirement" />
+                <Tooltip text="Share of the portfolio at retirement to spend in the first year of retirement, before tax. It then rises with inflation." />
               </label>
               <NumberInput
                 value={assumptions.safeWithdrawalRate}
@@ -252,7 +255,7 @@ export function AssumptionsForm({
                 defaultValue={0.04}
                 className="field"
               />
-              <p className="field-hint">Traditional rule: 4%. Spending is this share of the portfolio at retirement, before tax.</p>
+              <p className="field-hint">Traditional rule: 4%. This is total spending before tax: income streams and benefits count toward it and reduce withdrawals, and taxes come out of it.</p>
             </div>
           </Collapse>
         </div>

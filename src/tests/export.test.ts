@@ -14,14 +14,21 @@ import { calculateWithdrawals } from '../utils/withdrawals';
 import { inflationFactor, presentValue } from '../utils/export/realDollars';
 import { csvFilename, toCsv } from '../utils/export/csv';
 import {
+  accumulationYearFlows,
   buildAccountsTable,
   buildAccumulationTable,
   buildExportMeta,
   buildWithdrawalTable,
+  governmentBenefitsLabel,
+  minimumWithdrawalLabel,
+  returnScenarioNote,
+  taxTreatmentLegend,
 } from '../utils/export/tables';
 import {
+  MAX_SCENARIO_BYTES,
   SCENARIO_SCHEMA_VERSION,
   buildScenario,
+  checkScenarioFileSize,
   parseScenario,
   scenarioFilename,
 } from '../utils/export/scenario';
@@ -29,6 +36,14 @@ import type { ExportTable } from '../utils/export/types';
 import { formatCompactCurrency } from '../utils/format';
 import { getCountryDefaultPlan } from '../utils/defaultPlan';
 import { applyReturnScenario } from '../utils/returnScenarios';
+import { withEmployerSubAccounts } from '../utils/employerSubAccounts';
+import { writeStorageEntries, type StorageLike } from '../utils/storageWrite';
+import { pinCurrentYear } from '../utils/constants';
+
+// Results depend on the calendar year (tax tables are indexed from their own
+// year, birth years are estimated from it), so pin it rather than read the
+// clock, as calculations.test.ts does.
+pinCurrentYear(2026);
 
 // Test utilities
 let passedTests = 0;
@@ -207,6 +222,28 @@ function testCsvEscaping(): void {
     'Formula-leading account names are neutralized with an apostrophe'
   );
 
+  // A leading '-' starts a formula too, unless the text is just a number.
+  const dashTable: ExportTable = {
+    id: 'test',
+    title: 'Test',
+    columns: [
+      { key: 'name', label: 'Name', type: 'text' },
+      { key: 'amount', label: 'Amount', type: 'currency' },
+    ],
+    rows: [
+      { name: '-2+3+cmd|calc', amount: -1500.5 },
+      { name: '-5', amount: 0 },
+      { name: '- spare cash', amount: 1 },
+    ],
+    meta,
+  };
+  const dashBody = splitCsv(toCsv(dashTable)).body;
+  assertEqual(dashBody[0], "'-2+3+cmd|calc,-1500.5", 'A name starting with "-" is neutralized; a negative number is not');
+  assertEqual(dashBody[1], '-5,0', 'Text that is just a negative number is left as a number');
+  assertEqual(dashBody[2], "'- spare cash,1", 'A dash-led name gets the apostrophe');
+  const deflation = toCsv({ ...dashTable, meta: { ...meta, assumptions: { ...testAssumptions, inflationRate: -0.02 } } });
+  assert(deflation.includes('# Inflation rate,-2.00%'), 'A negative percentage in the metadata is left alone');
+
   // Newlines
   const newlineTable: ExportTable = {
     id: 'test',
@@ -234,7 +271,7 @@ function testCsvStructure(): void {
   const { header, body, metaLines } = splitCsv(csv);
   assertEqual(
     header,
-    'Age,Year,Total Balance,Total Balance (Real),Year Growth,Total Contributions,Total Contributions (Real),Inflation Factor',
+    'Age,Year,Total Balance,Total Balance (Real),Total Contributions,Total Contributions (Real),Investment Growth,Inflation Factor',
     'Header row is the first line, so spreadsheets auto-detect it'
   );
   assertEqual(
@@ -262,6 +299,29 @@ function testCsvStructure(): void {
   );
 }
 
+function testCsvIgnoredSpendingSteps(): void {
+  section('CSV: SPENDING CHANGES THE ENGINE IGNORES ARE NOT LISTED');
+
+  const stepped: Assumptions = {
+    ...testAssumptions,
+    spendingMode: 'amount',
+    annualSpending: 80000,
+    spendingSteps: [
+      { fromAge: 80, annualSpending: 60000 },
+      { fromAge: 65, annualSpending: 0 },
+    ],
+  };
+  const table = buildAccumulationTable(
+    'summary', testAccounts, accumulation, buildExportMeta(testProfile, stepped, 'US', FIXED_DATE)
+  );
+  const { metaLines } = splitCsv(toCsv(table));
+  assert(metaLines.some(line => line.startsWith('# Spending from age 80')), 'A change after retirement is listed');
+  assert(
+    !metaLines.some(line => line.startsWith('# Spending from age 65')),
+    'A change at the retirement age, which the engine ignores, is not listed'
+  );
+}
+
 function testCsvNumbersAreRaw(): void {
   section('CSV NUMERIC OUTPUT');
 
@@ -285,7 +345,71 @@ function testCsvNumbersAreRaw(): void {
     1,
     'Year 0 total balance matches the starting balances'
   );
-  assertEqual(firstRow[4], '', 'Year 0 growth is blank rather than a bogus zero');
+  const lastRow = body[body.length - 1].split(',');
+  assertEqual(lastRow[6], '', 'The retirement-age row has no growth year, so it is blank rather than a bogus zero');
+}
+
+/** Parse a simple (unquoted) CSV data block into rows keyed by header label. */
+function csvRecords(csv: string): Record<string, string>[] {
+  const { header, body } = splitCsv(csv);
+  const labels = header.split(',');
+  return body.map(line => {
+    const fields = line.split(',');
+    return Object.fromEntries(labels.map((label, index) => [label, fields[index]]));
+  });
+}
+
+function testCsvKeepsRatePrecision(): void {
+  section('CSV PRECISION BY COLUMN TYPE');
+
+  const summary = toCsv(buildAccumulationTable('summary', testAccounts, accumulation, meta));
+  const records = csvRecords(summary);
+  const last = records[records.length - 1];
+  assert(
+    last['Inflation Factor'].split('.')[1]?.length > 2,
+    `Inflation Factor keeps more than 2 decimals (${last['Inflation Factor']})`
+  );
+  let worst = 0;
+  records.forEach(record => {
+    const derived = Number(record['Total Balance']) / Number(record['Inflation Factor']);
+    worst = Math.max(worst, Math.abs(derived - Number(record['Total Balance (Real)'])));
+  });
+  assert(
+    worst < 0.01,
+    `Exported nominal ÷ exported factor reproduces the exported Real column (worst ${worst.toFixed(4)})`
+  );
+  assert(
+    records.every(record => (record['Total Balance'].split('.')[1]?.length ?? 0) <= 2),
+    'Currency columns round to cents'
+  );
+
+  const taxes = csvRecords(
+    toCsv(buildWithdrawalTable('taxes', testAccounts, retirement, testIncomeStreams, meta))
+  );
+  const taxedRow = taxes.find(record => Number(record['Effective Rate']) > 0)!;
+  assertApprox(
+    Number(taxedRow['Effective Rate']),
+    Number(taxedRow['Total Tax']) / Number(taxedRow['Gross Income']),
+    0.000001,
+    'Effective Rate keeps its precision (not rounded to whole percent)'
+  );
+
+  const tiny: ExportTable = {
+    id: 'test',
+    title: 'Test',
+    columns: [
+      { key: 'a', label: 'A', type: 'factor' },
+      { key: 'b', label: 'B', type: 'number' },
+      { key: 'c', label: 'C', type: 'currency' },
+    ],
+    rows: [{ a: 1e-12, b: 1e22, c: -0.001 }],
+    meta,
+  };
+  assertEqual(
+    splitCsv(toCsv(tiny)).body[0],
+    '0,10000000000000000000000,0',
+    'Numbers never use scientific notation and never print -0'
+  );
 }
 
 function testRealColumnsMatchNominal(): void {
@@ -409,6 +533,51 @@ function testFooterTotals(): void {
   );
 }
 
+function testInvestmentGrowth(): void {
+  section('ACCUMULATION INVESTMENT GROWTH');
+
+  const simple: Account[] = [
+    {
+      id: 'acc-simple',
+      name: 'Brokerage',
+      type: 'taxable',
+      balance: 100000,
+      annualContribution: 10000,
+      contributionGrowthRate: 0,
+      returnRate: 0.07,
+    },
+  ];
+  const simpleAccumulation = calculateAccumulation(simple, testProfile, usConfig);
+  const table = buildAccumulationTable('summary', simple, simpleAccumulation, meta);
+  assertApprox(table.rows[0].growth as number, 7000, 0.01, 'Year one grows $7,000 (7% of $100k)');
+  assertApprox(
+    table.rows[1].growth as number,
+    8190,
+    0.01,
+    'Year two grows $8,190 (7% of $117k), not counting the $10k contribution'
+  );
+  assertEqual(table.rows[0].totalContributions, 10000, 'Contributions are the row’s own year');
+
+  // On every row: balance + contributions + growth = next row's balance.
+  const flows = accumulationYearFlows(testAccounts, accumulation);
+  const balances = accumulation.yearlyBalances;
+  let worst = 0;
+  flows.forEach((flow, index) => {
+    if (flow.growth === null) return;
+    worst = Math.max(
+      worst,
+      Math.abs(balances[index].totalBalance + flow.contributions + flow.growth - balances[index + 1].totalBalance)
+    );
+  });
+  assert(worst < 0.001, 'Balance + contributions + growth equals the next row’s balance on every row');
+  assertEqual(flows[flows.length - 1].growth, null, 'The final retirement-age row has no growth');
+
+  // The CSV carries the same numbers.
+  const records = csvRecords(toCsv(table));
+  assertEqual(records[1]['Investment Growth'], '8190', 'The CSV shows the same growth');
+  assertEqual(records[records.length - 1]['Investment Growth'], '', 'The CSV leaves the last growth blank');
+}
+
 function testEmployerMatchColumns(): void {
   section('EMPLOYER MATCH COLUMNS');
 
@@ -488,6 +657,261 @@ function testRegionalTaxLabel(): void {
     'Canadian tax table labels the regional column "Provincial Tax"'
   );
   assertEqual(caMeta.currency, 'CAD', 'Canadian exports are denominated in CAD');
+}
+
+function testCountryWording(): void {
+  section('COUNTRY WORDING IN TABLES');
+
+  const usLabels = (id: 'income' | 'withdrawals') =>
+    buildWithdrawalTable(id, testAccounts, retirement, testIncomeStreams, meta).columns.map(c => c.label);
+  assert(usLabels('withdrawals').includes('RMD'), 'US withdrawals table has an RMD column');
+  assert(
+    usLabels('income').includes('Income Streams & Benefits'),
+    'The income column is "Income Streams & Benefits"'
+  );
+  assert(!usLabels('income').includes('Retirement Income'), 'The old "Retirement Income" label is gone');
+
+  assertEqual(minimumWithdrawalLabel('CA'), 'RRIF minimum', 'Canada calls the minimum a RRIF minimum');
+  assertEqual(governmentBenefitsLabel('CA'), 'CPP/OAS', 'Canada names its benefits CPP/OAS');
+  assertEqual(governmentBenefitsLabel('US'), 'Government benefits', 'US benefits are spelled out');
+
+  const legend = (code: 'US' | 'CA', withdrawal: boolean) =>
+    taxTreatmentLegend(getCountryConfig(code), withdrawal).map(entry => entry.label);
+  assertEqual(
+    legend('US', true).join('|'),
+    'Pre-tax (RMD required)|Roth (tax-free)|Taxable (capital gains)|HSA',
+    'US withdrawal legend'
+  );
+  assertEqual(
+    legend('CA', true).join('|'),
+    'Registered (RRIF minimum)|TFSA (tax-free)|Non-registered (capital gains)',
+    'Canadian withdrawal legend uses Canadian terms and has no HSA'
+  );
+  assertEqual(legend('CA', false).join('|'), 'Registered|TFSA|Non-registered', 'Canadian accumulation legend');
+  assertEqual(legend('US', false).join('|'), 'Pre-tax|Roth|Taxable|HSA', 'US accumulation legend');
+}
+
+/** Sum of the given keys in a row (missing or null cells count as zero). */
+function sumKeys(row: Record<string, unknown>, keys: string[]): number {
+  return keys.reduce((sum, key) => sum + (typeof row[key] === 'number' ? (row[key] as number) : 0), 0);
+}
+
+function testRoth401kEmployerExports(): void {
+  section('ROTH 401(K) EMPLOYER SUB-ACCOUNT IN EXPORTS');
+
+  const roth401k: Account = {
+    id: 'acc-roth401k',
+    name: 'Roth 401(k)',
+    type: 'roth_401k',
+    balance: 60000,
+    annualContribution: 12000,
+    contributionGrowthRate: 0.02,
+    returnRate: 0.07,
+    employerMatchPercent: 0.5,
+    employerMatchLimit: 4000,
+    withdrawalRules: { startAge: 60 },
+  };
+  const shown = withEmployerSubAccounts([roth401k, testAccounts[1]]);
+  const subId = shown[1].id;
+  assertEqual(shown.length, 3, 'The Roth 401(k) gets a generated pre-tax employer balance');
+  const acc = calculateAccumulation(shown, testProfile, usConfig);
+  const ret = calculateWithdrawals(shown, testProfile, testAssumptions, acc, usConfig, testIncomeStreams);
+  const ids = shown.map(account => account.id);
+
+  const balances = buildAccumulationTable('balances', shown, acc, meta);
+  assert(
+    balances.rows.every(row => Math.abs(sumKeys(row, ids) - (row.total as number)) < 0.01),
+    'Accumulation balances: account columns sum to the total on every row'
+  );
+
+  const contributions = buildAccumulationTable('contributions', shown, acc, meta);
+  const contributionKeys = contributions.columns
+    .filter(column => column.type === 'currency' && column.key !== 'total')
+    .map(column => column.key);
+  assert(
+    contributions.rows.every(row => Math.abs(sumKeys(row, contributionKeys) - (row.total as number)) < 0.01),
+    'Contributions: own and employer columns sum to the total on every row'
+  );
+  assert(
+    !contributionKeys.includes(`${roth401k.id}:employer`) && contributionKeys.includes(`${subId}:employer`),
+    'Employer money is reported once, under the generated balance it is paid into'
+  );
+  const employerPaid = acc.yearlyBalances.reduce((sum, year) => sum + (year.employerContributions[subId] || 0), 0);
+  assert(employerPaid > 0, 'The generated balance receives employer contributions');
+
+  // Without a return, balances grow only by contributions: no double counting.
+  const flat = shown.map(account => ({ ...account, returnRate: 0 }));
+  const flatAcc = calculateAccumulation(flat, testProfile, usConfig);
+  const flatContrib = buildAccumulationTable('contributions', flat, flatAcc, meta);
+  assertApprox(
+    flatContrib.footer!.total as number,
+    flatAcc.totalAtRetirement - flat.reduce((sum, account) => sum + account.balance, 0),
+    1,
+    'Lifetime contributions equal the balance they added (employer money counted once)'
+  );
+  const summary = buildAccumulationTable('summary', shown, acc, meta);
+  assert(
+    summary.rows.every((row, index) => {
+      const next = summary.rows[index + 1];
+      if (!next) return row.growth === null;
+      const sum = (row.totalBalance as number) + (row.totalContributions as number) + (row.growth as number);
+      return Math.abs(sum - (next.totalBalance as number)) < 0.01;
+    }),
+    'Summary: balance + contributions + growth = next balance with the generated account'
+  );
+
+  const withdrawals = buildWithdrawalTable('withdrawals', shown, ret, testIncomeStreams, meta);
+  assert(
+    withdrawals.rows.every(row => Math.abs(sumKeys(row, ids) - (row.total as number)) < 0.01),
+    'Withdrawals: account columns sum to the total on every row'
+  );
+  const remaining = buildWithdrawalTable('balances', shown, ret, testIncomeStreams, meta);
+  assert(
+    remaining.rows.every(row => Math.abs(sumKeys(row, ids) - (row.total as number)) < 0.01),
+    'Remaining balances: account columns sum to the total on every row'
+  );
+  assert(
+    remaining.columns.some(column => column.key === subId),
+    'The generated balance has its own column'
+  );
+}
+
+function testCanadaWithdrawalLabels(): void {
+  section('CANADIAN WITHDRAWAL TABLE LABELS');
+
+  const caConfig = getCountryConfig('CA');
+  const caPlan = getCountryDefaultPlan('CA');
+  const caProfile: Profile = { ...caPlan.profile, currentAge: 60, retirementAge: 65, lifeExpectancy: 90 };
+  const caAccounts = caPlan.accounts.map(account => ({ ...account, withdrawalRules: { startAge: 65 } }));
+  const caAcc = calculateAccumulation(caAccounts, caProfile, caConfig);
+  const caRet = calculateWithdrawals(caAccounts, caProfile, testAssumptions, caAcc, caConfig, []);
+  const caMeta = buildExportMeta(caProfile, testAssumptions, 'CA', FIXED_DATE);
+  const labels = (id: 'income' | 'withdrawals' | 'taxes' | 'incomeStreams') =>
+    buildWithdrawalTable(id, caAccounts, caRet, [], caMeta).columns.map(column => column.label);
+
+  assert(labels('withdrawals').includes('RRIF Minimum'), 'Withdrawals: "RRIF Minimum", not RMD');
+  assert(!labels('withdrawals').includes('RMD'), 'Withdrawals: no RMD column');
+  assert(labels('income').includes('Income Streams & Benefits'), 'Income: "Income Streams & Benefits"');
+  assert(labels('taxes').includes('Provincial Tax'), 'Taxes: "Provincial Tax"');
+  assert(!labels('taxes').includes('State Tax'), 'Taxes: no "State Tax"');
+  assert(labels('incomeStreams').includes('CPP/OAS'), 'Income streams: CPP and OAS are labelled "CPP/OAS"');
+  assert(caRet.yearlyWithdrawals.some(year => year.rmdAmount > 0), 'The plan does take RRIF minimums');
+}
+
+function testEveryOptionalFieldRoundTrips(): void {
+  section('ROUND TRIP WITH EVERY OPTIONAL FIELD');
+
+  // Required<...> lists every field, so typechecking this file (tests are
+  // outside `npm run build`; an editor does it) flags a new optional field
+  // here until it is added, and the parser must then carry it through.
+  const account: Required<Account> = {
+    id: 'acc-full',
+    name: 'Everything 401(k)',
+    type: 'roth_401k',
+    balance: 123456.78,
+    annualContribution: 9000,
+    contributionGrowthRate: 0.025,
+    returnRate: 0.065,
+    contributionMode: 'salaryPercent',
+    contributionPercent: 0.08,
+    employer: {
+      flatPercent: 0.03,
+      matchTiers: [
+        { rate: 1, upToPercent: 0.03 },
+        { rate: 0.5, upToPercent: 0.05 },
+      ],
+      annualMatchCap: 6000,
+    },
+    employerMatchPercent: 0.5,
+    employerMatchLimit: 3000,
+    hsaCoverage: 'family',
+    salary: 95000,
+    salaryGrowthRate: 0.02,
+    contributionEndAge: 58,
+    spouse: true,
+    employerContributionsRoth: true,
+    employerFundsFor: 'never-stored',
+    withdrawalRules: { startAge: 62 },
+    costBasis: 50000,
+  };
+  const profile: Required<Profile> = {
+    country: 'US',
+    currentAge: 40,
+    retirementAge: 63,
+    lifeExpectancy: 95,
+    region: 'NY',
+    filingStatus: 'single',
+    stateTaxRate: 0.0685,
+    socialSecurityBenefit: 18000,
+    socialSecurityStartAge: 67,
+    secondaryBenefitStartAge: 65,
+    secondaryBenefitAmount: 8000,
+    salary: 120000,
+    salaryGrowthRate: 0.03,
+    incomeSplitting: true,
+  };
+  const stream: Required<IncomeStream> = {
+    id: 'stream-full',
+    name: 'Pension',
+    monthlyAmount: 1500,
+    startAge: 65,
+    endAge: 85,
+    taxTreatment: 'fully_taxable',
+    inflationAdjusted: false,
+  };
+  const assumptions: Required<Assumptions> = {
+    inflationRate: 0.025,
+    safeWithdrawalRate: 0.035,
+    retirementReturnRate: 0.05,
+    spendingMode: 'amount',
+    annualSpending: 70000,
+    spendingSteps: [
+      { fromAge: 75, annualSpending: 60000 },
+      { fromAge: 85, annualSpending: 50000 },
+    ],
+    conservativeReturnSpread: 0.03,
+    optimisticReturnSpread: 0.015,
+    appliedReturnScenario: { scenario: 'conservative', adjustment: -0.03 },
+  };
+
+  const first = buildScenario(
+    { country: 'US', profile, accounts: [account], incomeStreams: [stream], assumptions },
+    FIXED_DATE
+  );
+  const parsed = parseScenario(JSON.stringify(first));
+  if (!parsed.ok) {
+    assert(false, `The full plan parses (error: ${parsed.error})`);
+    return;
+  }
+  const second = buildScenario(parsed.scenario, FIXED_DATE);
+  const reparsed = parseScenario(JSON.stringify(second));
+  if (!reparsed.ok) {
+    assert(false, `The re-exported plan parses (error: ${reparsed.error})`);
+    return;
+  }
+  const third = buildScenario(reparsed.scenario, FIXED_DATE);
+  assertEqual(JSON.stringify(third), JSON.stringify(second), 'Export → import → export is identical');
+
+  // Everything stored survives the first import; only never-stored fields go.
+  const { employerFundsFor: _dropAccount, ...storedAccount } = account;
+  const { appliedReturnScenario: _dropScenario, ...storedAssumptions } = assumptions;
+  void _dropAccount;
+  void _dropScenario;
+  const expected = { ...first, accounts: [storedAccount], assumptions: storedAssumptions };
+  // Key order may differ from the fixture's; the values may not.
+  const canonical = (value: unknown): string =>
+    JSON.stringify(value, (_key, inner) =>
+      inner && typeof inner === 'object' && !Array.isArray(inner)
+        ? Object.fromEntries(Object.entries(inner).sort(([a], [b]) => a.localeCompare(b)))
+        : inner
+    );
+  assertEqual(
+    canonical(second),
+    canonical(expected),
+    'Every stored optional field survives the round trip'
+  );
+  assertEqual(parsed.scenario.accounts[0].employerFundsFor, undefined, 'The generated-account marker is never imported');
+  assertEqual(parsed.scenario.assumptions.appliedReturnScenario, undefined, 'The applied scenario is never imported');
 }
 
 // =============================================================================
@@ -874,6 +1298,49 @@ function testReturnScenarioExports(): void {
   );
 }
 
+function testPrintReportInputs(): void {
+  section('PRINT REPORT INPUTS');
+
+  const view = applyReturnScenario(testAccounts, testAssumptions, 'conservative');
+  assertEqual(
+    returnScenarioNote(view.assumptions),
+    'Conservative: every return 2 points lower than entered (already included in the rates shown)',
+    'The scenario note says the shift is already in the rates shown'
+  );
+  assertEqual(returnScenarioNote(testAssumptions), null, 'Returns as entered need no note');
+
+  const roth401k: Account = {
+    id: 'acc-roth401k',
+    name: 'Roth 401(k)',
+    type: 'roth_401k',
+    balance: 50000,
+    annualContribution: 10000,
+    contributionGrowthRate: 0,
+    returnRate: 0.07,
+    employerMatchPercent: 0.5,
+    employerMatchLimit: 3000,
+  };
+  const shown = withEmployerSubAccounts([roth401k]);
+  const shownAccumulation = calculateAccumulation(shown, testProfile, usConfig);
+  const accountsTable = buildAccountsTable(shown, meta, shownAccumulation);
+  assertEqual(accountsTable.rows.length, 2, 'The generated employer balance is listed');
+  assertEqual(accountsTable.rows[0].type, 'Roth 401(k)', 'The entered account keeps its type');
+  assertEqual(
+    accountsTable.rows[1].type,
+    'Generated: Roth 401(k)’s employer money, pre-tax',
+    'The generated balance is marked as generated, naming its account'
+  );
+
+  const ca = getCountryDefaultPlan('CA');
+  assert(
+    !('filingStatus' in ca.profile) && !('stateTaxRate' in ca.profile),
+    'A Canadian default plan carries no US filing status or state tax rate'
+  );
+  const us = getCountryDefaultPlan('US');
+  assertEqual(us.profile.filingStatus, 'married_filing_jointly', 'The US default keeps its filing status');
+  assertEqual(us.profile.stateTaxRate, 0.05, 'The US default keeps its state tax rate');
+}
+
 function testScenarioValidation(): void {
   section('SCENARIO VALIDATION');
 
@@ -969,6 +1436,183 @@ function testScenarioValidation(): void {
   }
 }
 
+function testScenarioValueValidation(): void {
+  section('SCENARIO VALUE VALIDATION');
+
+  const base = {
+    app: 'retirement-planner',
+    schemaVersion: SCENARIO_SCHEMA_VERSION,
+    exportedAt: FIXED_DATE.toISOString(),
+    country: 'US',
+    profile: testProfile,
+    accounts: testAccounts,
+    incomeStreams: testIncomeStreams,
+    assumptions: testAssumptions,
+  };
+  const rejects = (payload: unknown, description: string, fragment: string) => {
+    const result = parseScenario(JSON.stringify(payload));
+    if (result.ok) {
+      assert(false, `${description} is rejected`);
+    } else if (!result.error.toLowerCase().includes(fragment.toLowerCase())) {
+      assert(false, `${description} is rejected with a useful message (got: "${result.error}")`);
+    } else {
+      assert(true, `${description} is rejected — "${result.error}"`);
+    }
+  };
+  const accepts = (payload: unknown, description: string) => {
+    const result = parseScenario(JSON.stringify(payload));
+    assert(result.ok, `${description} is accepted${result.ok ? '' : ` (error: ${result.error})`}`);
+    return result.ok ? result.scenario : null;
+  };
+  const profile = (patch: Record<string, unknown>) => ({ ...base, profile: { ...testProfile, ...patch } });
+  const account = (patch: Record<string, unknown>) => ({
+    ...base,
+    accounts: [{ ...testAccounts[0], ...patch }, testAccounts[1]],
+  });
+  const stream = (patch: Record<string, unknown>) => ({
+    ...base,
+    incomeStreams: [{ ...testIncomeStreams[0], ...patch }],
+  });
+  const assume = (patch: Record<string, unknown>) => ({
+    ...base,
+    assumptions: { ...testAssumptions, ...patch },
+  });
+
+  // Ages
+  rejects(profile({ lifeExpectancy: 1e7 }), 'A life expectancy of 10 million', 'lifeExpectancy');
+  rejects(profile({ currentAge: 35.5 }), 'A fractional current age', 'whole number');
+  rejects(profile({ currentAge: 17 }), 'A current age under 18', 'currentAge');
+  rejects(profile({ currentAge: 101 }), 'A current age over the form limit of 100', 'currentAge');
+  rejects(profile({ retirementAge: 101 }), 'A retirement age over 100', 'retirementAge');
+  rejects(profile({ lifeExpectancy: 121 }), 'A life expectancy over 120', 'lifeExpectancy');
+  rejects(profile({ lifeExpectancy: 60 }), 'A life expectancy before retirement', 'retirement age');
+  rejects(
+    profile({ currentAge: 70, retirementAge: 65, lifeExpectancy: 68 }),
+    'A life expectancy before the current age',
+    'current age'
+  );
+  accepts(
+    profile({ currentAge: 70, retirementAge: 65, lifeExpectancy: 90 }),
+    'A retirement age below the current age (already retired)'
+  );
+  rejects(account({ withdrawalRules: { startAge: 59.5 } }), 'A fractional withdrawal start age', 'startAge');
+  rejects(account({ withdrawalRules: { startAge: 500 } }), 'A withdrawal start age over 120', 'startAge');
+  rejects(account({ contributionEndAge: -1 }), 'A negative contribution end age', 'contributionEndAge');
+  rejects(stream({ startAge: 121 }), 'A stream start age over 120', 'startAge');
+  rejects(stream({ endAge: 70.25 }), 'A fractional stream end age', 'endAge');
+  rejects(profile({ socialSecurityStartAge: 1000 }), 'A benefit start age over 120', 'socialSecurityStartAge');
+
+  // Amounts
+  rejects(account({ balance: -1 }), 'A negative balance', 'balance');
+  rejects(account({ annualContribution: -500 }), 'A negative contribution', 'annualContribution');
+  rejects(account({ costBasis: -1 }), 'A negative cost basis', 'costBasis');
+  rejects(account({ salary: -50000 }), 'A negative account salary', 'salary');
+  rejects(account({ balance: 1e300 }), 'An absurd balance', 'too large');
+  rejects(profile({ salary: -1 }), 'A negative salary', 'profile.salary');
+  rejects(stream({ monthlyAmount: -2500 }), 'A negative stream amount', 'monthlyAmount');
+  rejects(assume({ annualSpending: -1 }), 'Negative spending', 'annualSpending');
+
+  // Rates
+  rejects(assume({ inflationRate: -1 }), 'Inflation of -100%', 'inflationRate');
+  rejects(assume({ inflationRate: 1.5 }), 'Inflation over 100%', 'inflationRate');
+  accepts(assume({ inflationRate: -0.02 }), 'Mild deflation');
+  rejects(account({ returnRate: -1 }), 'A -100% return', 'returnRate');
+  accepts(account({ returnRate: -0.99 }), 'A -99% return (the scenario floor)');
+  rejects(assume({ retirementReturnRate: -2 }), 'A retirement return below -99%', 'retirementReturnRate');
+  rejects(assume({ safeWithdrawalRate: 4 }), 'A withdrawal rate of 400% (percent typed as a whole number)', 'safeWithdrawalRate');
+  rejects(account({ contributionMode: 'salaryPercent', contributionPercent: 1.5 }), 'A contribution of 150% of pay', 'contributionPercent');
+  rejects(
+    account({ employer: { flatPercent: 3, matchTiers: [] } }),
+    'An employer flat contribution of 300% of pay',
+    'flatPercent'
+  );
+  rejects(
+    account({ employer: { flatPercent: 0, matchTiers: [{ rate: 1, upToPercent: -0.1 }] } }),
+    'A negative match tier ceiling',
+    'upToPercent'
+  );
+  rejects(profile({ stateTaxRate: 5 }), 'A state tax rate of 500%', 'stateTaxRate');
+  rejects(assume({ conservativeReturnSpread: -0.02 }), 'A negative scenario spread', 'conservativeReturnSpread');
+
+  // Spending steps
+  rejects(
+    assume({ spendingMode: 'amount', spendingSteps: [{ fromAge: 75, annualSpending: 1 }, { fromAge: 75, annualSpending: 2 }] }),
+    'Two spending steps at the same age',
+    'spendingSteps'
+  );
+  rejects(
+    assume({ spendingSteps: [{ fromAge: 75.5, annualSpending: 1 }] }),
+    'A fractional step age',
+    'fromAge'
+  );
+  rejects(assume({ spendingSteps: [{ fromAge: 75, annualSpending: -1 }] }), 'A negative step amount', 'annualSpending');
+
+  // Ids
+  rejects(
+    { ...base, accounts: [testAccounts[0], { ...testAccounts[1], id: testAccounts[0].id }] },
+    'Two accounts with the same id',
+    'more than once'
+  );
+  rejects(
+    { ...base, incomeStreams: [testIncomeStreams[0], { ...testIncomeStreams[0] }] },
+    'Two income streams with the same id',
+    'more than once'
+  );
+  rejects(account({ id: 'acc-401k~employer' }), 'An id with the generated employer marker', 'reserved');
+  ['__proto__', 'constructor', 'prototype', 'total', 'age', 'year'].forEach(reserved => {
+    rejects(account({ id: reserved }), `An account id of "${reserved}"`, 'reserved');
+  });
+  rejects(stream({ id: 'total' }), 'A stream id of "total"', 'reserved');
+  rejects(account({ id: '' }), 'An empty id', 'empty');
+  accepts(
+    { ...base, incomeStreams: [{ ...testIncomeStreams[0], id: testAccounts[0].id }] },
+    'A stream id equal to an account id (separate tables)'
+  );
+
+  // Country membership
+  rejects(account({ type: 'rrsp' }), 'A Canadian account type in a US file', 'not an account type');
+  rejects(
+    { ...base, country: 'CA', profile: { ...testProfile, region: 'ON' }, accounts: [testAccounts[1]] },
+    'A US account type in a Canadian file',
+    'not an account type'
+  );
+  rejects(profile({ region: 'ON' }), 'A province in a US file', 'region');
+  rejects(
+    { ...base, country: 'CA', profile: { ...testProfile, region: 'TX' }, accounts: [] },
+    'A state in a Canadian file',
+    'region'
+  );
+
+  // Legacy files without a region take the country's default.
+  const noRegion = { ...testProfile } as Partial<Profile>;
+  delete noRegion.region;
+  const usLegacy = accepts({ ...base, schemaVersion: 1, profile: noRegion }, 'A US file with no region');
+  assertEqual(usLegacy?.profile.region, getCountryDefaultPlan('US').profile.region, 'It takes the US default region');
+  const caLegacy = accepts(
+    { ...base, schemaVersion: 1, country: 'CA', profile: noRegion, accounts: [], incomeStreams: [] },
+    'A Canadian file with no region'
+  );
+  assertEqual(caLegacy?.profile.region, 'ON', 'It takes the Canadian default province');
+  const emptyRegion = accepts(profile({ region: '' }), 'An empty region');
+  assertEqual(emptyRegion?.profile.region, 'CA', 'It takes the default region too');
+
+  // Every schema version's shape still loads.
+  for (let version = 1; version <= SCENARIO_SCHEMA_VERSION; version++) {
+    accepts({ ...base, schemaVersion: version }, `A valid schema v${version} file`);
+  }
+  rejects({ ...base, schemaVersion: 2.5 }, 'A fractional schema version', 'version');
+
+  // Size cap
+  assertEqual(checkScenarioFileSize(20_000), null, 'A normal-sized file may be read');
+  assert(
+    checkScenarioFileSize(MAX_SCENARIO_BYTES + 1)?.includes('too large') ?? false,
+    'A file over the size cap is refused before reading'
+  );
+  const huge = JSON.stringify({ ...base, padding: 'x'.repeat(MAX_SCENARIO_BYTES) });
+  const hugeResult = parseScenario(huge);
+  assert(!hugeResult.ok && hugeResult.error.includes('too large'), 'parseScenario also refuses oversized text');
+}
+
 function testScenarioCountrySwitch(): void {
   section('SCENARIO COUNTRY HANDLING');
 
@@ -978,7 +1622,7 @@ function testScenarioCountrySwitch(): void {
     exportedAt: FIXED_DATE.toISOString(),
     country: 'CA',
     // A profile whose stored country disagrees with the file's country.
-    profile: { ...testProfile, country: 'US' },
+    profile: { ...testProfile, country: 'US', region: 'ON' },
     accounts: [
       {
         id: 'acc-tfsa',
@@ -1055,6 +1699,47 @@ function testCompactCurrency(): void {
   assertEqual(formatCompactCurrency(-2500), '-$2.5k', 'Negative values keep their sign');
 }
 
+/** An in-memory Storage whose Nth setItem call (1-based) throws, like a full quota. */
+function fakeStorage(initial: Record<string, string>, failOnWrite?: number) {
+  const data = new Map(Object.entries(initial));
+  let writes = 0;
+  const storage: StorageLike = {
+    getItem: key => data.get(key) ?? null,
+    setItem: (key, value) => {
+      writes++;
+      if (writes === failOnWrite) throw new Error('QuotaExceededError');
+      data.set(key, value);
+    },
+    removeItem: key => {
+      data.delete(key);
+    },
+  };
+  return { storage, data };
+}
+
+function testStorageWriteRollback(): void {
+  section('STORAGE: ALL-OR-NOTHING PLAN WRITES');
+
+  const before = { a: 'old-a', b: 'old-b', c: 'old-c' };
+  const entries = { a: 'new-a', b: 'new-b', c: 'new-c', d: 'new-d' };
+
+  const ok = fakeStorage(before);
+  assert(writeStorageEntries(ok.storage, entries).ok, 'Writes succeed without a failure');
+  assertEqual(JSON.stringify(Object.fromEntries(ok.data)), JSON.stringify(entries), 'Every entry is written');
+
+  for (let n = 1; n <= 4; n++) {
+    const failing = fakeStorage(before, n);
+    const result = writeStorageEntries(failing.storage, entries);
+    assert(!result.ok && result.restored, `Failing on write ${n} reports the failure, restored`);
+    assertEqual(JSON.stringify(Object.fromEntries(failing.data)), JSON.stringify(before), `Failing on write ${n} leaves the old plan intact`);
+  }
+
+  // A key that didn't exist before is removed again, not left with the new value.
+  const fresh = fakeStorage({ a: 'old-a' }, 2);
+  writeStorageEntries(fresh.storage, { b: 'new-b', a: 'new-a' });
+  assertEqual(JSON.stringify(Object.fromEntries(fresh.data)), JSON.stringify({ a: 'old-a' }), 'A new key is removed on rollback');
+}
+
 function runAllTests(): void {
   console.log('\n' + '█'.repeat(60));
   console.log('EXPORT FEATURE TEST SUITE');
@@ -1063,12 +1748,18 @@ function runAllTests(): void {
   testRealDollars();
   testCsvEscaping();
   testCsvStructure();
+  testCsvIgnoredSpendingSteps();
   testCsvNumbersAreRaw();
+  testCsvKeepsRatePrecision();
   testRealColumnsMatchNominal();
   testTableCoverage();
   testFooterTotals();
+  testInvestmentGrowth();
   testEmployerMatchColumns();
   testRegionalTaxLabel();
+  testCountryWording();
+  testRoth401kEmployerExports();
+  testCanadaWithdrawalLabels();
   testScenarioRoundTrip();
   testScenarioDropsUnknownFields();
   testScenarioCoupleFields();
@@ -1076,9 +1767,13 @@ function runAllTests(): void {
   testScenarioSalaryFields();
   testScenarioSpendingFields();
   testReturnScenarioExports();
+  testPrintReportInputs();
+  testEveryOptionalFieldRoundTrips();
+  testScenarioValueValidation();
   testScenarioCountrySwitch();
   testCountryDefaultPlan();
   testCompactCurrency();
+  testStorageWriteRollback();
 
   console.log('\n' + '='.repeat(60));
   console.log('TEST SUMMARY');

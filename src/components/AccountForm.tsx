@@ -15,6 +15,8 @@ import { NumberInput } from './NumberInput';
 import { EmployerContributionFields } from './EmployerContributionFields';
 import { formatCurrency } from '../utils/format';
 import { DEFAULT_SALARY_GROWTH } from '../utils/constants';
+import { effectiveRetirementAge } from '../utils/projections';
+import { isCouplePlan, isSpouseAccount } from '../utils/couple';
 import {
   acceptsEmployerContributions,
   convertLegacyMatch,
@@ -24,8 +26,13 @@ import { describeLimits } from '../countries/usa/contributionLimits';
 import { Tooltip } from './Tooltip';
 import { v4 as uuidv4 } from 'uuid';
 import { useCountry } from '../contexts/CountryContext';
-import { getDefaultWithdrawalAge, getMaxWithdrawalAge, birthYearFromAge } from '../utils/withdrawalDefaults';
-import { getCountryConfig } from '../countries';
+import {
+  birthYearFromAge,
+  chosenWithdrawalRules,
+  getDefaultWithdrawalAge,
+  getMaxWithdrawalAge,
+  owesMinimumEveryYear,
+} from '../utils/withdrawalDefaults';
 
 interface AccountFormProps {
   account?: Account;
@@ -106,14 +113,14 @@ export function AccountForm({ account, profile, onSave, onCancel }: AccountFormP
   const hasSalary = salary > 0;
   // A spouse's account (US) reads as theirs throughout the form: their
   // contribution, pay and employer. Ages stay yours, the plan's timeline.
-  const spouse = !!formData.spouse;
   // Whose account is asked of couples (US: married filing jointly; Canada:
-  // taxed as a couple), near the top, so the rest of the form reads right;
-  // an account already marked a spouse's keeps the question. In Canada it
-  // only changes the wording: no contribution room is checked there.
-  const couple =
-    country === 'US' ? profile.filingStatus === 'married_filing_jointly' : !!profile.incomeSplitting;
-  const showOwner = couple || !!account?.spouse || spouse;
+  // taxed as a couple), near the top, so the rest of the form reads right.
+  // In Canada it only changes the wording: no contribution room is checked
+  // there. A flag left from when the plan was a couple's is kept on save but
+  // ignored, here as everywhere else, until the plan is a couple's again.
+  const couple = isCouplePlan(profile, country);
+  const spouse = isSpouseAccount(formData, couple);
+  const showOwner = couple;
 
   // The account's own salary sits under its contribution, behind a link
   // until it is used. A spouse's workplace account always shows it: the
@@ -121,9 +128,11 @@ export function AccountForm({ account, profile, onSave, onCancel }: AccountFormP
   const [ownPayOpen, setOwnPayOpen] = useState(() => ownSalary > 0);
   const ownPayShown = workplace && (ownPayOpen || spouse);
 
-  // Get country config for penalty info and defaults
-  const fullCountryConfig = getCountryConfig(profile.country);
-  const penaltyInfo = fullCountryConfig.getPenaltyInfo(formData.type);
+  const penaltyInfo = countryConfig.getPenaltyInfo(formData.type);
+
+  // The engine starts retirement today when the retirement age has passed.
+  const retireAge = effectiveRetirementAge(profile);
+  const alreadyRetired = profile.retirementAge <= profile.currentAge;
 
   // Calculate min/max withdrawal ages
   const minWithdrawalAge = profile.currentAge;
@@ -131,20 +140,50 @@ export function AccountForm({ account, profile, onSave, onCancel }: AccountFormP
   const maxWithdrawalAge = getMaxWithdrawalAge(
     { ...formData, id: account?.id || '' },
     profile.lifeExpectancy,
-    fullCountryConfig,
+    countryConfig,
+    birthYear,
+    retireAge
+  );
+  // A RRIF or LIF owes a minimum every year, so its withdrawals start by
+  // retirement: that, not the first-minimum age, is its latest start age.
+  const minimumEveryYear = owesMinimumEveryYear({ ...formData, id: account?.id || '' }, countryConfig, birthYear);
+  const typeLabel = getAccountTypeLabel(formData.type);
+  const maxAgeReason = minimumEveryYear
+    ? alreadyRetired
+      ? `a ${typeLabel} owes a minimum withdrawal every year, so withdrawals start now`
+      : `a ${typeLabel} owes a minimum withdrawal every year, so withdrawals start when you retire at ${maxWithdrawalAge}`
+    : `${country === 'CA' ? 'RRIF minimum withdrawals' : 'required minimum distributions'} from a ${typeLabel} start at ${maxWithdrawalAge}`;
+
+  // The default start age for the type as it stands, which follows the
+  // retirement age. Only an age that differs from it is saved.
+  const defaultWithdrawalAge = getDefaultWithdrawalAge(
+    { ...formData, id: account?.id || '' },
+    retireAge,
+    countryConfig,
     birthYear
   );
+  const currentWithdrawalAge = formData.withdrawalRules?.startAge ?? defaultWithdrawalAge;
 
-  // Get current withdrawal age (or default)
-  const currentWithdrawalAge = formData.withdrawalRules?.startAge ??
-    getDefaultWithdrawalAge(
-      { ...formData, id: account?.id || '' },
-      profile.retirementAge,
-      fullCountryConfig,
-      birthYear
-    );
+  // The age field clamps what is typed, but changing the account type (or
+  // the profile's ages) can leave a chosen age out of range, so it is checked
+  // against the current bounds whenever the form renders, and on submit.
+  const chosenWithdrawalAge = formData.withdrawalRules?.startAge;
+  const withdrawalAgeError =
+    chosenWithdrawalAge === undefined
+      ? undefined
+      : chosenWithdrawalAge > maxWithdrawalAge && maxWithdrawalAge < profile.lifeExpectancy
+        ? `Must be ${maxWithdrawalAge} or earlier: ${maxAgeReason}.`
+        : chosenWithdrawalAge > maxWithdrawalAge
+          ? `Must be ${maxWithdrawalAge} or earlier, your life expectancy.`
+          : chosenWithdrawalAge < minWithdrawalAge
+            ? `Must be ${minWithdrawalAge} or later, your current age.`
+            : undefined;
 
   // Derive warning state instead of storing in state
+  // 59.5 reads as "59½", as the IRS writes it.
+  const penaltyAgeText = Number.isInteger(penaltyInfo.penaltyAge)
+    ? String(penaltyInfo.penaltyAge)
+    : `${Math.floor(penaltyInfo.penaltyAge)}½`;
   const showPenaltyWarning = penaltyInfo.appliesToAccountType && currentWithdrawalAge < penaltyInfo.penaltyAge;
 
   const handleChange = (field: keyof Omit<Account, 'id'>, value: string | number) => {
@@ -201,7 +240,7 @@ export function AccountForm({ account, profile, onSave, onCancel }: AccountFormP
 
     setErrors(newErrors);
     if (newErrors.contributionEndAge) setAdvancedOpen(true);
-    return Object.keys(newErrors).length === 0;
+    return Object.keys(newErrors).length === 0 && !withdrawalAgeError;
   };
 
   const handleSubmit = (e: React.FormEvent) => {
@@ -223,9 +262,14 @@ export function AccountForm({ account, profile, onSave, onCancel }: AccountFormP
       salaryGrowthRate: accountRaise,
       contributionEndAge,
       spouse,
+      withdrawalRules,
       ...rest
     } = formData;
     const saved: Omit<Account, 'id'> = { ...rest };
+    // An age equal to the default isn't a choice: leaving it unset lets it
+    // follow the retirement age.
+    const chosenRules = chosenWithdrawalRules(withdrawalRules?.startAge, defaultWithdrawalAge);
+    if (chosenRules) saved.withdrawalRules = chosenRules;
     if (spouse) saved.spouse = true;
     if (contributionEndAge !== undefined) saved.contributionEndAge = contributionEndAge;
     if (workplace && accountSalary !== undefined && accountSalary > 0) {
@@ -332,7 +376,7 @@ export function AccountForm({ account, profile, onSave, onCancel }: AccountFormP
           type="text"
           value={formData.name}
           onChange={(e) => handleChange('name', e.target.value)}
-          placeholder={spouse ? (country === 'CA' ? 'Spouse’s RRSP' : 'Spouse’s 401(k)') : 'Company 401(k)'}
+          placeholder={spouse ? (country === 'CA' ? 'Spouse’s RRSP' : 'Spouse’s 401(k)') : country === 'CA' ? 'Group RRSP at work' : 'Company 401(k)'}
           aria-invalid={errors.name ? true : undefined}
           className="field"
         />
@@ -572,7 +616,7 @@ export function AccountForm({ account, profile, onSave, onCancel }: AccountFormP
           <div>
             <label className="field-label">
               Contribution growth (%)
-              <Tooltip text="Annual increase in contributions (e.g., salary raises)" />
+              <Tooltip text="Yearly increase in a dollar contribution. Share-of-pay contributions follow the raise instead." />
             </label>
             <NumberInput
               value={formData.contributionGrowthRate}
@@ -590,6 +634,7 @@ export function AccountForm({ account, profile, onSave, onCancel }: AccountFormP
         <div>
           <label className="field-label">
             Expected return (%)
+            <Tooltip text="Yearly return on this account until you retire. From retirement on, every account earns the Return in retirement set under Economic assumptions." />
           </label>
           <NumberInput
             value={formData.returnRate}
@@ -659,7 +704,7 @@ export function AccountForm({ account, profile, onSave, onCancel }: AccountFormP
                 <div>
                   <label className="field-label">
                     Match limit ($)
-                    <Tooltip text="Maximum annual employer match in dollars" />
+                    <Tooltip text="Maximum employer match a year, in fixed dollars (not indexed to inflation)" />
                   </label>
                   <NumberInput
                     value={formData.employerMatchLimit || 0}
@@ -709,28 +754,32 @@ export function AccountForm({ account, profile, onSave, onCancel }: AccountFormP
         <div>
           <label className="field-label">
             Start withdrawals at age
-            <Tooltip text={spouse
-              ? `Your age, not your spouse’s, when withdrawals from this account can start. Cannot be later than the ${country === 'CA' ? 'RRIF' : 'RMD'} age, which also follows your age.`
-              : 'Age when you plan to start withdrawing from this account. Cannot be later than RMD age if applicable.'} />
+            <Tooltip text={minimumEveryYear
+              ? `${spouse ? 'Your age, not your spouse’s,' : 'Age'} when withdrawals from this account start. A ${typeLabel} owes a minimum withdrawal every year, so this cannot be later than ${alreadyRetired ? 'your current age' : 'your retirement age'}.`
+              : spouse
+                ? `Your age, not your spouse’s, when withdrawals from this account can start. Cannot be later than the ${country === 'CA' ? 'RRIF' : 'RMD'} age, which also follows your age.`
+                : `Age when you plan to start withdrawing from this account. Cannot be later than the ${country === 'CA' ? 'RRIF minimum' : 'RMD'} age, if the account has one.`} />
           </label>
           <NumberInput
             value={currentWithdrawalAge}
             onChange={(val) => {
               setFormData(prev => ({
                 ...prev,
-                withdrawalRules: { startAge: val }
+                withdrawalRules: chosenWithdrawalRules(val, defaultWithdrawalAge),
               }));
             }}
             min={minWithdrawalAge}
             max={maxWithdrawalAge}
             defaultValue={currentWithdrawalAge}
+            invalid={!!withdrawalAgeError}
             className="field"
           />
+          {withdrawalAgeError && <p className="field-error">{withdrawalAgeError}</p>}
           <Collapse open={showPenaltyWarning}>
             <p className="field-hint text-warn">
               {spouse
-                ? `Withdrawing before you are ${Math.ceil(penaltyInfo.penaltyAge)} incurs a ${(penaltyInfo.penaltyRate * 100).toFixed(0)}% penalty. The plan times it by your age, not your spouse’s.`
-                : `Withdrawing before age ${Math.ceil(penaltyInfo.penaltyAge)} incurs a ${(penaltyInfo.penaltyRate * 100).toFixed(0)}% penalty`}
+                ? `Withdrawing before you are ${penaltyAgeText} incurs a ${(penaltyInfo.penaltyRate * 100).toFixed(0)}% penalty. The plan times it by your age, not your spouse’s.`
+                : `Withdrawing before age ${penaltyAgeText} incurs a ${(penaltyInfo.penaltyRate * 100).toFixed(0)}% penalty`}
             </p>
           </Collapse>
           {spouse && (
@@ -742,13 +791,11 @@ export function AccountForm({ account, profile, onSave, onCancel }: AccountFormP
             </p>
           )}
           <p className="field-hint">
-            Default: {getDefaultWithdrawalAge(
-              { ...formData, id: account?.id || '' },
-              profile.retirementAge,
-              fullCountryConfig,
-              birthYear
-            )}
-            {maxWithdrawalAge < profile.lifeExpectancy && ` (Max: ${maxWithdrawalAge} due to ${country === 'CA' ? 'RRIF minimums' : 'RMD'})`}
+            Default: {defaultWithdrawalAge}
+            {maxWithdrawalAge < profile.lifeExpectancy &&
+              (minimumEveryYear
+                ? ` (Max: ${maxWithdrawalAge}, ${alreadyRetired ? 'your current age' : 'your retirement age'}: a minimum is due every year)`
+                : ` (Max: ${maxWithdrawalAge} due to ${country === 'CA' ? 'RRIF minimums' : 'RMD'})`)}
           </p>
         </div>
       </div>
@@ -785,7 +832,7 @@ export function AccountForm({ account, profile, onSave, onCancel }: AccountFormP
                 onChange={(value) => setContributionEndAge(value)}
                 onClear={() => setContributionEndAge(undefined)}
                 max={120}
-                placeholder={String(profile.retirementAge)}
+                placeholder={String(retireAge)}
                 invalid={!!errors.contributionEndAge}
                 className="field"
               />
@@ -793,7 +840,9 @@ export function AccountForm({ account, profile, onSave, onCancel }: AccountFormP
                 <p className="field-error">{errors.contributionEndAge}</p>
               )}
               <p className="field-hint">
-                {formData.contributionEndAge !== undefined &&
+                {alreadyRetired
+                  ? 'You’re already retired, so the plan has no contributions to stop.'
+                  : formData.contributionEndAge !== undefined &&
                 formData.contributionEndAge >= profile.retirementAge
                   ? `Contributions already end when you retire at ${profile.retirementAge}, so this changes nothing.`
                   : spouse

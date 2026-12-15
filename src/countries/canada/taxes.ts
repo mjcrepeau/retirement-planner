@@ -5,6 +5,8 @@ import {
   FEDERAL_BASIC_PERSONAL_AMOUNT,
   PROVINCIAL_TAX_BRACKETS,
   PROVINCIAL_BASIC_PERSONAL_AMOUNTS,
+  PROVINCIAL_INDEXATION,
+  PROVINCIAL_FIXED_THRESHOLDS,
   ONTARIO_SURTAX,
 } from './constants';
 
@@ -55,7 +57,45 @@ export function calculateFederalIncomeTax(income: number, indexFactor: number = 
 }
 
 /**
- * Calculate provincial income tax
+ * Index a province's brackets, keeping the thresholds the law fixes.
+ *
+ * An indexed threshold that grows past a fixed one above it stops there:
+ * the fixed thresholds are where the law sets the higher rates, so income
+ * above them is taxed at those rates whatever the indexed brackets below
+ * have grown to. Brackets squeezed to nothing are dropped.
+ */
+function indexProvincialBrackets(
+  brackets: TaxBracket[],
+  indexFactor: number,
+  fixedThresholds: number[]
+): TaxBracket[] {
+  if (fixedThresholds.length === 0) return scaleBrackets(brackets, indexFactor);
+
+  // Upper thresholds, indexed unless fixed, then capped from the top down so
+  // they never pass a threshold above them.
+  const tops = brackets.map(b =>
+    b.max === Infinity || fixedThresholds.includes(b.max) ? b.max : b.max * indexFactor
+  );
+  for (let i = tops.length - 2; i >= 0; i--) {
+    tops[i] = Math.min(tops[i], tops[i + 1]);
+  }
+
+  const indexed: TaxBracket[] = [];
+  let min = 0;
+  brackets.forEach((b, i) => {
+    if (tops[i] > min) indexed.push({ min, max: tops[i], rate: b.rate });
+    min = Math.max(min, tops[i]);
+  });
+  return indexed;
+}
+
+/**
+ * Calculate provincial income tax.
+ *
+ * `indexFactor` scales brackets and the basic personal amount where the
+ * province indexes them in law (PROVINCIAL_INDEXATION); thresholds a
+ * province fixes, or a province that doesn't index, stay at the current
+ * figures.
  */
 export function calculateProvincialIncomeTax(
   income: number,
@@ -70,10 +110,15 @@ export function calculateProvincialIncomeTax(
     return 0;
   }
 
-  const scaledBrackets = scaleBrackets(brackets, indexFactor);
+  const provincialIndexFactor = PROVINCIAL_INDEXATION[provinceCode] === 'none' ? 1 : indexFactor;
+  const scaledBrackets = indexProvincialBrackets(
+    brackets,
+    provincialIndexFactor,
+    PROVINCIAL_FIXED_THRESHOLDS[provinceCode] ?? []
+  );
   const basicTax = applyBasicPersonalCredit(
     calculateProgressiveTax(income, scaledBrackets),
-    basicPersonalAmount * indexFactor,
+    basicPersonalAmount * provincialIndexFactor,
     scaledBrackets
   );
 
@@ -91,41 +136,4 @@ export function calculateProvincialIncomeTax(
   }
 
   return basicTax;
-}
-
-/**
- * Get marginal tax rate (federal + provincial)
- */
-export function getMarginalTaxRate(income: number, provinceCode: string): number {
-  const federalBrackets = FEDERAL_TAX_BRACKETS;
-  const provincialBrackets = PROVINCIAL_TAX_BRACKETS[provinceCode] || [];
-
-  // The basic personal amounts are credits, so they don't shift the
-  // brackets: the marginal rate is read straight off income.
-
-  // Find federal marginal rate
-  let federalRate = 0;
-  for (const bracket of federalBrackets) {
-    if (income <= bracket.max) {
-      federalRate = bracket.rate;
-      break;
-    }
-  }
-  if (federalRate === 0 && federalBrackets.length > 0) {
-    federalRate = federalBrackets[federalBrackets.length - 1].rate;
-  }
-
-  // Find provincial marginal rate
-  let provincialRate = 0;
-  for (const bracket of provincialBrackets) {
-    if (income <= bracket.max) {
-      provincialRate = bracket.rate;
-      break;
-    }
-  }
-  if (provincialRate === 0 && provincialBrackets.length > 0) {
-    provincialRate = provincialBrackets[provincialBrackets.length - 1].rate;
-  }
-
-  return federalRate + provincialRate;
 }

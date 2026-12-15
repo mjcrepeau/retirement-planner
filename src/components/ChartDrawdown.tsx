@@ -8,7 +8,7 @@ import {
   ResponsiveContainer,
   Legend,
 } from 'recharts';
-import { AXIS_PROPS, CHART_THEME, LINE_CURSOR, TOOLTIP_CLASS, LEGEND_PROPS, currencyAxisProps } from './chartTheme';
+import { AXIS_PROPS, CHART_THEME, LINE_CURSOR, TOOLTIP_CLASS, LEGEND_PROPS, currencyAxisProps, CHART_HEIGHT } from './chartTheme';
 import { Account, RetirementResult, getTaxTreatment } from '../types';
 import { CHART_COLORS } from '../utils/constants';
 
@@ -53,7 +53,7 @@ function CustomTooltip({ active, payload, label, accounts, result }: CustomToolt
 
   return (
     <div className={TOOLTIP_CLASS}>
-      <p className="text-xs text-ink-2 mb-1.5">Age {label}</p>
+      <p className="text-caption text-ink-2 mb-1.5">Age {label}</p>
       {payload.filter(p => p.value > 0).reverse().map((entry, index) => {
         const account = accounts.find(a => a.id === entry.name);
         return (
@@ -102,7 +102,7 @@ export function ChartDrawdown({ accounts, result, animate = true }: ChartDrawdow
 
   return (
     <div className="w-full h-80 touch-pan-y">
-      <ResponsiveContainer width="100%" height="100%">
+      <ResponsiveContainer width="100%" height={CHART_HEIGHT}>
         <AreaChart data={chartData} margin={{ top: 10, right: 30, left: 0, bottom: 0 }}>
           <CartesianGrid vertical={false} stroke={CHART_THEME.grid} />
           <XAxis
