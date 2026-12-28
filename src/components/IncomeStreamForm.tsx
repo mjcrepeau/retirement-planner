@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useId, useState } from 'react';
 import { IncomeStream, IncomeTaxTreatment, getIncomeTaxTreatmentLabel } from '../types';
 import { NumberInput } from './NumberInput';
 import { focusFirstInvalid } from '../utils/focusInvalid';
@@ -45,6 +45,7 @@ function treatmentLabel(treatment: IncomeTaxTreatment, country: CountryCode): st
 }
 
 export function IncomeStreamForm({ incomeStream, onSave, onCancel, onDirtyChange }: IncomeStreamFormProps) {
+  const formId = useId();
   const { country } = useCountry();
   const newStreamDefaults = NEW_STREAM_DEFAULTS[country];
   const [formData, setFormData] = useState<Omit<IncomeStream, 'id'>>(() => {
@@ -118,10 +119,11 @@ export function IncomeStreamForm({ incomeStream, onSave, onCancel, onDirtyChange
   return (
     <form onSubmit={handleSubmit} noValidate className="space-y-3.5">
       <div>
-        <label className="field-label">
+        <label className="field-label" htmlFor={`${formId}-name`}>
           Name
         </label>
         <input
+          id={`${formId}-name`}
           type="text"
           value={formData.name}
           onChange={(e) => handleChange('name', e.target.value)}
@@ -134,10 +136,11 @@ export function IncomeStreamForm({ incomeStream, onSave, onCancel, onDirtyChange
 
       <div className="grid grid-cols-2 gap-3">
         <div>
-          <label className="field-label">
+          <label className="field-label" htmlFor={`${formId}-monthly-amount`}>
             Monthly amount ($)
           </label>
           <NumberInput
+            id={`${formId}-monthly-amount`}
             value={formData.monthlyAmount}
             onChange={(val) => handleChange('monthlyAmount', val)}
             min={0}
@@ -157,10 +160,11 @@ export function IncomeStreamForm({ incomeStream, onSave, onCancel, onDirtyChange
         </div>
 
         <div>
-          <label className="field-label">
+          <label className="field-label" htmlFor={`${formId}-start-age`}>
             Start age
           </label>
           <NumberInput
+            id={`${formId}-start-age`}
             value={formData.startAge}
             onChange={(val) => handleChange('startAge', val)}
             min={0}
@@ -226,10 +230,11 @@ export function IncomeStreamForm({ incomeStream, onSave, onCancel, onDirtyChange
       </div>
 
       <div>
-        <label className="field-label">
+        <label className="field-label" htmlFor={`${formId}-tax-treatment`}>
           Tax treatment
         </label>
         <select
+          id={`${formId}-tax-treatment`}
           value={formData.taxTreatment}
           onChange={(e) => handleChange('taxTreatment', e.target.value as IncomeTaxTreatment)}
           className="field"

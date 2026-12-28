@@ -396,10 +396,11 @@ export function AccountForm({ account, profile, onSave, onCancel, onDirtyChange 
   return (
     <form onSubmit={handleSubmit} noValidate className="space-y-3.5">
       <div>
-        <label className="field-label">
+        <label className="field-label" htmlFor={`${formId}-account-name`}>
           Account name
         </label>
         <input
+          id={`${formId}-account-name`}
           type="text"
           value={formData.name}
           onChange={(e) => handleChange('name', e.target.value)}
@@ -411,10 +412,11 @@ export function AccountForm({ account, profile, onSave, onCancel, onDirtyChange 
       </div>
 
       <div>
-        <label className="field-label">
+        <label className="field-label" htmlFor={`${formId}-account-type`}>
           Account type
         </label>
         <select
+          id={`${formId}-account-type`}
           value={formData.type}
           onChange={(e) => handleChange('type', e.target.value as AccountType)}
           className="field"
@@ -457,10 +459,11 @@ export function AccountForm({ account, profile, onSave, onCancel, onDirtyChange 
 
       <div className="grid grid-cols-2 gap-3 items-end">
         <div>
-          <label className="field-label">
+          <label className="field-label" htmlFor={`${formId}-current-balance`}>
             Current balance ($)
           </label>
           <NumberInput
+            id={`${formId}-current-balance`}
             value={formData.balance}
             onChange={(val) => handleChange('balance', val)}
             min={0}
@@ -473,11 +476,12 @@ export function AccountForm({ account, profile, onSave, onCancel, onDirtyChange 
 
         {getTaxTreatment(formData.type) === 'taxable' && (
           <div>
-            <label className="field-label">
+            <label className="field-label" htmlFor={`${formId}-cost-basis`}>
               Cost basis ($)
               <Tooltip text="The amount originally invested (contributions, not growth). Used to compute the taxable gains portion of withdrawals. Leave equal to the balance if there are no unrealized gains; future contributions are added to it automatically." />
             </label>
             <NumberInput
+              id={`${formId}-cost-basis`}
               value={formData.costBasis ?? formData.balance}
               onChange={(val) => handleChange('costBasis', val)}
               min={0}
@@ -491,13 +495,14 @@ export function AccountForm({ account, profile, onSave, onCancel, onDirtyChange 
 
         {formData.type === 'hsa' && country === 'US' && (
           <div>
-            <label className="field-label">
+            <label className="field-label" htmlFor={`${formId}-hsa-coverage`}>
               HSA coverage
               <Tooltip text={spouse
                 ? 'Your spouse’s health plan coverage sets the HSA limit: self-only or family. On family coverage, your HSAs share one family limit.'
                 : 'Your health plan’s coverage sets the HSA limit: self-only or family.'} />
             </label>
             <select
+              id={`${formId}-hsa-coverage`}
               value={formData.hsaCoverage ?? 'self'}
               onChange={(e) => handleChange('hsaCoverage', e.target.value as HsaCoverage)}
               className="field"
@@ -641,11 +646,12 @@ export function AccountForm({ account, profile, onSave, onCancel, onDirtyChange 
       <div className="grid grid-cols-2 gap-3 items-end">
         {!percentMode && (
           <div>
-            <label className="field-label">
+            <label className="field-label" htmlFor={`${formId}-contribution-growth`}>
               Contribution growth (%)
               <Tooltip text="Yearly increase in a dollar contribution. Share-of-pay contributions follow the raise instead." />
             </label>
             <NumberInput
+              id={`${formId}-contribution-growth`}
               value={formData.contributionGrowthRate}
               onChange={(val) => handleChange('contributionGrowthRate', val)}
               min={0}
@@ -659,11 +665,12 @@ export function AccountForm({ account, profile, onSave, onCancel, onDirtyChange 
         )}
 
         <div>
-          <label className="field-label">
+          <label className="field-label" htmlFor={`${formId}-expected-return`}>
             Expected return (%)
             <Tooltip text="Yearly return on this account until you retire. From retirement on, every account earns the Return in retirement set under Economic assumptions." />
           </label>
           <NumberInput
+            id={`${formId}-expected-return`}
             value={formData.returnRate}
             onChange={(val) => handleChange('returnRate', val)}
             min={0}
@@ -712,11 +719,12 @@ export function AccountForm({ account, profile, onSave, onCancel, onDirtyChange 
             <>
               <div className="grid grid-cols-2 gap-3 items-end">
                 <div>
-                  <label className="field-label">
+                  <label className="field-label" htmlFor={`${formId}-match-rate`}>
                     Match rate (%)
                     <Tooltip text="What share of each contribution the employer adds" />
                   </label>
                   <NumberInput
+                    id={`${formId}-match-rate`}
                     value={formData.employerMatchPercent || 0}
                     onChange={(val) => handleChange('employerMatchPercent', val)}
                     min={0}
@@ -729,11 +737,12 @@ export function AccountForm({ account, profile, onSave, onCancel, onDirtyChange 
                 </div>
 
                 <div>
-                  <label className="field-label">
+                  <label className="field-label" htmlFor={`${formId}-match-limit`}>
                     Match limit ($)
                     <Tooltip text="Maximum employer match a year, in fixed dollars (not indexed to inflation)" />
                   </label>
                   <NumberInput
+                    id={`${formId}-match-limit`}
                     value={formData.employerMatchLimit || 0}
                     onChange={(val) => handleChange('employerMatchLimit', val)}
                     min={0}
@@ -779,7 +788,7 @@ export function AccountForm({ account, profile, onSave, onCancel, onDirtyChange 
         </h4>
 
         <div>
-          <label className="field-label">
+          <label className="field-label" htmlFor={`${formId}-start-withdrawals-at`}>
             Start withdrawals at age
             <Tooltip text={minimumEveryYear
               ? `${spouse ? 'Your age, not your spouse’s,' : 'Age'} when withdrawals from this account start. A ${typeLabel} owes a minimum withdrawal every year, so this cannot be later than ${alreadyRetired ? 'your current age' : 'your retirement age'}.`
@@ -788,6 +797,7 @@ export function AccountForm({ account, profile, onSave, onCancel, onDirtyChange 
                 : `Age when you plan to start withdrawing from this account. Cannot be later than the ${country === 'CA' ? 'RRIF minimum' : 'RMD'} age, if the account has one.`} />
           </label>
           <NumberInput
+            id={`${formId}-start-withdrawals-at`}
             value={currentWithdrawalAge}
             onChange={(val) => {
               setFormData(prev => ({
