@@ -49,9 +49,10 @@ export function calculateTotalFederalTax(
   ordinaryIncome: number, // Traditional withdrawals, SS, etc.
   capitalGains: number, // Growth portion of taxable account withdrawals
   filingStatus: FilingStatus,
-  indexFactor: number = 1
+  indexFactor: number = 1,
+  seniorDeductions: number = 0
 ): number {
-  return usaTaxes.calculateTotalFederalTax(ordinaryIncome, capitalGains, filingStatus, indexFactor);
+  return usaTaxes.calculateTotalFederalTax(ordinaryIncome, capitalGains, filingStatus, indexFactor, seniorDeductions);
 }
 
 /**

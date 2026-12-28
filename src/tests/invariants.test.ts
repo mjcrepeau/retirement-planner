@@ -37,6 +37,7 @@ import { withWithdrawalAge } from '../utils/withdrawalDefaults';
 import { acceptsEmployerContributions } from '../utils/employerContributions';
 import { spendsAmount } from '../utils/spending';
 import { SHORTFALL_TOLERANCE, pinCurrentYear } from '../utils/constants';
+import { retirementAccounts } from '../utils/reinvestment';
 
 pinCurrentYear(2026);
 
@@ -307,6 +308,7 @@ let passedPlans = 0;
 let failedPlans = 0;
 let checks = 0;
 let requiredPortfolioChecked = 0;
+let reinvestedRows = 0;
 
 /** Every failure message for the plan being checked. */
 let failures: string[] = [];
@@ -400,6 +402,13 @@ function checkRetirement(
   check(rows.length === expectedRows, () => `${label}: ${rows.length} rows, expected ${expectedRows}`);
   check(rows[0]?.age === start, () => `${label}: first row age ${rows[0]?.age}, expected ${start}`);
 
+  // Minimum withdrawals beyond spending go into the plan's first taxable
+  // account, or the one the engine opened.
+  const accounts = retirementAccounts(shownAccounts, retirement);
+  const depositId = accounts.find(a => getTaxTreatment(a.type) === 'taxable')?.id;
+  check(!retirement.reinvestmentAccount || rows.some(r => r.reinvestedAmount > 0),
+    () => `${label}: account opened with nothing reinvested`);
+
   let previous: Record<string, number> = { ...startBalances };
   let firstShortfallAge: number | null = null;
   rows.forEach((row, i) => {
@@ -407,16 +416,25 @@ function checkRetirement(
     check(row.age === start + i, () => `${at}: ages not consecutive`);
     check(row.year === 2026 + (start - profile.currentAge) + i, () => `${at}: year ${row.year}`);
 
-    for (const account of shownAccounts) {
+    check(row.reinvestedAmount >= 0 && row.reinvestedAmount <= row.rmdAmount + 0.01,
+      () => `${at}: reinvested ${row.reinvestedAmount} of minimum ${row.rmdAmount}`);
+    if (row.reinvestedAmount > 0) {
+      reinvestedRows++;
+      check(row.spendingShortfall === 0, () => `${at}: reinvested in a year short of spending`);
+      check(depositId !== undefined, () => `${at}: reinvested with no taxable account`);
+    }
+
+    for (const account of accounts) {
       const id = account.id;
       const before = previous[id] ?? 0;
+      const deposit = id === depositId ? row.reinvestedAmount : 0;
       const w = row.withdrawals[id] ?? 0;
-      const after = row.remainingBalances[id];
+      const after = row.remainingBalances[id] ?? 0;
       check(w >= 0, () => `${at}: ${id} withdrawal ${w} < 0`);
       check(w <= before + 1e-6 * Math.max(1, before), () => `${at}: ${id} withdrew ${w} from ${before}`);
       check(after >= 0, () => `${at}: ${id} balance ${after} < 0`);
-      check(close(after, (before - w) * (1 + rr)),
-        () => `${at}: ${id} end ${after} ≠ (${before} − ${w}) × ${1 + rr}`);
+      check(close(after, (before - w + deposit) * (1 + rr)),
+        () => `${at}: ${id} end ${after} ≠ (${before} − ${w} + ${deposit}) × ${1 + rr}`);
     }
     previous = row.remainingBalances;
 
@@ -453,7 +471,7 @@ function checkRetirement(
     }
     if (spendsAmount(shownAssumptions) && row.spendingShortfall === 0) {
       // Within the $1 shortfall tolerance plus the gross-up's 50¢ convergence.
-      check(row.afterTaxIncome >= row.targetSpending - SHORTFALL_TOLERANCE - 0.5,
+      check(row.afterTaxIncome - row.reinvestedAmount >= row.targetSpending - SHORTFALL_TOLERANCE - 0.5,
         () => `${at}: after-tax ${row.afterTaxIncome} below target ${row.targetSpending} with no shortfall`);
     }
   });
@@ -546,7 +564,7 @@ console.log('INVARIANTS SUMMARY');
 console.log('='.repeat(60));
 console.log(`  ✓ Plans passed: ${passedPlans}`);
 console.log(`  ✗ Plans failed: ${failedPlans}`);
-console.log(`  Checks: ${checks} (portfolio needed checked on ${requiredPortfolioChecked} plans), ${seconds}s, seed ${SEED}`);
+console.log(`  Checks: ${checks} (portfolio needed checked on ${requiredPortfolioChecked} plans; ${reinvestedRows} rows with reinvested minimums), ${seconds}s, seed ${SEED}`);
 console.log('='.repeat(60) + '\n');
 
 if (failedPlans > 0) process.exit(1);

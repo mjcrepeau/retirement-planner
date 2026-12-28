@@ -15,7 +15,7 @@ import {
   calculateCapitalGainsTax,
   getStandardDeduction,
 } from '../utils/taxes';
-import { calculateTaxableSocialSecurity, calculateNetInvestmentIncomeTax } from '../countries/usa/taxes';
+import { calculateSeniorDeduction, calculateTaxableSocialSecurity, calculateNetInvestmentIncomeTax } from '../countries/usa/taxes';
 import { getRMDDivisor, pinCurrentYear } from '../utils/constants';
 import { Account, Profile, Assumptions, IncomeStream, RetirementResult } from '../types';
 import { getCountryConfig } from '../countries';
@@ -1022,23 +1022,25 @@ function testCostBasisTracking(): void {
   assertApprox(fullBasisTax, 0, 0.01, 'Full-basis withdrawal has no gains and no tax');
 
   // Exact check: a basis of 0 means 100% gains (not an "unknown" 50%).
-  // Single, $100k withdrawal, all gains: taxable = $100,000 - $16,600 =
-  // $83,400; ($83,400 - $51,050) @ 15% = $4,852.50
+  // Single, 65 in 2026, $100k withdrawal, all gains. Deductions: $16,600
+  // standard + $2,100 at 65 + the senior deduction, $6,000 - 6% x ($100,000 -
+  // $75,000) = $4,500. Taxable = $100,000 - $23,200 = $76,800;
+  // ($76,800 - $51,050) @ 15% = $3,862.50
   const singleProfile: Profile = { ...profile, filingStatus: 'single' };
   const zeroBasisSmall: Account = { ...taxableAccount, balance: 1000000, costBasis: 0 };
   const zeroBasisSmallResult = calculateWithdrawals(
     [zeroBasisSmall], singleProfile, { ...assumptions, safeWithdrawalRate: 0.10 },
     calculateAccumulation([zeroBasisSmall], singleProfile, usConfig), usConfig
   );
-  assertApprox(zeroBasisSmallResult.yearlyWithdrawals[0].federalTax, 4852.50, 0.01,
+  assertApprox(zeroBasisSmallResult.yearlyWithdrawals[0].federalTax, 3862.50, 0.01,
     'Zero basis: entire $100k withdrawal is taxed as gains');
 
   console.log('\n--- Early-access fallback uses pre-withdrawal gain ratio ---');
 
   // Taxable account not available until 70, so the whole $100k is drawn in
   // the step 7 early-access fallback. Basis $20k -> 80% gains = $80k.
-  // Single: taxable = $80,000 - $16,600 = $63,400;
-  // ($63,400 - $51,050) @ 15% = $1,852.50
+  // Single at 65: deductions $16,600 + $2,100 + ($6,000 - 6% x $5,000) =
+  // $24,400; ($55,600 - $51,050) @ 15% = $682.50
   const lockedTaxable: Account = {
     ...taxableAccount,
     balance: 100000,
@@ -1051,7 +1053,7 @@ function testCostBasisTracking(): void {
   );
   assertApprox(lockedResult.yearlyWithdrawals[0].totalWithdrawal, 100000, 0.01,
     'Locked taxable account fully drawn via early-access fallback');
-  assertApprox(lockedResult.yearlyWithdrawals[0].federalTax, 1852.50, 0.01,
+  assertApprox(lockedResult.yearlyWithdrawals[0].federalTax, 682.50, 0.01,
     'Early-access full drawdown taxes 80% of it as gains (ratio read before balance drops)');
 
   console.log('\n--- Contributions add to basis during accumulation ---');
@@ -1931,9 +1933,10 @@ function testInflationIndexing(): void {
   const accum = calculateAccumulation([account], profile, usConfig);
   const result = calculateWithdrawals([account], profile, assumptions, accum, usConfig);
 
-  const firstYear = result.yearlyWithdrawals[0];
+  // From 2029: the deduction for seniors, a fixed amount, ends after 2028.
+  const firstYear = result.yearlyWithdrawals.find(y => y.year === 2029)!;
   const lastYear = result.yearlyWithdrawals[result.yearlyWithdrawals.length - 1];
-  const firstRealTax = firstYear.totalTax;
+  const firstRealTax = firstYear.totalTax / Math.pow(1.03, firstYear.age - 65);
   const lastRealTax = lastYear.totalTax / Math.pow(1.03, lastYear.age - 65);
   assertApprox(lastRealTax, firstRealTax, firstRealTax * 0.01, 'Real tax constant across years for constant real income');
 
@@ -3161,11 +3164,9 @@ function testUSTaxCoverage(): void {
   // Engine: single filer, all-gains brokerage (basis $0), $24k SS stream,
   // 6% of $2M = $120k spending -> $96k withdrawn, all of it gain.
   //   PI = $96,000 + $12,000 = $108,000 > $34k: taxable SS = 85% cap = $20,400
-  //   ordinary $20,400 - $16,600 = $3,800 x 10% = $380
-  //   gains stack from $3,800: $47,250 at 0% (to $51,050), $48,750 x 15%
-  //   = $7,312.50 -> federal $7,692.50
-  // (If gains were left out of PI, no SS would be taxable and the tax would
-  // be $4,252.50.)
+  //   deductions at 67 in 2026: $16,600 + $2,100 + ($6,000 - 6% x ($116,400
+  //   - $75,000) = $3,516) = $22,216, all of ordinary income and $1,816 of
+  //   gains; ($94,184 - $51,050) x 15% = $6,470.10
   const brokerage: Account = {
     id: 'brk', name: 'Brokerage', type: 'taxable', balance: 2000000, costBasis: 0,
     annualContribution: 0, contributionGrowthRate: 0, returnRate: 0,
@@ -3180,8 +3181,8 @@ function testUSTaxCoverage(): void {
     [brokerage], gainsProfile, gainsAssumptions, gainsAccum, usConfig, gainsStreams
   ).yearlyWithdrawals[0];
   assertApprox(gainsYear.withdrawals.brk, 96000, 0.01, 'Engine withdraws $96k of gains');
-  assertApprox(gainsYear.federalTax, 7692.50, 0.01,
-    'Engine: realized gains push SS to 85% taxable (federal $7,692.50)');
+  assertApprox(gainsYear.federalTax, 6470.10, 0.01,
+    'Engine: realized gains push SS to 85% taxable (federal $6,470.10)');
 
   console.log('\n--- SS thresholds stay frozen while brackets index ---');
 
@@ -3665,8 +3666,10 @@ function testTaxTableYear(): void {
   );
   const [y2026, y2027] = run().yearlyWithdrawals;
   assert(y2026.year === 2026 && y2027.year === 2027, 'Rows follow the pinned year');
-  assertApprox(y2026.federalTax, calculateTotalFederalTax(80000, 0, 'single', 1 / 1.03), 0.01, '2026 tax uses the 2027 brackets deflated one year');
-  assertApprox(y2027.federalTax, calculateTotalFederalTax(80000 * 1.03, 0, 'single', 1), 0.01, '2027 tax uses the 2027 brackets as published');
+  // At 65 the deductions also hold $2,100 (indexed) and the senior deduction
+  // (not indexed): $6,000 - 6% of income over $75,000.
+  assertApprox(y2026.federalTax, calculateTotalFederalTax(80000, 0, 'single', 1 / 1.03, 2100 / 1.03 + 5700), 0.01, '2026 tax uses the 2027 brackets deflated one year');
+  assertApprox(y2027.federalTax, calculateTotalFederalTax(80000 * 1.03, 0, 'single', 1, 2100 + 5556), 0.01, '2027 tax uses the 2027 brackets as published');
 
   // The spending multiplier stays based on today: 2026 spends the
   // withdrawal rate's amount, undeflated.
@@ -3677,7 +3680,7 @@ function testTaxTableYear(): void {
   const later = run().yearlyWithdrawals[0];
   pinCurrentYear(2026);
   assert(later.year === 2030, 'The first row is the pinned year');
-  assertApprox(later.federalTax, calculateTotalFederalTax(80000, 0, 'single', Math.pow(1.03, 3)), 0.01, '2030 tax indexes the 2027 brackets three years');
+  assertApprox(later.federalTax, calculateTotalFederalTax(80000, 0, 'single', Math.pow(1.03, 3), 2100 * Math.pow(1.03, 3)), 0.01, '2030 tax indexes the 2027 brackets three years');
 
   // Contribution limits are 2027 amounts too: $25,500 is 2027's 401(k)
   // limit, so in 2026 (limit $25,500 / 1.03) it is over.
@@ -4342,7 +4345,8 @@ function testStateTaxExcludesSocialSecurity(): void {
     accounts, profile, assumptions, calculateAccumulation(accounts, profile, usConfig), usConfig, streams
   ).yearlyWithdrawals[0];
   assertApprox(row.totalWithdrawal, 60000, 0.01, 'Engine withdraws $60k on top of the benefit');
-  assertApprox(row.stateTax, 1340, 0.01, 'Engine state tax leaves out Social Security');
+  // At 67 the deduction is $33,200 + 2 x $1,700 = $36,600.
+  assertApprox(row.stateTax, (60000 - 36600) * 0.05, 0.01, 'Engine state tax leaves out Social Security');
 }
 
 function testStaleSpendingSteps(): void {
@@ -4460,6 +4464,123 @@ function testConvertedFundStartAges(): void {
   );
 }
 
+function testSeniorDeductions(): void {
+  section('US: DEDUCTIONS AT 65 AND OLDER');
+
+  const single: Profile = {
+    country: 'US', region: 'CA', currentAge: 65, retirementAge: 65, lifeExpectancy: 90,
+    filingStatus: 'single', stateTaxRate: 0.05,
+  };
+  const mfj: Profile = { ...single, filingStatus: 'married_filing_jointly' };
+  const at = (profile: Profile, income: number, age: number, year: number, index = 1, gains = 0) =>
+    usConfig.calculateYearlyTaxes(income, gains, profile, index, 0, { age, year, pensionIncome: 0 });
+
+  assertApprox(at(single, 60000, 64, 2027).federalTax, usConfig.calculateYearlyTaxes(60000, 0, single).federalTax, 0.01,
+    'Nothing extra at 64');
+  // $60,000 - $16,600 - $2,100 - $6,000 = $35,300: $1,280 + $22,500 x 12%
+  assertApprox(at(single, 60000, 65, 2027).federalTax, 3980, 0.01, 'Single, 65, 2027: $2,100 + $6,000 more');
+  // $60,000 - $18,700 = $41,300: $1,280 + $28,500 x 12%
+  assertApprox(at(single, 60000, 65, 2029).federalTax, 4700, 0.01, 'The $6,000 ends after 2028; the $2,100 stays');
+  // $100,000 - $33,200 - $3,400 - $12,000 = $51,400: $2,560 + $25,800 x 12%
+  assertApprox(at(mfj, 100000, 65, 2028).federalTax, 5656, 0.01, 'Joint: both amounts twice');
+  assertApprox(at(mfj, 100000, 65, 2028).regionalTax, (100000 - 36600) * 0.05, 0.01,
+    'State tax gets the 65+ standard deduction, not the $6,000');
+
+  assertApprox(calculateSeniorDeduction(75000, 'single', 70, 2027), 6000, 0.01, 'Whole at the threshold');
+  assertApprox(calculateSeniorDeduction(100000, 'single', 70, 2027), 4500, 0.01, 'Single, $100k: $4,500');
+  assertApprox(calculateSeniorDeduction(175000, 'single', 70, 2027), 0, 0.01, 'Single: gone at $175k');
+  assertApprox(calculateSeniorDeduction(200000, 'married_filing_jointly', 70, 2027), 6000, 0.01,
+    'Joint, $200k: each $6,000 loses $3,000');
+  assertApprox(calculateSeniorDeduction(250000, 'married_filing_jointly', 70, 2027), 0, 0.01, 'Joint: gone at $250k');
+
+  // All gains: the extra deductions shelter them too. $80,000 - $16,600 -
+  // $2,100 = $61,300; ($61,300 - $51,050) x 15%
+  assertApprox(at(single, 0, 65, 2030, 1, 80000).federalTax, 1537.5, 0.01, 'The additions offset capital gains');
+  assertApprox(at(single, 120000, 65, 2040, 2).federalTax, 2 * 4700, 0.01, 'The $2,100 is indexed');
+
+  assertApprox(usConfig.getLowBracketFillTarget('single', single, 64), 68625, 0.01, 'Bracket fill before 65');
+  assertApprox(usConfig.getLowBracketFillTarget('single', single, 65), 70725, 0.01, 'Bracket fill from 65: $2,100 more');
+  assertApprox(usConfig.getLowBracketFillTarget('married_filing_jointly', mfj, 65), 140650, 0.01, 'Joint: $3,400 more');
+}
+
+function testReinvestedMinimums(): void {
+  section('MINIMUM WITHDRAWALS BEYOND SPENDING ARE REINVESTED');
+
+  const ira: Account = {
+    id: 'ira', name: 'IRA', type: 'traditional_ira', balance: 2650000, annualContribution: 0,
+    contributionGrowthRate: 0, returnRate: 0,
+  };
+  const brokerage: Account = {
+    id: 'brk', name: 'Brokerage', type: 'taxable', balance: 50000, costBasis: 20000, annualContribution: 0,
+    contributionGrowthRate: 0, returnRate: 0,
+  };
+  // 75 in 2026 (born 1951, RMDs from 73).
+  const profile: Profile = {
+    country: 'US', region: 'CA', currentAge: 75, retirementAge: 75, lifeExpectancy: 80,
+    filingStatus: 'single', stateTaxRate: 0,
+  };
+  const amount: Assumptions = {
+    inflationRate: 0, safeWithdrawalRate: 0.04, retirementReturnRate: 0.05,
+    spendingMode: 'amount', annualSpending: 40000,
+  };
+  const run = (accounts: Account[], assumptions: Assumptions, p: Profile = profile, config = usConfig) =>
+    calculateWithdrawals(accounts, p, assumptions, calculateAccumulation(accounts, p, config), config, []);
+
+  const own = run([ira, brokerage], amount);
+  const y = own.yearlyWithdrawals[0];
+  assertApprox(y.rmdAmount, 2650000 / 24.6, 0.01, 'RMD at 75');
+  assertApprox(y.reinvestedAmount, y.rmdAmount - 40000 - y.totalTax, 1, 'Amount mode: what is left after spending and all tax');
+  assertApprox(y.remainingBalances.brk, (50000 + y.reinvestedAmount) * 1.05, 0.01, 'It goes into the plan’s taxable account, then grows');
+  assert(own.reinvestmentAccount === undefined, 'No account is generated when the plan has one');
+
+  const generated = run([ira], amount);
+  const g = generated.yearlyWithdrawals[0];
+  const id = generated.reinvestmentAccount?.id ?? '';
+  assert(generated.reinvestmentAccount?.type === 'taxable', 'Without a taxable account one is opened');
+  assertApprox(g.remainingBalances[id], g.reinvestedAmount * 1.05, 0.01, 'The opened account holds the money');
+  assertApprox(g.totalRemainingBalance, (2650000 - g.totalWithdrawal + g.reinvestedAmount) * 1.05, 0.01, 'The total includes it');
+
+  // % of portfolio: spending (before tax) of 2% = $53,000; the tax caused by
+  // the excess is paid from the excess.
+  const rate = run([ira], { ...amount, spendingMode: 'withdrawalRate', safeWithdrawalRate: 0.02 }).yearlyWithdrawals[0];
+  const spentTax = usConfig.calculateYearlyTaxes(53000, 0, profile, 1, 0, { age: 75, year: 2026, pensionIncome: 0 }).federalTax;
+  assertApprox(rate.reinvestedAmount, rate.rmdAmount - 53000 - (rate.totalTax - spentTax), 0.01,
+    'Rate mode: the excess less the tax it caused');
+  assertApprox(rate.afterTaxIncome - rate.reinvestedAmount, 53000 - spentTax, 0.01,
+    'Rate mode: spending after tax is what it would be without the excess');
+
+  // The money is spent later, and only its growth is taxed.
+  const late = run([{ ...ira, balance: 300000 }], {
+    ...amount, annualSpending: 0, spendingSteps: [{ id: 's', fromAge: 77, annualSpending: 200000 }],
+  });
+  const lateId = late.reinvestmentAccount?.id ?? '';
+  assert(late.yearlyWithdrawals[2].withdrawals[lateId] > 0, 'Later spending draws on the reinvested money');
+
+  const plenty = run([ira], { ...amount, annualSpending: 150000 });
+  assert(
+    plenty.yearlyWithdrawals.every(r => r.reinvestedAmount === 0) && plenty.reinvestmentAccount === undefined,
+    'Spending above the RMD: nothing is reinvested and no account appears'
+  );
+
+  const rrsp: Account = { ...ira, id: 'rrsp', name: 'RRSP', type: 'rrsp' };
+  const ca = run([rrsp], amount, { ...profile, country: 'CA', region: 'ON' }, caConfig);
+  assert(ca.reinvestmentAccount?.type === 'non_registered' && ca.yearlyWithdrawals[0].reinvestedAmount > 0,
+    'Canada: RRIF minimums beyond spending go to a non-registered account');
+
+  // Quebec: $1 of pension income earns $1.25 of credit base, so a small
+  // minimum can lower the tax. No more than the minimum is reinvested.
+  const qcProfile: Profile = { ...profile, country: 'CA', region: 'QC' };
+  const small: Account[] = [{ ...rrsp, balance: 1000 }];
+  const other: IncomeStream[] = [
+    { id: 'rent', name: 'Rent', monthlyAmount: 3000, startAge: 65, taxTreatment: 'other_income' },
+  ];
+  const qc = calculateWithdrawals(
+    small, qcProfile, { ...amount, spendingMode: 'withdrawalRate' },
+    calculateAccumulation(small, qcProfile, caConfig), caConfig, other
+  ).yearlyWithdrawals[0];
+  assertApprox(qc.reinvestedAmount, qc.rmdAmount, 0.01, 'Quebec: a tax-lowering minimum is reinvested whole, no more');
+}
+
 function testBirthYearUsesPinnedYear(): void {
   section('BIRTH YEAR FOLLOWS THE PINNED CALENDAR YEAR');
   pinCurrentYear(2031);
@@ -4528,6 +4649,8 @@ function runAllTests(): void {
   testStaleSpendingSteps();
   testConvertedFundStartAges();
   testBirthYearUsesPinnedYear();
+  testSeniorDeductions();
+  testReinvestedMinimums();
 
   console.log('\n' + '='.repeat(60));
   console.log('TEST SUMMARY');

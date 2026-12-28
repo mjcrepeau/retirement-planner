@@ -305,6 +305,9 @@ export function SummaryCards({
   const surplusText = onTarget
     ? 'on target'
     : `${formatCurrency(Math.abs(surplus))} ${surplus > 0 ? 'surplus' : 'short'}`;
+  const reinvestedNote = firstYear && firstYear.reinvestedAmount > 0
+    ? ` The minimum withdrawal is more than that needs, so ${formatCurrency(firstYear.reinvestedAmount)} is reinvested.`
+    : '';
   const spendingDetails = (
     <>
       <p>
@@ -317,6 +320,7 @@ export function SummaryCards({
           To spend that, the first year withdraws {formatCurrency(firstYear.totalWithdrawal)} and pays{' '}
           {formatCurrency(firstYear.totalTax)} in tax
           {firstYear.grossIncome > firstYear.totalWithdrawal ? ', with income streams and benefits covering the rest.' : '.'}
+          {reinvestedNote}
         </p>
       )}
       {spendingSteps.length > 0 && (
@@ -355,7 +359,7 @@ export function SummaryCards({
         <p>
           In the first year, {formatCurrency(firstYear.totalWithdrawal)} comes from your accounts
           {firstYearIncome > 0 && <> and {formatCurrency(firstYearIncome)} from income streams and benefits</>}, and{' '}
-          {formatCurrency(firstYear.totalTax)} goes to tax.
+          {formatCurrency(firstYear.totalTax)} goes to tax.{reinvestedNote}
         </p>
       )}
     </>

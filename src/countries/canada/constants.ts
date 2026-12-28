@@ -194,6 +194,63 @@ export const PROVINCIAL_BASIC_PERSONAL_AMOUNTS: Record<string, number> = {
   YT: 16879, // 2027 (mirrors federal Basic Personal Amount)
 };
 
+// Credits for people 65 and older, 2027. Amounts are credit bases, valued at
+// the lowest bracket rate like the basic personal amount.
+// Sources: CRA indexation table (federal), the 2027 TD1 form of each province
+// and territory, and Finances Québec's 2027 parameters (QC).
+export const SENIOR_CREDIT_AGE = 65;
+
+// Outside Quebec the age amount shrinks by 15% of net income over its
+// threshold.
+export const AGE_AMOUNT_REDUCTION_RATE = 0.15;
+
+export interface SeniorCreditAmounts {
+  ageAmount: number;
+  /** Net income at which the age amount starts to shrink. */
+  ageThreshold: number;
+  /** Set where the law fixes the threshold while the amount is indexed (NS). */
+  ageThresholdFixed?: boolean;
+  /** The most pension income that earns the credit. */
+  pensionAmount: number;
+  /** Most pension amounts are fixed in law; set where it is indexed. */
+  pensionIndexed?: boolean;
+  /** A further amount at 65 that isn't income-tested (SK). */
+  supplement?: number;
+}
+
+export const FEDERAL_SENIOR_CREDITS: SeniorCreditAmounts = {
+  ageAmount: 9448, ageThreshold: 47639, pensionAmount: 2000,
+};
+
+// Quebec is separate (QUEBEC_SENIOR_CREDITS). Not modeled: Nova Scotia's
+// $1,000 credit for seniors with taxable income under $24,000.
+export const PROVINCIAL_SENIOR_CREDITS: Record<string, SeniorCreditAmounts> = {
+  AB: { ageAmount: 6472, ageThreshold: 48179, pensionAmount: 1788, pensionIndexed: true },
+  BC: { ageAmount: 5927, ageThreshold: 44119, pensionAmount: 1000 },
+  MB: { ageAmount: 3728, ageThreshold: 27749, pensionAmount: 1000 },
+  NB: { ageAmount: 6318, ageThreshold: 47035, pensionAmount: 1000 },
+  NL: { ageAmount: 7378, ageThreshold: 40429, pensionAmount: 1000 },
+  NS: { ageAmount: 6030, ageThreshold: 30828, ageThresholdFixed: true, pensionAmount: 1173 },
+  NT: { ageAmount: 9133, ageThreshold: 47639, pensionAmount: 1000 },
+  NU: { ageAmount: 12876, ageThreshold: 47639, pensionAmount: 2000 },
+  ON: { ageAmount: 6475, ageThreshold: 48202, pensionAmount: 1834, pensionIndexed: true },
+  PE: { ageAmount: 6510, ageThreshold: 36600, pensionAmount: 1000 },
+  SK: { ageAmount: 6054, ageThreshold: 45069, pensionAmount: 1000, supplement: 3136 },
+  YT: { ageAmount: 9448, ageThreshold: 47639, pensionAmount: 2000 },
+};
+
+// Quebec adds its age and retirement income amounts together and reduces the
+// total by 18.75% of FAMILY net income over one threshold. The retirement
+// amount is 1.25 × retirement income, up to its maximum. All are indexed.
+// The amount for a person living alone is not modeled.
+export const QUEBEC_SENIOR_CREDITS = {
+  ageAmount: 4112,
+  retirementAmount: 3653,
+  retirementIncomeMultiple: 1.25,
+  threshold: 44310,
+  reductionRate: 0.1875,
+};
+
 // Canadian Provinces and Territories
 export const CANADIAN_PROVINCES = [
   { code: 'AB', name: 'Alberta' },

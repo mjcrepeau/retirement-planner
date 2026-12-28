@@ -1,9 +1,11 @@
-import type { CountryConfig, AccountTypeConfig, Region, AccountGroup, PenaltyInfo } from '../index';
+import type { CountryConfig, SeniorTaxContext, AccountTypeConfig, Region, AccountGroup, PenaltyInfo } from '../index';
 import type { Profile } from '../../types';
 import {
   calculateTotalFederalTax,
   calculateNetInvestmentIncomeTax,
   getStandardDeduction,
+  getAdditionalStandardDeduction,
+  calculateSeniorDeduction,
   getLowBracketFillTarget,
   calculateTaxableSocialSecurity,
 } from './taxes';
@@ -96,17 +98,30 @@ export const USConfig: CountryConfig = {
     capitalGains: number,
     profile: Profile,
     indexFactor: number = 1,
-    taxableBenefitIncome: number = 0
+    taxableBenefitIncome: number = 0,
+    senior?: SeniorTaxContext
   ): { federalTax: number; regionalTax: number; taxableIncome: number } => {
     const filingStatus = profile.filingStatus;
+    // From 65: the additional standard deduction (indexed) and, through
+    // 2028, the deduction for seniors (not indexed).
+    const additionalDeduction = senior
+      ? getAdditionalStandardDeduction(filingStatus, senior.age) * indexFactor
+      : 0;
+    const seniorDeduction = senior
+      ? calculateSeniorDeduction(ordinaryIncome + capitalGains, filingStatus, senior.age, senior.year)
+      : 0;
     // Regular income tax plus the 3.8% Net Investment Income Tax on gains
     // once MAGI passes its (unindexed) threshold.
     const federalTax =
-      calculateTotalFederalTax(ordinaryIncome, capitalGains, filingStatus, indexFactor) +
+      calculateTotalFederalTax(
+        ordinaryIncome, capitalGains, filingStatus, indexFactor, additionalDeduction + seniorDeduction
+      ) +
       calculateNetInvestmentIncomeTax(capitalGains, ordinaryIncome, filingStatus);
-    const standardDeduction = getStandardDeduction(filingStatus) * indexFactor;
-    // The flat state rate applies to income less the standard deduction,
-    // leaving out Social Security, which most states don't tax.
+    const standardDeduction = getStandardDeduction(filingStatus) * indexFactor + additionalDeduction;
+    // The flat state rate applies to income less the standard deduction
+    // (with the 65+ addition, but not the temporary federal deduction for
+    // seniors, which few states follow), leaving out Social Security, which
+    // most states don't tax.
     const regionalTax = calculateStateTax(
       Math.max(0, ordinaryIncome - taxableBenefitIncome + capitalGains - standardDeduction),
       profile.stateTaxRate || 0
@@ -135,9 +150,9 @@ export const USConfig: CountryConfig = {
     return calculateTaxableSocialSecurity(totalSS, otherOrdinaryIncome, profile.filingStatus);
   },
 
-  getLowBracketFillTarget: (filingStatus?: string): number => {
+  getLowBracketFillTarget: (filingStatus?: string, _profile?: Profile, age?: number): number => {
     // Standard deduction + top of the 12% bracket gives good tax efficiency
-    return getLowBracketFillTarget(filingStatus);
+    return getLowBracketFillTarget(filingStatus, age);
   },
 
   getRegions: (): Region[] => {

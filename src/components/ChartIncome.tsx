@@ -82,6 +82,12 @@ function CustomTooltip({ active, payload, label, result, currency }: CustomToolt
           <span style={{ color: CHART_COLORS.spending }}>After-tax income</span>
           <span className="num text-ink">{formatTooltipValue(yearData.afterTaxIncome, currency)}</span>
         </div>
+        {yearData.reinvestedAmount > 0 && (
+          <div className="flex justify-between gap-4">
+            <span className="text-ink-2">Of which reinvested</span>
+            <span className="num text-ink">{formatTooltipValue(yearData.reinvestedAmount, currency)}</span>
+          </div>
+        )}
       </div>
     </div>
   );

@@ -31,6 +31,27 @@ export const TAX_BRACKETS_SINGLE: TaxBracket[] = [
 export const STANDARD_DEDUCTION_MFJ = 33200;
 export const STANDARD_DEDUCTION_SINGLE = 16600;
 
+// The age from which the senior deductions below apply.
+export const SENIOR_AGE = 65;
+
+// 2027 additional standard deduction at 65 or older (Rev. Proc. 2026-35,
+// §4.15(3)), per person: $1,700, or $2,100 if unmarried. Indexed like the
+// standard deduction.
+export const ADDITIONAL_STANDARD_DEDUCTION_MARRIED = 1700;
+export const ADDITIONAL_STANDARD_DEDUCTION_SINGLE = 2100;
+
+// Deduction for seniors (IRC §151(d)(5)(C), One Big Beautiful Bill Act):
+// $6,000 for each person 65 or older, for 2025 through 2028 only. Each
+// person's $6,000 shrinks by 6% of modified AGI over the threshold. Neither
+// the amount nor the thresholds are indexed.
+export const SENIOR_DEDUCTION = {
+  amount: 6000,
+  firstYear: 2025,
+  lastYear: 2028,
+  phaseOutRate: 0.06,
+  phaseOutThresholds: { single: 75000, married_filing_jointly: 150000 },
+};
+
 // Social Security taxability thresholds (provisional income). These are
 // FROZEN by statute — unlike brackets, they have never been indexed to
 // inflation — so projections must NOT scale them. Over long horizons this

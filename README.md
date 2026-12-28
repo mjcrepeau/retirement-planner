@@ -60,8 +60,8 @@ Model multiple sources of retirement income beyond portfolio withdrawals:
 
 ### Tax-Aware Withdrawals
 Each year, withdrawals follow a fixed order, a common rule of thumb for keeping taxes down (not an optimized plan). Only accounts past their configured withdrawal start age are used until the last step.
-1. **Required Minimum Distributions (RMDs)**: Mandatory withdrawals from pre-tax accounts starting at age 73 or 75 depending on birth year, which is estimated from your age (RRIF minimum withdrawals from 72 in Canada, or every year for an account already a RRIF or LIF)
-2. **Fill the Low Bracket**: More pre-tax withdrawals until ordinary income reaches the standard deduction plus the top of the 12% bracket (US) or the top of the first federal bracket (Canada), in 2027 dollars indexed to each year, and never more than the year's spending still needs
+1. **Required Minimum Distributions (RMDs)**: Mandatory withdrawals from pre-tax accounts starting at age 73 or 75 depending on birth year, which is estimated from your age (RRIF minimum withdrawals from 72 in Canada, or every year for an account already a RRIF or LIF). Any part beyond the year's spending is reinvested, after tax, in a taxable account
+2. **Fill the Low Bracket**: More pre-tax withdrawals until ordinary income reaches the standard deduction (with the 65+ addition) plus the top of the 12% bracket (US) or the top of the first federal bracket (Canada), in 2027 dollars indexed to each year, and never more than the year's spending still needs
 3. **Roth / TFSA**: Tax-free withdrawals for remaining needs
 4. **Taxable / Non-Registered**: Only the gains are taxed
 5. **HSA** (US): Modeled as tax-free and penalty-free (assumes qualified medical expenses)
@@ -75,12 +75,14 @@ Each year, withdrawals follow a fixed order, a common rule of thumb for keeping 
 - Long-term capital gains rates with 0%/15%/20% brackets
 - Net Investment Income Tax (3.8%) on capital gains above $200,000 / $250,000 of income (thresholds fixed by law)
 - A flat state tax rate on income other than Social Security, after the standard deduction
-- Standard deduction applied automatically
+- Standard deduction applied automatically, with the additional amount from 65
+- The $6,000 deduction for seniors through 2028, with its income phase-out
 - Social Security taxation via the provisional-income phase-in (0–85% taxable; the thresholds are frozen by law, not indexed)
 - 10% early-withdrawal penalty on pre-tax withdrawals before 59½
 
 #### Canada
 - 2027 Federal tax brackets with Basic Personal Amount
+- Age and pension income amounts from 65, federal and provincial
 - Provincial tax rates for all provinces and territories, with the Ontario surtax and the Quebec federal abatement
 - Capital gains inclusion rate (flat 50%, stacked on ordinary income)
 - CPP/OAS benefit integration: start-age adjustments, OAS 10% higher from 75, and the OAS clawback
@@ -278,6 +280,7 @@ src/
 │   ├── penaltyCalculator.ts      # Early withdrawal penalty rules
 │   ├── projections.ts            # Accumulation phase calculations
 │   ├── registerServiceWorker.ts  # Registers the offline service worker
+│   ├── reinvestment.ts           # Account for minimum withdrawals beyond spending
 │   ├── requiredPortfolio.ts      # Portfolio needed for an after-tax spending amount
 │   ├── returnScenarios.ts        # Conservative / Expected / Optimistic returns
 │   ├── spending.ts               # Spending mode and spending changes by age
@@ -318,9 +321,10 @@ For each year of retirement:
 1. Determine spending: the safe withdrawal rate × the portfolio at retirement (total spending before tax), or your after-tax amount for that age, both grown with inflation
 2. Subtract income streams and government benefits from the spending need
 3. Take Required Minimum Distributions (from age 73 or 75 by birth year; RRIF minimums from 72)
-4. Withdraw the rest from accounts in the tax-aware order
+4. Withdraw the rest of the need from accounts in the tax-aware order
 5. Calculate federal and state/provincial taxes and any penalties; with an after-tax amount, repeat the year with the tax added to the need until it settles
-6. Apply the Return in retirement to the remaining balances
+6. Reinvest any required minimum beyond the year's need in the first taxable account (one is opened if the plan has none)
+7. Apply the Return in retirement to the remaining balances
 
 ### Key Assumptions
 - Investment returns are applied annually
@@ -331,14 +335,16 @@ For each year of retirement:
 - Tax brackets, deductions, and basic personal amounts are 2027 values, indexed from 2027 to each year at the assumed inflation rate (except where the law fixes them, see above)
 - CPP and OAS are modeled as 100% taxable income; US Social Security follows the provisional-income phase-in (0–85% taxable)
 - With spending as a % of the portfolio, the amount is pre-tax: taxes are paid out of withdrawals rather than added on top. With an after-tax amount, withdrawals cover the tax too
-- RMD/RRIF withdrawals in excess of the spending need are counted as income for that year rather than reinvested
+- RMD/RRIF withdrawals beyond the spending need are reinvested after tax; income streams and benefits larger than spending are treated as spent
+- From 65, Canadian registered withdrawals count as pension income, as if paid from a RRIF
 - The portfolio runs out in the first year it falls short of spending by more than $1
 
 ### Limitations
 - Roth and TFSA withdrawals are treated as tax- and penalty-free at any age (the US 59½ and 5-year rules for Roth earnings are not modeled)
 - HSA withdrawals are treated as tax-free qualified medical spending at any age
-- US filing status is single or married filing jointly only; the 65+ and senior deductions, IRMAA, the rule of 55 and 72(t) exceptions are not modeled
+- US filing status is single or married filing jointly only; itemized deductions, IRMAA, the rule of 55 and 72(t) exceptions are not modeled
 - US contribution checks leave out IRA income limits, the Roth-only catch-up for high earners, and the end of HSA contributions at Medicare; Canada checks no RRSP or TFSA room
+- The tax breaks at 65 use your age for both spouses; Quebec's living-alone amount and Nova Scotia's credit for low-income seniors are not modeled
 - Locked-in (LIRA/LIF) access limits are not modeled
 - US Social Security is entered at the amount for your claiming age; it is not adjusted for claiming earlier or later
 - Birth year is estimated from your age, so the RMD start age can be a year off
@@ -377,12 +383,12 @@ The project includes comprehensive tests for all calculations and exports:
 npm test
 ```
 
-`src/tests/calculations.test.ts` covers the engine and `src/tests/export.test.ts` the exports; `invariants.test.ts` runs a few hundred seeded random plans and checks properties every plan must satisfy, `provinces.test.ts` checks each province's tax against an independent transcription of the published tables, and `benefits.test.ts`, `storage.test.ts` and `format.test.ts` cover benefits and minimum withdrawals, saved-plan handling, and display helpers:
-- Federal and state/provincial tax calculations (US & Canada), including NIIT, Social Security taxability, the Ontario surtax, Quebec abatement and provincial indexing
+`src/tests/calculations.test.ts` covers the engine and `src/tests/export.test.ts` the exports; `invariants.test.ts` runs a few hundred seeded random plans and checks properties every plan must satisfy, `provinces.test.ts` checks each province's tax and 65+ credits against an independent transcription of the published tables, and `benefits.test.ts`, `storage.test.ts` and `format.test.ts` cover benefits and minimum withdrawals, saved-plan handling, and display helpers:
+- Federal and state/provincial tax calculations (US & Canada), including NIIT, Social Security taxability, the 65+ deductions and credits, the Ontario surtax, Quebec abatement and provincial indexing
 - Capital gains taxation with country-specific rules
 - RMD calculations (US) and RRIF minimums (Canada), CPP/OAS start ages, the OAS 75+ increase and clawback
 - Accumulation phase projections, salary, employer formulas and US contribution limits
-- Withdrawal phase simulations: the withdrawal order, start ages and early access, penalties, spending modes, the portfolio needed, return scenarios, already-retired and $0 plans
+- Withdrawal phase simulations: the withdrawal order, reinvested minimums, start ages and early access, penalties, spending modes, the portfolio needed, return scenarios, already-retired and $0 plans
 - Edge cases (zero balances, long retirements, etc.)
 - CSV escaping, structure and precision (quoting, formula neutralization, metadata block)
 - Nominal-to-real dollar conversion

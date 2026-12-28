@@ -8,6 +8,11 @@ import {
   PROVINCIAL_INDEXATION,
   PROVINCIAL_FIXED_THRESHOLDS,
   ONTARIO_SURTAX,
+  AGE_AMOUNT_REDUCTION_RATE,
+  FEDERAL_SENIOR_CREDITS,
+  PROVINCIAL_SENIOR_CREDITS,
+  QUEBEC_SENIOR_CREDITS,
+  type SeniorCreditAmounts,
 } from './constants';
 
 /**
@@ -32,14 +37,68 @@ function calculateProgressiveTax(income: number, brackets: TaxBracket[]): number
   return tax;
 }
 
+/** One person's figures for the 65+ credits, nominal dollars. */
+export interface SeniorIncome {
+  /** Net income: taxable income here, as no other deductions are modeled. */
+  netIncome: number;
+  /** Income eligible for the pension income amount. */
+  pensionIncome: number;
+  /** People in the household, each with this same income (1 or 2). */
+  householdSize: number;
+}
+
+/** The age, pension income and supplementary amounts added together. */
+function seniorCreditBase(
+  { netIncome, pensionIncome }: SeniorIncome,
+  amounts: SeniorCreditAmounts,
+  indexFactor: number
+): number {
+  const threshold = amounts.ageThreshold * (amounts.ageThresholdFixed ? 1 : indexFactor);
+  const age = Math.max(
+    0,
+    amounts.ageAmount * indexFactor - AGE_AMOUNT_REDUCTION_RATE * Math.max(0, netIncome - threshold)
+  );
+  const pension = Math.min(
+    Math.max(0, pensionIncome),
+    amounts.pensionAmount * (amounts.pensionIndexed ? indexFactor : 1)
+  );
+  return age + pension + (amounts.supplement ?? 0) * indexFactor;
+}
+
+/** The federal 65+ credit amounts of one person who is 65 or older. */
+export function federalSeniorAmount(income: SeniorIncome, indexFactor: number = 1): number {
+  return seniorCreditBase(income, FEDERAL_SENIOR_CREDITS, indexFactor);
+}
+
+/** A province's 65+ credit amounts for one person who is 65 or older. */
+export function provincialSeniorAmount(
+  income: SeniorIncome,
+  provinceCode: string,
+  indexFactor: number = 1
+): number {
+  const factor = PROVINCIAL_INDEXATION[provinceCode] === 'none' ? 1 : indexFactor;
+  if (provinceCode === 'QC') {
+    const qc = QUEBEC_SENIOR_CREDITS;
+    const amount = qc.ageAmount * factor + Math.min(
+      Math.max(0, income.pensionIncome) * qc.retirementIncomeMultiple,
+      qc.retirementAmount * factor
+    );
+    // One reduction per household, on its whole income: each person's share.
+    const familyExcess = Math.max(0, income.netIncome * income.householdSize - qc.threshold * factor);
+    return Math.max(0, amount - qc.reductionRate * familyExcess / income.householdSize);
+  }
+  const amounts = PROVINCIAL_SENIOR_CREDITS[provinceCode];
+  return amounts ? seniorCreditBase(income, amounts, factor) : 0;
+}
+
 /**
- * Apply a basic personal amount as a non-refundable credit: the amount is
- * valued at the lowest bracket rate and reduces tax, but never below zero.
+ * Apply personal amounts (the basic amount, plus any for seniors) as a
+ * non-refundable credit: the amount is valued at the lowest bracket rate and reduces tax, but never below zero.
  * (It is NOT a deduction from income, which would value it at the
  * taxpayer's marginal rate.)
  */
-function applyBasicPersonalCredit(tax: number, basicPersonalAmount: number, brackets: TaxBracket[]): number {
-  const credit = basicPersonalAmount * (brackets[0]?.rate ?? 0);
+function applyPersonalCredits(tax: number, personalAmounts: number, brackets: TaxBracket[]): number {
+  const credit = personalAmounts * (brackets[0]?.rate ?? 0);
   return Math.max(0, tax - credit);
 }
 
@@ -48,12 +107,17 @@ function applyBasicPersonalCredit(tax: number, basicPersonalAmount: number, brac
  *
  * `indexFactor` scales bracket boundaries and the basic personal amount for
  * future-year projections (both are indexed to inflation under current law);
- * 1 = current year.
+ * 1 = current year. `seniorAmount` (federalSeniorAmount) adds to the basic
+ * personal amount, already indexed.
  */
-export function calculateFederalIncomeTax(income: number, indexFactor: number = 1): number {
+export function calculateFederalIncomeTax(
+  income: number,
+  indexFactor: number = 1,
+  seniorAmount: number = 0
+): number {
   const brackets = scaleBrackets(FEDERAL_TAX_BRACKETS, indexFactor);
   const tax = calculateProgressiveTax(income, brackets);
-  return applyBasicPersonalCredit(tax, FEDERAL_BASIC_PERSONAL_AMOUNT * indexFactor, brackets);
+  return applyPersonalCredits(tax, FEDERAL_BASIC_PERSONAL_AMOUNT * indexFactor + seniorAmount, brackets);
 }
 
 /**
@@ -95,12 +159,14 @@ function indexProvincialBrackets(
  * `indexFactor` scales brackets and the basic personal amount where the
  * province indexes them in law (PROVINCIAL_INDEXATION); thresholds a
  * province fixes, or a province that doesn't index, stay at the current
- * figures.
+ * figures. `seniorAmount` (provincialSeniorAmount) adds to the basic
+ * personal amount, already indexed.
  */
 export function calculateProvincialIncomeTax(
   income: number,
   provinceCode: string,
-  indexFactor: number = 1
+  indexFactor: number = 1,
+  seniorAmount: number = 0
 ): number {
   const brackets = PROVINCIAL_TAX_BRACKETS[provinceCode];
   const basicPersonalAmount = PROVINCIAL_BASIC_PERSONAL_AMOUNTS[provinceCode] || 0;
@@ -116,9 +182,9 @@ export function calculateProvincialIncomeTax(
     provincialIndexFactor,
     PROVINCIAL_FIXED_THRESHOLDS[provinceCode] ?? []
   );
-  const basicTax = applyBasicPersonalCredit(
+  const basicTax = applyPersonalCredits(
     calculateProgressiveTax(income, scaledBrackets),
-    basicPersonalAmount * provincialIndexFactor,
+    basicPersonalAmount * provincialIndexFactor + seniorAmount,
     scaledBrackets
   );
 

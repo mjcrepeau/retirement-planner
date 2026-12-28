@@ -1,6 +1,11 @@
-import type { CountryConfig, AccountTypeConfig, Region, AccountGroup, PenaltyInfo } from '../index';
+import type { CountryConfig, SeniorTaxContext, AccountTypeConfig, Region, AccountGroup, PenaltyInfo } from '../index';
 import type { Profile } from '../../types';
-import { calculateFederalIncomeTax, calculateProvincialIncomeTax } from './taxes';
+import {
+  calculateFederalIncomeTax,
+  calculateProvincialIncomeTax,
+  federalSeniorAmount,
+  provincialSeniorAmount,
+} from './taxes';
 import { calculateCanadianRetirementBenefits } from './benefits';
 import { calculateRRIFMinimum } from './withdrawals';
 import {
@@ -11,6 +16,7 @@ import {
   CAPITAL_GAINS_INCLUSION_RATE_DEFAULT,
   RRIF_FIRST_MINIMUM_AGE,
   QUEBEC_ABATEMENT_RATE,
+  SENIOR_CREDIT_AGE,
 } from './constants';
 import { CHART_COLORS } from '../../utils/constants';
 
@@ -115,7 +121,9 @@ export const CAConfig: CountryConfig = {
     ordinaryIncome: number,
     capitalGains: number,
     profile: Profile,
-    indexFactor: number = 1
+    indexFactor: number = 1,
+    _taxableBenefitIncome?: number,
+    senior?: SeniorTaxContext
   ): { federalTax: number; regionalTax: number; taxableIncome: number } => {
     // A couple splitting income: two returns with half the income each, so
     // the tax is twice the tax on half. Each return gets its own brackets
@@ -130,8 +138,22 @@ export const CAConfig: CountryConfig = {
 
     // Federal and provincial brackets each apply their own basic personal
     // amount exactly once against the combined taxable income.
-    let federalTax = calculateFederalIncomeTax(taxableIncome, indexFactor);
-    const regionalTax = calculateProvincialIncomeTax(taxableIncome, profile.region || '', indexFactor);
+    // From 65 each return also gets the age and pension income amounts.
+    const region = profile.region || '';
+    const seniorIncome = senior && senior.age >= SENIOR_CREDIT_AGE
+      ? { netIncome: taxableIncome, pensionIncome: senior.pensionIncome / returns, householdSize: returns }
+      : null;
+    let federalTax = calculateFederalIncomeTax(
+      taxableIncome,
+      indexFactor,
+      seniorIncome ? federalSeniorAmount(seniorIncome, indexFactor) : 0
+    );
+    const regionalTax = calculateProvincialIncomeTax(
+      taxableIncome,
+      region,
+      indexFactor,
+      seniorIncome ? provincialSeniorAmount(seniorIncome, region, indexFactor) : 0
+    );
 
     // Quebec residents receive the 16.5% federal abatement.
     if (profile.region === 'QC') {

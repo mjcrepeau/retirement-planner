@@ -12,6 +12,7 @@ import {
 } from '../../types';
 import { getCountryConfig, type CountryCode } from '../../countries';
 import { DEFAULT_PROFILE } from '../constants';
+import { REINVESTED_ID_MARKER } from '../reinvestment';
 
 export const SCENARIO_APP_ID = 'retirement-planner';
 // v2 added salary, percent-of-pay contributions, salary-based employer
@@ -176,7 +177,8 @@ const MAX_MATCH_RATE = 5;
 /**
  * Ids become object keys and export column keys, beside fixed keys such as
  * `total`. `~employer` marks the generated employer sub-account
- * (employerSubAccounts.ts) and `:employer` an export's employer column.
+ * (employerSubAccounts.ts), REINVESTED_ID_MARKER the account generated for
+ * reinvested minimums, and `:employer` an export's employer column.
  */
 const RESERVED_IDS = new Set([
   '__proto__',
@@ -195,7 +197,7 @@ const RESERVED_IDS = new Set([
 function id(value: unknown, label: string, seen: Set<string>): string {
   const text = str(value, label);
   if (text.length === 0) fail(`${label} must not be empty.`);
-  if (RESERVED_IDS.has(text) || text.includes('~employer') || text.endsWith(':employer')) {
+  if (RESERVED_IDS.has(text) || text.includes('~employer') || text.includes(REINVESTED_ID_MARKER) || text.endsWith(':employer')) {
     fail(`${label} ("${text}") is a reserved name.`);
   }
   if (seen.has(text)) fail(`${label} ("${text}") is used more than once.`);

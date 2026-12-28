@@ -18,13 +18,19 @@
  * Modeled simplifications (documented in CLAUDE.md), which the expected
  * figures follow: the federal and Yukon basic personal amounts at their
  * maximum (no phase-down between the 29% and 33% thresholds, which
- * taxtips shows as 29.29% / 12.93% effective rates), no other credits.
+ * taxtips shows as 29.29% / 12.93% effective rates), no other credits but
+ * those at 65 (SENIORS below).
  *
  * Run with: npx tsx src/tests/provinces.test.ts
  */
 
 import { getCountryConfig } from '../countries';
-import { calculateProvincialIncomeTax, calculateFederalIncomeTax } from '../countries/canada/taxes';
+import {
+  calculateProvincialIncomeTax,
+  calculateFederalIncomeTax,
+  federalSeniorAmount,
+  provincialSeniorAmount,
+} from '../countries/canada/taxes';
 import type { Profile } from '../types';
 import { pinCurrentYear } from '../utils/constants';
 
@@ -96,6 +102,29 @@ const PROVINCES: Record<string, Jurisdiction> = {
   YT: { table: [[60044, 0.064], [120088, 0.09], [186157, 0.109], [500000, 0.128], [Infinity, 0.15]], bpa: 16879 },
 };
 
+/**
+ * Amounts at 65, 2027: age amount, the net income where it starts to shrink
+ * and where it is gone (both as printed), pension income maximum, supplement.
+ * Typed from CRA's 2027 forms TD1 and TD1<code>
+ * (https://www.canada.ca/content/dam/cra-arc/formspubs/pbg/td1on/td1on-27e.pdf
+ * and so on). The printed end point checks the 15% rate too.
+ */
+const SENIORS: Record<string, [number, number, number, number, number]> = {
+  FED: [9448, 47639, 110626, 2000, 0],
+  AB: [6472, 48179, 91326, 1788, 0],
+  BC: [5927, 44119, 83633, 1000, 0],
+  MB: [3728, 27749, 52602, 1000, 0],
+  NB: [6318, 47035, 89155, 1000, 0],
+  NL: [7378, 40429, 89616, 1000, 0],
+  NS: [6030, 30828, 71028, 1173, 0],
+  NT: [9133, 47639, 108526, 1000, 0],
+  NU: [12876, 47639, 133479, 2000, 0],
+  ON: [6475, 48202, 91369, 1834, 0],
+  PE: [6510, 36600, 80000, 1000, 0],
+  SK: [6054, 45069, 85429, 1000, 3136],
+  YT: [9448, 47639, 110626, 2000, 0],
+};
+
 // Ontario surtax 2027: 20% of Ontario tax over $5,940, plus 36% over $7,603.
 const ON_SURTAX: [number, number][] = [[5940, 0.20], [7603, 0.36]];
 // Quebec abatement: 16.5% of basic federal tax.
@@ -137,6 +166,47 @@ function profile(region: string, incomeSplitting = false): Profile {
 }
 
 // ---------------------------------------------------------------------------
+
+function testSeniorAmounts(): void {
+  section('AGE AND PENSION INCOME AMOUNTS AT 65, 2027');
+  const amount = (code: string, netIncome: number, pensionIncome: number, householdSize = 1, index = 1) => {
+    const income = { netIncome, pensionIncome, householdSize };
+    return code === 'FED' ? federalSeniorAmount(income, index) : provincialSeniorAmount(income, code, index);
+  };
+  for (const [code, [age, start, end, pension, supplement]] of Object.entries(SENIORS)) {
+    assertApprox(amount(code, start, 0), age + supplement, 0.01, `${code}: whole age amount at ${start}`);
+    assertApprox(amount(code, end, 0), supplement, 0.2, `${code}: age amount gone at ${end}`);
+    assertApprox(amount(code, end - 1000, 0), supplement + 150, 0.2, `${code}: $150 left $1,000 below that`);
+    assertApprox(amount(code, 200000, 50000), pension + supplement, 0.01, `${code}: pension income amount`);
+    assertApprox(amount(code, 200000, 400), 400 + supplement, 0.01, `${code}: no more than the pension income`);
+  }
+
+  // Quebec (Finances Québec, Parameters of the Personal Income Tax System
+  // 2027): $4,112 + $3,653, less 18.75% of family net income over $44,310.
+  assertApprox(amount('QC', 44310, 10000), 7765, 0.01, 'QC: both amounts at the threshold');
+  assertApprox(amount('QC', 54310, 10000), 7765 - 1875, 0.01, 'QC: one reduction on the total');
+  assertApprox(amount('QC', 30000, 1000), 4112 + 1250, 0.01, 'QC: 1.25 × a small retirement income');
+  assertApprox(amount('QC', 30000, 10000, 2), 7765 - 0.1875 * (60000 - 44310) / 2, 0.01,
+    'QC couple: the reduction is on family income, shared');
+
+  // Indexing: Ontario's pension amount is indexed, the federal one is not;
+  // Nova Scotia's age threshold is fixed.
+  assertApprox(amount('ON', 0, 50000, 1, 2), 2 * (6475 + 1834), 0.01, 'ON: both amounts indexed');
+  assertApprox(amount('FED', 0, 50000, 1, 2), 2 * 9448 + 2000, 0.01, 'Federal: the $2,000 stays');
+  assertApprox(amount('NS', 40828, 0, 1, 2), 2 * 6030 - 1500, 0.01, 'NS: the threshold stays');
+
+  // Through the whole tax calculation: $40,000 in Alberta, $20,000 of it
+  // pension income. Federal: 14% of (40,000 − 16,879 − 9,448 − 2,000);
+  // Alberta: 8% of (40,000 − 23,225 − 6,472 − 1,788).
+  const senior = { age: 65, year: 2027, pensionIncome: 20000 };
+  const taxes = ca.calculateYearlyTaxes(40000, 0, profile('AB'), 1, 0, senior);
+  assertApprox(taxes.federalTax, 0.14 * 11673, 0.01, 'Federal tax at 65 on $40,000');
+  assertApprox(taxes.regionalTax, 0.08 * 8515, 0.01, 'Alberta tax at 65 on $40,000');
+  const at64 = ca.calculateYearlyTaxes(40000, 0, profile('AB'), 1, 0, { ...senior, age: 64 });
+  assertApprox(at64.federalTax, 0.14 * (40000 - 16879), 0.01, 'No senior amounts at 64');
+  const couple = ca.calculateYearlyTaxes(80000, 0, profile('AB', true), 1, 0, { ...senior, pensionIncome: 40000 });
+  assertApprox(couple.federalTax, 2 * taxes.federalTax, 0.01, 'A couple gets both credits twice');
+}
 
 function testEveryProvince(): void {
   section('EVERY PROVINCE AND TERRITORY, 2027, ORDINARY INCOME');
@@ -235,6 +305,7 @@ function testIncomeSplitting(): void {
   assertApprox(saved > 0 ? 1 : 0, 1, 0, 'Splitting lowers the tax');
 }
 
+testSeniorAmounts();
 testEveryProvince();
 testFederal();
 testOntarioSurtax();

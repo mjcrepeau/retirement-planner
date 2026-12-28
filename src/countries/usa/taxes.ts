@@ -5,6 +5,10 @@ import {
   TAX_BRACKETS_SINGLE,
   STANDARD_DEDUCTION_MFJ,
   STANDARD_DEDUCTION_SINGLE,
+  ADDITIONAL_STANDARD_DEDUCTION_MARRIED,
+  ADDITIONAL_STANDARD_DEDUCTION_SINGLE,
+  SENIOR_AGE,
+  SENIOR_DEDUCTION,
   CAPITAL_GAINS_BRACKETS_MFJ,
   CAPITAL_GAINS_BRACKETS_SINGLE,
   SS_TAXABILITY_THRESHOLDS,
@@ -25,13 +29,55 @@ export function getStandardDeduction(filingStatus?: string): number {
 }
 
 /**
- * Ordinary income that fills the standard deduction and the 12% bracket, in
- * TAX_DATA_YEAR dollars: the bracket-fill target for traditional withdrawals.
+ * People on the return who are 65 or older. A joint return is taken as two
+ * people of the plan's one age.
  */
-export function getLowBracketFillTarget(filingStatus?: string): number {
+function seniorsOnReturn(filingStatus: string | undefined, age: number): number {
+  if (age < SENIOR_AGE) return 0;
+  return filingStatus === 'married_filing_jointly' ? 2 : 1;
+}
+
+/**
+ * The additional standard deduction for age 65+, in TAX_DATA_YEAR dollars
+ * (0 before 65). It is indexed like the standard deduction.
+ */
+export function getAdditionalStandardDeduction(filingStatus: string | undefined, age: number): number {
+  return seniorsOnReturn(filingStatus, age) * (filingStatus === 'married_filing_jointly'
+    ? ADDITIONAL_STANDARD_DEDUCTION_MARRIED
+    : ADDITIONAL_STANDARD_DEDUCTION_SINGLE);
+}
+
+/**
+ * The temporary deduction for seniors (2025–2028), nominal dollars: $6,000 a
+ * person, each reduced by 6% of modified AGI over the threshold. Fixed
+ * amounts, so there is no indexFactor. Modified AGI is AGI in this model:
+ * ordinary income plus capital gains, before any deduction.
+ */
+export function calculateSeniorDeduction(
+  modifiedAGI: number,
+  filingStatus: string | undefined,
+  age: number,
+  year: number
+): number {
+  if (year < SENIOR_DEDUCTION.firstYear || year > SENIOR_DEDUCTION.lastYear) return 0;
+  const threshold = filingStatus === 'married_filing_jointly'
+    ? SENIOR_DEDUCTION.phaseOutThresholds.married_filing_jointly
+    : SENIOR_DEDUCTION.phaseOutThresholds.single;
+  const reduction = SENIOR_DEDUCTION.phaseOutRate * Math.max(0, modifiedAGI - threshold);
+  return seniorsOnReturn(filingStatus, age) * Math.max(0, SENIOR_DEDUCTION.amount - reduction);
+}
+
+/**
+ * Ordinary income that fills the standard deduction (with the additional
+ * amount from 65, when an age is given) and the 12% bracket, in
+ * TAX_DATA_YEAR dollars: the bracket-fill target for traditional withdrawals.
+ * The temporary senior deduction is left out: it isn't indexed, phases out
+ * with income, and ends after 2028.
+ */
+export function getLowBracketFillTarget(filingStatus?: string, age: number = 0): number {
   const bracket12 = getTaxBrackets(filingStatus).find(b => b.rate === 0.12);
   if (!bracket12) throw new Error('No 12% bracket in the US tax brackets');
-  return getStandardDeduction(filingStatus) + bracket12.max;
+  return getStandardDeduction(filingStatus) + getAdditionalStandardDeduction(filingStatus, age) + bracket12.max;
 }
 
 export function getCapitalGainsBrackets(filingStatus?: string): TaxBracket[] {
@@ -78,17 +124,20 @@ export function calculateFederalIncomeTax(
  * Worksheet: the deduction comes off total income, so any part of it not
  * used up by ordinary income shelters capital gains too. Gains then stack on
  * top of taxable ordinary income.
+ *
+ * `seniorDeductions` (nominal dollars) adds to the standard deduction.
  */
 export function calculateCapitalGainsTax(
   capitalGains: number,
   otherTaxableIncome: number,
   filingStatus?: string,
-  indexFactor: number = 1
+  indexFactor: number = 1,
+  seniorDeductions: number = 0
 ): number {
   if (capitalGains <= 0) return 0;
 
   const brackets = scaleBrackets(getCapitalGainsBrackets(filingStatus), indexFactor);
-  const standardDeduction = getStandardDeduction(filingStatus) * indexFactor;
+  const standardDeduction = getStandardDeduction(filingStatus) * indexFactor + seniorDeductions;
 
   const incomeBase = Math.max(0, otherTaxableIncome - standardDeduction);
   const unusedDeduction = Math.max(0, standardDeduction - otherTaxableIncome);
@@ -196,18 +245,22 @@ export function calculateNetInvestmentIncomeTax(
  * Calculate total federal income tax (regular tax on ordinary income and
  * capital gains). The Net Investment Income Tax is separate:
  * USConfig.calculateYearlyTaxes adds calculateNetInvestmentIncomeTax.
+ * `seniorDeductions` (nominal dollars) adds to the standard deduction.
  */
 export function calculateTotalFederalTax(
   ordinaryIncome: number,
   capitalGains: number,
   filingStatus?: string,
-  indexFactor: number = 1
+  indexFactor: number = 1,
+  seniorDeductions: number = 0
 ): number {
-  const standardDeduction = getStandardDeduction(filingStatus) * indexFactor;
+  const standardDeduction = getStandardDeduction(filingStatus) * indexFactor + seniorDeductions;
   const taxableOrdinaryIncome = Math.max(0, ordinaryIncome - standardDeduction);
 
   const incomeTax = calculateFederalIncomeTax(taxableOrdinaryIncome, filingStatus, indexFactor);
-  const capitalGainsTax = calculateCapitalGainsTax(capitalGains, ordinaryIncome, filingStatus, indexFactor);
+  const capitalGainsTax = calculateCapitalGainsTax(
+    capitalGains, ordinaryIncome, filingStatus, indexFactor, seniorDeductions
+  );
 
   return incomeTax + capitalGainsTax;
 }
