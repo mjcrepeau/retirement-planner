@@ -1,3 +1,4 @@
+import { localDateStamp } from '../format';
 import {
   Account,
   AccountType,
@@ -75,7 +76,7 @@ export function checkScenarioFileSize(bytes: number): string | null {
 }
 
 export function scenarioFilename(now: Date = new Date()): string {
-  return `retirement-plan-${now.toISOString().slice(0, 10)}.json`;
+  return `retirement-plan-${localDateStamp(now)}.json`;
 }
 
 // ---------------------------------------------------------------------------

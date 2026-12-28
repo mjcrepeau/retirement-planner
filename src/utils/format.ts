@@ -89,3 +89,9 @@ export function niceTicks(max: number, count = 4, minStep = 1): { domain: [numbe
   const ticks = Array.from({ length: steps + 1 }, (_, i) => Number((i * step).toFixed(10)));
   return { domain: [0, ticks[steps]], ticks };
 }
+
+/** "2026-07-29", the calendar day where the reader is (`toISOString` gives UTC's). */
+export function localDateStamp(date: Date): string {
+  const two = (n: number) => String(n).padStart(2, '0');
+  return `${date.getFullYear()}-${two(date.getMonth() + 1)}-${two(date.getDate())}`;
+}

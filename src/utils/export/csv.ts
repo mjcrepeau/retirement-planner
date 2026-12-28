@@ -1,3 +1,4 @@
+import { localDateStamp } from '../format';
 import type { ExportCell, ExportColumnType, ExportMeta, ExportTable } from './types';
 import { returnScenarioNote } from './tables';
 import { activeSpendingSteps } from '../spending';
@@ -68,7 +69,7 @@ function metaRows(title: string, meta: ExportMeta): string[] {
   return [
     row(['# Retirement Planner export']),
     row(['# Table', title]),
-    row(['# Generated', meta.generatedAt.toISOString().slice(0, 10)]),
+    row(['# Generated', localDateStamp(meta.generatedAt)]),
     row(['# Country', meta.country]),
     row(['# Currency', meta.currency]),
     row([
@@ -134,6 +135,6 @@ export function toCsv(table: ExportTable): string {
 
 /** e.g. `retirement-planner-accumulation-summary-2026-07-29.csv` */
 export function csvFilename(table: ExportTable): string {
-  const date = table.meta.generatedAt.toISOString().slice(0, 10);
+  const date = localDateStamp(table.meta.generatedAt);
   return `retirement-planner-${table.id}-${date}.csv`;
 }
