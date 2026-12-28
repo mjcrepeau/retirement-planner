@@ -54,7 +54,7 @@ Model multiple sources of retirement income beyond portfolio withdrawals:
 - **Accumulation Phase**: Project portfolio growth from now until retirement with compound interest and contributions
 - **Withdrawal Phase**: Simulate retirement spending with a fixed, tax-aware withdrawal order (a plan whose retirement age has passed starts withdrawing today)
 - **Retirement Spending**: Spend a percentage of the portfolio (the safe withdrawal rate), or enter the amount you'll spend each year after tax, with changes at ages after retirement that you choose (a paid-off mortgage, downsizing). The percentage is your total spending before tax; with an amount, withdrawals also cover the year's tax, and the Summary shows the portfolio needed beside the one projected, as a surplus or a shortfall
-- **What Would Fix This**: For a plan that runs short, the Summary solves for the retirement age, the extra monthly savings, or the spending that would make it last, each on its own. For a plan that lasts, it shows how much earlier you could retire or how much more you could spend
+- **What Would Fix This**: For a plan that runs short, the Summary solves for the retirement age, the extra monthly savings, or the spending that would make it last, each on its own. For a plan that lasts, it shows how much earlier you could retire or how much more you could spend, and says so when an age or amount is already at its limit
 - **Income Stream Integration**: Income streams and benefits count toward spending and reduce the amount needed from portfolio withdrawals
 - **Inflation Adjustment**: All projections account for inflation over time
 - **Return Scenarios**: Switch every result between Conservative, Expected and Optimistic returns (2 points lower or higher by default, adjustable under Economic assumptions). Exports and the print report say which scenario they show
@@ -281,6 +281,7 @@ src/
 │   ├── parseNumber.ts            # Parses typed numbers ("150k", "1.5m")
 │   ├── penaltyCalculator.ts      # Early withdrawal penalty rules
 │   ├── planFixes.ts              # Solves for retirement age, extra savings and spending
+│   ├── planFixText.ts            # Wording of those answers, leaving out changes with no room
 │   ├── planInputs.ts             # The plan as entered -> what the results compute from
 │   ├── projections.ts            # Accumulation phase calculations
 │   ├── registerServiceWorker.ts  # Registers the offline service worker

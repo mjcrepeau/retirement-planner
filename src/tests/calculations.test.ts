@@ -35,6 +35,8 @@ import {
 } from '../utils/spending';
 import { calculateRequiredPortfolio } from '../utils/requiredPortfolio';
 import { calculatePlanFixes, type PlanInputs } from '../utils/planFixes';
+import { resolvePlanInputs } from '../utils/planInputs';
+import { describePlanFixes } from '../utils/planFixText';
 import { calculateRetirementPhase } from '../hooks/useRetirementCalc';
 import { applyReturnScenario, returnAdjustment } from '../utils/returnScenarios';
 import { employerSubAccountId, withEmployerSubAccounts } from '../utils/employerSubAccounts';
@@ -3625,6 +3627,71 @@ function testPlanFixes(): void {
     calculatePlanFixes(plan({ annualSpending: 1 }, { profile: { ...profile, lifeExpectancy: 65 } })) === null,
     'No years of retirement: no answers'
   );
+
+  // What the page says: only changes that are open to the plan get a row.
+  const text = (inputs: PlanInputs) => {
+    const { profile, assumptions, country, countryConfig, scenario } = inputs;
+    const shown = resolvePlanInputs(inputs.accounts, profile, assumptions, countryConfig, scenario);
+    return describePlanFixes(calculatePlanFixes(inputs)!, profile, shown.assumptions, country);
+  };
+  const labels = (inputs: PlanInputs) => text(inputs).rows.map(row => row.label).join(', ');
+  const at = (changes: Partial<Profile>) => ({ profile: { ...profile, ...changes } });
+
+  // $540,000 at 64 would have to cover 27 years: $20,000. Any more and 65 is
+  // the earliest age, so only spending has room.
+  const noEarlier = plan({ annualSpending: 20500 });
+  assert(labels(noEarlier) === 'Spend more', `No earlier age: no row for it (got ${labels(noEarlier)})`);
+  assert(
+    text(noEarlier).caption!.startsWith('Age 65 is already the earliest you could retire.'),
+    `A comment says so instead (got "${text(noEarlier).caption}")`
+  );
+  // $540,000 / 27 exactly: 64 works, and $21,100 is still $1,100 more.
+  assert(labels(plan({ annualSpending: 20000 })) === 'Retire earlier, Spend more', 'Room for both: both rows');
+  // $21,150 of a possible $21,153.
+  const tight = text(plan({ annualSpending: 21150 }));
+  assert(tight.rows.length === 0 && tight.empty!.startsWith('Your money lasts through age 90.'), 'No room at all: a sentence, no rows');
+  assert(
+    tight.empty!.includes('Age 65 is already the earliest') && tight.empty!.includes('Your spending is already about the most'),
+    `It says both are at their limit (got "${tight.empty}")`
+  );
+  // $500,000 over 21 years is $23,809: retired, only spending could change.
+  const retiredTight = text(plan({ annualSpending: 23800 }, at({ currentAge: 70 })));
+  assert(
+    retiredTight.rows.length === 0 && !retiredTight.empty!.includes('retire'),
+    'Already retired with no room: nothing about retiring'
+  );
+
+  // Percentages: 3.8% is the most that lasts (1/26).
+  const percent = (rate: number, changes: Partial<PlanInputs> = {}) =>
+    text(plan({ spendingMode: 'withdrawalRate', safeWithdrawalRate: rate }, changes));
+  assert(percent(0.038).rows.length === 0, 'A withdrawal rate with no room gets no row');
+  assert(percent(0.03).rows[0]?.value === '3.8% a year', 'One with room does');
+  assert(percent(0.03).caption!.includes('how early you could retire'), 'Working: how to see an earlier age');
+  assert(
+    !percent(0.03, at({ currentAge: 70 })).caption!.includes('retire'),
+    'Already retired: no advice about when to retire'
+  );
+  const top = percent(0.1, at({ currentAge: 88 }));
+  assert(top.rows.length === 0 && top.empty!.includes('already the highest you can enter'),
+    'At the highest rate the form takes, it does not claim more would fail');
+  assert(percent(0.04, at({ currentAge: 88 })).rows[0]?.note.includes('you can enter'),
+    'Room up to the highest rate says the form stops there');
+
+  // Changes that can't make a short plan last are named, not given rows.
+  const lost = text(plan({ annualSpending: 25000, retirementReturnRate: -1 }));
+  assert(!lost.rows.some(row => row.value.includes('$0') || row.value.includes('Not enough')), 'No row for an answer of nothing');
+  // Planned for the last possible year, there is no later age to try.
+  const last = calculatePlanFixes(plan({ annualSpending: 600000 }, at({ retirementAge: 89 })));
+  assert(last?.lasts === false && last.retirementAge === undefined, 'No later age to try: none reported');
+
+  // A spending change at 64 is ignored while retiring at 65, not at 64.
+  const joins = text(plan({ annualSpending: 10000, spendingSteps: [{ fromAge: 64, annualSpending: 12000 }] }));
+  assert(joins.rows[0]?.note.includes('at 64, not used now, would apply'), 'Retiring earlier says which spending change starts to apply');
+  // The savings note quotes the return the scenario on screen uses.
+  const conservative = text(plan({ annualSpending: 25000 }, { scenario: 'conservative' }));
+  assert(conservative.rows.some(row => row.note.includes('returning -2.0% a year')), 'Savings return follows the scenario');
+  const nearly = text(plan({ annualSpending: 21180 }));
+  assert(nearly.rows.some(row => row.note.includes('(less than 1%)')), 'A small change is not called 0%');
 }
 
 function testEarlyAccessOrder(): void {
