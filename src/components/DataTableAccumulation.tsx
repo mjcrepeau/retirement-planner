@@ -57,11 +57,15 @@ const CELL = 'py-2 px-2';
 // opaque fill; bg-page repeats the viewport-fixed page texture so the column
 // blends into the page. The row's hover wash sits beneath that fill, so it is
 // layered back on top as a background image.
-const STICKY = 'sticky left-0 bg-page';
+const STICKY = 'sticky left-0 z-[1] bg-page';
 const STICKY_HOVER = 'group-hover:bg-[linear-gradient(var(--hover),var(--hover))]';
 
-const TH = `${CELL} align-bottom text-caption font-medium border-b border-hair-strong`;
-const TH_AGE = `${TH} ${STICKY} text-left text-ink-2`;
+// The table scrolls inside a frame of its own (FRAME), so the header row can
+// stay at its top; a header inside a sideways-scrolling box can't stick to the
+// page instead. The corner cell sits over both the header and the age column.
+const FRAME = 'fade-in overflow-auto max-h-[75vh]';
+const TH = `${CELL} sticky top-0 z-10 bg-page align-bottom text-caption font-medium border-b border-hair-strong`;
+const TH_AGE = `${TH} left-0 z-20 text-left text-ink-2`;
 const TD = `${CELL} num text-sm border-b border-hair`;
 const TD_AGE = `${TD} ${STICKY} ${STICKY_HOVER} text-left text-ink`;
 const TF = `${CELL} num text-sm font-semibold border-t border-hair-strong`;
@@ -108,29 +112,8 @@ export function DataTableAccumulation({
   return (
     <Figure
       title="Year-by-year data"
-      actions={
-        <div className="flex items-center gap-2">
-          {isExpanded && <CsvDownloadButton getTable={buildCsvTable} />}
-          <button
-            type="button"
-            onClick={() => setIsExpanded(!isExpanded)}
-            aria-expanded={isExpanded}
-            aria-label="Year-by-year data"
-            title={isExpanded ? 'Hide table' : 'Show table'}
-            className="icon-btn"
-          >
-            <svg
-              className={`w-5 h-5 transition-transform ${isExpanded ? 'rotate-180' : ''}`}
-              fill="none"
-              stroke="currentColor"
-              viewBox="0 0 24 24"
-              aria-hidden="true"
-            >
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" />
-            </svg>
-          </button>
-        </div>
-      }
+      disclosure={{ open: isExpanded, onToggle: () => setIsExpanded(open => !open) }}
+      actions={isExpanded && <CsvDownloadButton getTable={buildCsvTable} />}
     >
       <Collapse open={isExpanded}>
         {/* Scrolls sideways on narrow screens; the padding keeps focus rings unclipped. */}
@@ -148,7 +131,8 @@ export function DataTableAccumulation({
           key={viewMode}
           role="tabpanel"
           aria-label={VIEW_OPTIONS.find(o => o.id === viewMode)?.label}
-          className="fade-in overflow-x-auto"
+          tabIndex={0}
+          className={FRAME}
         >
           {viewMode === 'summary' && (
             <>

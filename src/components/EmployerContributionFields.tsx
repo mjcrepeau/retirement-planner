@@ -1,3 +1,4 @@
+import { useId } from 'react';
 import { EmployerContribution, MatchTier } from '../types';
 import { NumberInput } from './NumberInput';
 import { Tooltip } from './Tooltip';
@@ -37,6 +38,7 @@ export function EmployerContributionFields({
   currency,
   spouse = false,
 }: EmployerContributionFieldsProps) {
+  const formId = useId();
   // Whose pay and employer the formula is about.
   const employerOf = spouse ? 'their employer' : 'your employer';
   const contributes = spouse ? 'your spouse contributes' : 'you contribute';
@@ -81,11 +83,12 @@ export function EmployerContributionFields({
     <div className="space-y-3">
       <div className="grid grid-cols-2 gap-3 items-end">
         <div>
-          <label className="field-label">
+          <label className="field-label" htmlFor={`${formId}-flat-of-pay`}>
             Flat (% of pay)
             <Tooltip text={`Paid whether or not ${contributes}, sometimes called a non-elective or safe-harbor contribution. Enter 0 if ${employerOf} only matches.`} />
           </label>
           <NumberInput
+            id={`${formId}-flat-of-pay`}
             value={employer.flatPercent}
             onChange={val => onChange({ ...employer, flatPercent: val })}
             min={0}
@@ -97,11 +100,12 @@ export function EmployerContributionFields({
           />
         </div>
         <div>
-          <label className="field-label">
+          <label className="field-label" htmlFor={`${formId}-match-cap-yr`}>
             Match cap ($/yr)
             <Tooltip text="Optional. Some plans cap the match at a dollar amount a year, in fixed dollars (not indexed to inflation). Leave at 0 for no cap." />
           </label>
           <NumberInput
+            id={`${formId}-match-cap-yr`}
             value={employer.annualMatchCap ?? 0}
             onChange={val => onChange({ ...employer, annualMatchCap: val > 0 ? val : undefined })}
             min={0}

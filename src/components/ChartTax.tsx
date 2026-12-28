@@ -9,7 +9,7 @@ import {
   ResponsiveContainer,
   Legend,
 } from 'recharts';
-import { AXIS_PROPS, BAR_CURSOR, CHART_THEME, TOOLTIP_CLASS, LEGEND_PROPS, currencyAxisProps, CHART_HEIGHT } from './chartTheme';
+import { AGE_AXIS_PROPS, AXIS_PROPS, BAR_CURSOR, CHART_THEME, TOOLTIP_CLASS, LEGEND_PROPS, currencyAxisProps, CHART_HEIGHT } from './chartTheme';
 import { niceTicks } from '../utils/format';
 import { RetirementResult } from '../types';
 import { CHART_COLORS } from '../utils/constants';
@@ -114,7 +114,7 @@ export function ChartTax({ result, animate = true }: ChartTaxProps) {
           <CartesianGrid vertical={false} stroke={CHART_THEME.grid} />
           <XAxis
             dataKey="age"
-            {...AXIS_PROPS}
+            {...AGE_AXIS_PROPS}
           />
           <YAxis yAxisId="left" {...currencyAxisProps(Math.max(...chartData.map(d => d.totalTax)))} />
           <YAxis

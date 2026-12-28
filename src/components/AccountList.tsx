@@ -1,5 +1,7 @@
 import { useState } from 'react';
 import { Collapse } from './Collapse';
+import { useListForm } from '../hooks/useListForm';
+import { DiscardChangesDialog } from './DiscardChangesDialog';
 import { Account, Profile, YearlyAccountBalance, getAccountTypeLabel, getTaxTreatment } from '../types';
 import type { ContributionLimitIssue } from '../countries/usa/contributionLimits';
 import { employerSubAccountId } from '../utils/employerSubAccounts';
@@ -89,7 +91,12 @@ export function AccountList({
   limitIssues = [],
 }: AccountListProps) {
   const [showForm, setShowForm] = useState(false);
+  const { rootProps, headingProps, opened, closed, focusList } = useListForm();
   const [editingAccount, setEditingAccount] = useState<Account | undefined>();
+  // Whether the open form has unsaved changes, and the item whose Edit was
+  // tapped meanwhile, waiting on the discard question.
+  const [dirty, setDirty] = useState(false);
+  const [pendingEdit, setPendingEdit] = useState<Account | null>(null);
   // A spouse flag left from when the plan was a couple's is ignored.
   const couple = isCouplePlan(profile, countryConfig.code);
 
@@ -100,16 +107,25 @@ export function AccountList({
       onAdd(account);
     }
     setShowForm(false);
+    closed(editingAccount?.id);
+  };
+
+  const openEditor = (account: Account) => {
+    setEditingAccount(account);
+    setShowForm(true);
+    opened();
   };
 
   const handleEdit = (account: Account) => {
-    setEditingAccount(account);
-    setShowForm(true);
+    if (showForm && editingAccount?.id === account.id) return;
+    if (showForm && dirty) setPendingEdit(account);
+    else openEditor(account);
   };
 
   const handleAdd = () => {
     setEditingAccount(undefined);
     setShowForm(true);
+    opened();
   };
 
   // Deleting what the open form is editing closes the form: saving it
@@ -117,21 +133,23 @@ export function AccountList({
   const handleDelete = (id: string) => {
     if (editingAccount?.id === id) setShowForm(false);
     onDelete(id);
+    focusList();
   };
 
   // The form keeps its account while it animates closed, so it is only
   // replaced when the form opens again.
   const handleCancel = () => {
     setShowForm(false);
+    closed(editingAccount?.id);
   };
 
   const totalBalance = accounts.reduce((sum, acc) => sum + acc.balance, 0);
 
   return (
-    <div>
+    <div {...rootProps}>
       <Collapse open={showForm}>
         <div className="rounded-xl bg-well px-3.5 py-4 mb-3">
-          <h4 className="type-heading mb-3">
+          <h4 {...headingProps} className="type-heading mb-3 outline-none">
             {editingAccount ? 'Edit account' : 'New account'}
           </h4>
           <AccountForm
@@ -140,6 +158,7 @@ export function AccountList({
             profile={profile}
             onSave={handleSave}
             onCancel={handleCancel}
+            onDirtyChange={setDirty}
           />
         </div>
       </Collapse>
@@ -165,11 +184,9 @@ export function AccountList({
                 />
                 <div className="min-w-0">
                   <div className="text-sm font-medium text-ink truncate">{account.name}</div>
-                  {/* The type gives way first, so whose account it is and the
-                      withdrawal age stay readable in a narrow panel. */}
-                  <div className="flex text-caption text-ink-2 min-w-0" title={`${typeLabel}, ${fromAge}`}>
-                    <span className="truncate">{typeLabel}</span>
-                    <span className="shrink-0 whitespace-pre">, {fromAge}</span>
+                  {/* Wraps between the two rather than cutting either short. */}
+                  <div className="text-caption text-ink-2">
+                    {typeLabel}, <span className="whitespace-nowrap">{fromAge}</span>
                   </div>
                 </div>
                 <div className="text-right">
@@ -181,8 +198,9 @@ export function AccountList({
                     spouse={isSpouseAccount(account, couple)}
                   />
                 </div>
-                <div className="flex -mr-1.5">
+                <div className="flex -mr-1.5 pointer-coarse:gap-2 pointer-coarse:[--hit-x:-4px]">
                   <button
+                    data-edit={account.id}
                     onClick={() => handleEdit(account)}
                     className="icon-btn w-7 h-7"
                     title="Edit"
@@ -208,9 +226,11 @@ export function AccountList({
           })}
 
           {accounts.length > 0 && (
-            <li className="flex justify-between items-baseline pt-2.5">
+            <li className="grid grid-cols-[minmax(0,1fr)_auto_auto] items-baseline gap-x-3 pt-2.5">
               <span className="text-sm font-medium text-ink-2">Total</span>
-              <span className="num text-sm font-semibold text-ink mr-[3.75rem]">{formatCurrency(totalBalance)}</span>
+              <span className="num text-sm font-semibold text-ink">{formatCurrency(totalBalance)}</span>
+              {/* As wide as the rows’ two buttons, so the amounts line up. */}
+              <span aria-hidden="true" className="w-[3.125rem] pointer-coarse:w-[3.625rem]" />
             </li>
           )}
         </ul>
@@ -231,10 +251,20 @@ export function AccountList({
       )}
 
       <Collapse open={!showForm}>
-        <button onClick={handleAdd} className="btn btn-primary w-full mt-3">
+        <button data-add onClick={handleAdd} className="btn btn-primary w-full mt-3">
           Add account
         </button>
       </Collapse>
+
+      <DiscardChangesDialog
+        open={pendingEdit !== null}
+        name={editingAccount?.name ?? 'the new account'}
+        onKeep={() => setPendingEdit(null)}
+        onDiscard={() => {
+          if (pendingEdit) openEditor(pendingEdit);
+          setPendingEdit(null);
+        }}
+      />
     </div>
   );
 }

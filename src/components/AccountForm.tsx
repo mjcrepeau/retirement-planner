@@ -1,4 +1,4 @@
-import { useId, useState } from 'react';
+import { useEffect, useId, useState } from 'react';
 import { Collapse } from './Collapse';
 import {
   Account,
@@ -12,6 +12,7 @@ import {
   getTaxTreatment,
 } from '../types';
 import { NumberInput } from './NumberInput';
+import { focusFirstInvalid } from '../utils/focusInvalid';
 import { EmployerContributionFields } from './EmployerContributionFields';
 import { formatCurrency } from '../utils/format';
 import { DEFAULT_SALARY_GROWTH } from '../utils/constants';
@@ -39,6 +40,8 @@ interface AccountFormProps {
   profile: Profile;
   onSave: (account: Account) => void;
   onCancel: () => void;
+  /** Told when the form starts or stops differing from what it opened with. */
+  onDirtyChange?: (dirty: boolean) => void;
 }
 
 const CONTRIBUTION_MODES: { id: ContributionMode; label: string }[] = [
@@ -61,7 +64,7 @@ const defaultAccount: Omit<Account, 'id'> = {
 };
 
 
-export function AccountForm({ account, profile, onSave, onCancel }: AccountFormProps) {
+export function AccountForm({ account, profile, onSave, onCancel, onDirtyChange }: AccountFormProps) {
   const { config: countryConfig, country } = useCountry();
   const currency = country === 'CA' ? 'CAD' : 'USD';
   // A workplace account can carry its own salary (a spouse's, a second
@@ -96,6 +99,27 @@ export function AccountForm({ account, profile, onSave, onCancel }: AccountFormP
     const defaultType = countryConfig.accountTypes[0]?.type || 'traditional_401k';
     return { ...defaultAccount, type: defaultType as AccountType };
   });
+
+  const [initialData] = useState(formData);
+  const dirty = JSON.stringify(formData) !== JSON.stringify(initialData);
+  useEffect(() => {
+    onDirtyChange?.(dirty);
+  }, [dirty, onDirtyChange]);
+
+  // The form stays open while its section is closed, so a salary can be
+  // entered under Personal profile meanwhile. The older match then turns into
+  // the equivalent salary-based formula, as it does when the form opens.
+  const [seenProfileSalary, setSeenProfileSalary] = useState(profile.salary ?? 0);
+  if ((profile.salary ?? 0) !== seenProfileSalary) {
+    setSeenProfileSalary(profile.salary ?? 0);
+    const hadSalary = seenProfileSalary > 0 || (formData.salary ?? 0) > 0;
+    if (!hadSalary && (profile.salary ?? 0) > 0 && !formData.employer) {
+      setFormData(prev => ({
+        ...prev,
+        employer: convertLegacyMatch(prev, profile.salary ?? 0) ?? EMPTY_EMPLOYER,
+      }));
+    }
+  }
 
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [advancedOpen, setAdvancedOpen] = useState(
@@ -243,10 +267,13 @@ export function AccountForm({ account, profile, onSave, onCancel }: AccountFormP
     return Object.keys(newErrors).length === 0 && !withdrawalAgeError;
   };
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
 
-    if (!validate()) return;
+    if (!validate()) {
+      focusFirstInvalid(e.currentTarget);
+      return;
+    }
 
     // Drop fields that don't apply to the account type it ended up as.
     const {
@@ -367,12 +394,13 @@ export function AccountForm({ account, profile, onSave, onCancel }: AccountFormP
   };
 
   return (
-    <form onSubmit={handleSubmit} className="space-y-3.5">
+    <form onSubmit={handleSubmit} noValidate className="space-y-3.5">
       <div>
-        <label className="field-label">
+        <label className="field-label" htmlFor={`${formId}-account-name`}>
           Account name
         </label>
         <input
+          id={`${formId}-account-name`}
           type="text"
           value={formData.name}
           onChange={(e) => handleChange('name', e.target.value)}
@@ -380,14 +408,15 @@ export function AccountForm({ account, profile, onSave, onCancel }: AccountFormP
           aria-invalid={errors.name ? true : undefined}
           className="field"
         />
-        {errors.name && <p className="field-error">{errors.name}</p>}
+        {errors.name && <p className="field-error" role="alert">{errors.name}</p>}
       </div>
 
       <div>
-        <label className="field-label">
+        <label className="field-label" htmlFor={`${formId}-account-type`}>
           Account type
         </label>
         <select
+          id={`${formId}-account-type`}
           value={formData.type}
           onChange={(e) => handleChange('type', e.target.value as AccountType)}
           className="field"
@@ -430,10 +459,11 @@ export function AccountForm({ account, profile, onSave, onCancel }: AccountFormP
 
       <div className="grid grid-cols-2 gap-3 items-end">
         <div>
-          <label className="field-label">
+          <label className="field-label" htmlFor={`${formId}-current-balance`}>
             Current balance ($)
           </label>
           <NumberInput
+            id={`${formId}-current-balance`}
             value={formData.balance}
             onChange={(val) => handleChange('balance', val)}
             min={0}
@@ -441,16 +471,17 @@ export function AccountForm({ account, profile, onSave, onCancel }: AccountFormP
             invalid={!!errors.balance}
             className="field"
           />
-          {errors.balance && <p className="field-error">{errors.balance}</p>}
+          {errors.balance && <p className="field-error" role="alert">{errors.balance}</p>}
         </div>
 
         {getTaxTreatment(formData.type) === 'taxable' && (
           <div>
-            <label className="field-label">
+            <label className="field-label" htmlFor={`${formId}-cost-basis`}>
               Cost basis ($)
               <Tooltip text="The amount originally invested (contributions, not growth). Used to compute the taxable gains portion of withdrawals. Leave equal to the balance if there are no unrealized gains; future contributions are added to it automatically." />
             </label>
             <NumberInput
+              id={`${formId}-cost-basis`}
               value={formData.costBasis ?? formData.balance}
               onChange={(val) => handleChange('costBasis', val)}
               min={0}
@@ -458,19 +489,20 @@ export function AccountForm({ account, profile, onSave, onCancel }: AccountFormP
               invalid={!!errors.costBasis}
             className="field"
             />
-            {errors.costBasis && <p className="field-error">{errors.costBasis}</p>}
+            {errors.costBasis && <p className="field-error" role="alert">{errors.costBasis}</p>}
           </div>
         )}
 
         {formData.type === 'hsa' && country === 'US' && (
           <div>
-            <label className="field-label">
+            <label className="field-label" htmlFor={`${formId}-hsa-coverage`}>
               HSA coverage
               <Tooltip text={spouse
                 ? 'Your spouse’s health plan coverage sets the HSA limit: self-only or family. On family coverage, your HSAs share one family limit.'
                 : 'Your health plan’s coverage sets the HSA limit: self-only or family.'} />
             </label>
             <select
+              id={`${formId}-hsa-coverage`}
               value={formData.hsaCoverage ?? 'self'}
               onChange={(e) => handleChange('hsaCoverage', e.target.value as HsaCoverage)}
               className="field"
@@ -526,7 +558,7 @@ export function AccountForm({ account, profile, onSave, onCancel }: AccountFormP
         )}
         </div>
         {errors.annualContribution && (
-          <p className="field-error">{errors.annualContribution}</p>
+          <p className="field-error" role="alert">{errors.annualContribution}</p>
         )}
         {percentMode && (
           <p className="field-hint num">
@@ -614,11 +646,12 @@ export function AccountForm({ account, profile, onSave, onCancel }: AccountFormP
       <div className="grid grid-cols-2 gap-3 items-end">
         {!percentMode && (
           <div>
-            <label className="field-label">
+            <label className="field-label" htmlFor={`${formId}-contribution-growth`}>
               Contribution growth (%)
               <Tooltip text="Yearly increase in a dollar contribution. Share-of-pay contributions follow the raise instead." />
             </label>
             <NumberInput
+              id={`${formId}-contribution-growth`}
               value={formData.contributionGrowthRate}
               onChange={(val) => handleChange('contributionGrowthRate', val)}
               min={0}
@@ -632,11 +665,12 @@ export function AccountForm({ account, profile, onSave, onCancel }: AccountFormP
         )}
 
         <div>
-          <label className="field-label">
+          <label className="field-label" htmlFor={`${formId}-expected-return`}>
             Expected return (%)
             <Tooltip text="Yearly return on this account until you retire. From retirement on, every account earns the Return in retirement set under Economic assumptions." />
           </label>
           <NumberInput
+            id={`${formId}-expected-return`}
             value={formData.returnRate}
             onChange={(val) => handleChange('returnRate', val)}
             min={0}
@@ -679,17 +713,18 @@ export function AccountForm({ account, profile, onSave, onCancel }: AccountFormP
                 currency={currency}
                 spouse={spouse}
               />
-              {errors.employer && <p className="field-error">{errors.employer}</p>}
+              {errors.employer && <p className="field-error" role="alert">{errors.employer}</p>}
             </>
           ) : (
             <>
               <div className="grid grid-cols-2 gap-3 items-end">
                 <div>
-                  <label className="field-label">
+                  <label className="field-label" htmlFor={`${formId}-match-rate`}>
                     Match rate (%)
                     <Tooltip text="What share of each contribution the employer adds" />
                   </label>
                   <NumberInput
+                    id={`${formId}-match-rate`}
                     value={formData.employerMatchPercent || 0}
                     onChange={(val) => handleChange('employerMatchPercent', val)}
                     min={0}
@@ -702,11 +737,12 @@ export function AccountForm({ account, profile, onSave, onCancel }: AccountFormP
                 </div>
 
                 <div>
-                  <label className="field-label">
+                  <label className="field-label" htmlFor={`${formId}-match-limit`}>
                     Match limit ($)
                     <Tooltip text="Maximum employer match a year, in fixed dollars (not indexed to inflation)" />
                   </label>
                   <NumberInput
+                    id={`${formId}-match-limit`}
                     value={formData.employerMatchLimit || 0}
                     onChange={(val) => handleChange('employerMatchLimit', val)}
                     min={0}
@@ -752,7 +788,7 @@ export function AccountForm({ account, profile, onSave, onCancel }: AccountFormP
         </h4>
 
         <div>
-          <label className="field-label">
+          <label className="field-label" htmlFor={`${formId}-start-withdrawals-at`}>
             Start withdrawals at age
             <Tooltip text={minimumEveryYear
               ? `${spouse ? 'Your age, not your spouse’s,' : 'Age'} when withdrawals from this account start. A ${typeLabel} owes a minimum withdrawal every year, so this cannot be later than ${alreadyRetired ? 'your current age' : 'your retirement age'}.`
@@ -761,6 +797,7 @@ export function AccountForm({ account, profile, onSave, onCancel }: AccountFormP
                 : `Age when you plan to start withdrawing from this account. Cannot be later than the ${country === 'CA' ? 'RRIF minimum' : 'RMD'} age, if the account has one.`} />
           </label>
           <NumberInput
+            id={`${formId}-start-withdrawals-at`}
             value={currentWithdrawalAge}
             onChange={(val) => {
               setFormData(prev => ({
@@ -774,7 +811,7 @@ export function AccountForm({ account, profile, onSave, onCancel }: AccountFormP
             invalid={!!withdrawalAgeError}
             className="field"
           />
-          {withdrawalAgeError && <p className="field-error">{withdrawalAgeError}</p>}
+          {withdrawalAgeError && <p className="field-error" role="alert">{withdrawalAgeError}</p>}
           <Collapse open={showPenaltyWarning}>
             <p className="field-hint text-warn">
               {spouse
@@ -837,7 +874,7 @@ export function AccountForm({ account, profile, onSave, onCancel }: AccountFormP
                 className="field"
               />
               {errors.contributionEndAge && (
-                <p className="field-error">{errors.contributionEndAge}</p>
+                <p className="field-error" role="alert">{errors.contributionEndAge}</p>
               )}
               <p className="field-hint">
                 {alreadyRetired

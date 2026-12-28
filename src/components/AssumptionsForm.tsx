@@ -1,3 +1,4 @@
+import { useId } from 'react';
 import { Assumptions, SpendingMode, SpendingStep } from '../types';
 import { NumberInput } from './NumberInput';
 import { Tooltip } from './Tooltip';
@@ -30,6 +31,7 @@ export function AssumptionsForm({
   retirementAge,
   currentSpendingToday,
 }: AssumptionsFormProps) {
+  const formId = useId();
   const handleChange = (field: keyof Assumptions, value: number) => {
     onChange({
       ...assumptions,
@@ -65,11 +67,12 @@ export function AssumptionsForm({
     <div>
       <div className="space-y-3.5">
         <div>
-          <label className="field-label">
+          <label className="field-label" htmlFor={`${formId}-inflation-rate`}>
             Inflation rate (%)
             <Tooltip text="Expected annual inflation rate" />
           </label>
           <NumberInput
+            id={`${formId}-inflation-rate`}
             value={assumptions.inflationRate}
             onChange={(val) => handleChange('inflationRate', val)}
             min={0}
@@ -83,11 +86,12 @@ export function AssumptionsForm({
         </div>
 
         <div>
-          <label className="field-label">
+          <label className="field-label" htmlFor={`${formId}-return-in-retirement`}>
             Return in retirement (%)
             <Tooltip text="Yearly return on every account from retirement on, in place of each account's expected return (typically more conservative)." />
           </label>
           <NumberInput
+            id={`${formId}-return-in-retirement`}
             value={assumptions.retirementReturnRate}
             onChange={(val) => handleChange('retirementReturnRate', val)}
             min={0}
@@ -107,8 +111,9 @@ export function AssumptionsForm({
           </h4>
           <div className="grid grid-cols-2 gap-3 items-end">
             <div>
-              <label className="field-label">Conservative (− pts)</label>
+              <label className="field-label" htmlFor={`${formId}-conservative-pts`}>Conservative (− pts)</label>
               <NumberInput
+                id={`${formId}-conservative-pts`}
                 value={assumptions.conservativeReturnSpread ?? DEFAULT_RETURN_SPREAD}
                 onChange={(val) => handleChange('conservativeReturnSpread', val)}
                 min={0}
@@ -120,8 +125,9 @@ export function AssumptionsForm({
               />
             </div>
             <div>
-              <label className="field-label">Optimistic (+ pts)</label>
+              <label className="field-label" htmlFor={`${formId}-optimistic-pts`}>Optimistic (+ pts)</label>
               <NumberInput
+                id={`${formId}-optimistic-pts`}
                 value={assumptions.optimisticReturnSpread ?? DEFAULT_RETURN_SPREAD}
                 onChange={(val) => handleChange('optimisticReturnSpread', val)}
                 min={0}
@@ -241,11 +247,12 @@ export function AssumptionsForm({
 
           <Collapse open={!amountMode}>
             <div>
-              <label className="field-label">
+              <label className="field-label" htmlFor={`${formId}-safe-withdrawal-rate`}>
                 Safe withdrawal rate (%)
                 <Tooltip text="Share of the portfolio at retirement to spend in the first year of retirement, before tax. It then rises with inflation." />
               </label>
               <NumberInput
+                id={`${formId}-safe-withdrawal-rate`}
                 value={assumptions.safeWithdrawalRate}
                 onChange={(val) => handleChange('safeWithdrawalRate', val)}
                 min={1}

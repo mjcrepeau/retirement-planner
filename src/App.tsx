@@ -1,4 +1,4 @@
-import { useState, useCallback, useEffect, useMemo, useRef } from 'react';
+import { useState, useCallback, useEffect, useLayoutEffect, useMemo, useRef } from 'react';
 import { Account, Profile, Assumptions, IncomeStream } from './types';
 import { DEFAULT_PROFILE, DEFAULT_ASSUMPTIONS, DEFAULT_INCOME_STREAMS } from './utils/constants';
 import { createDefaultAccounts, getCountryDefaultPlan } from './utils/defaultPlan';
@@ -38,6 +38,10 @@ import { DataTableAccumulation } from './components/DataTableAccumulation';
 import { DataTableWithdrawal } from './components/DataTableWithdrawal';
 import { PrintReport } from './components/PrintReport';
 import { SidebarSection } from './components/SidebarSection';
+import { revealTop } from './utils/pageScroll';
+import { localDateStamp } from './utils/format';
+import { UndoToast, type UndoNotice } from './components/UndoToast';
+import { AgesCallout } from './components/AgesCallout';
 import { Figure } from './components/Figure';
 import { Modal } from './components/Modal';
 import { useRetained } from './hooks/useRetained';
@@ -102,6 +106,18 @@ function writePlanAndReload(entries: Record<string, string>): boolean {
   }
   window.location.reload();
   return true;
+}
+
+/** The day a plan file was saved, in the reader's time zone. */
+function savedDate(exportedAt: string): string {
+  const date = new Date(exportedAt);
+  return Number.isNaN(date.getTime()) ? exportedAt.slice(0, 10) : localDateStamp(date);
+}
+
+/** The list with a deleted item put back where it was. */
+function restoreAt<T extends { id: string }>(list: T[], item: T, index: number): T[] {
+  if (list.some(other => other.id === item.id)) return list;
+  return [...list.slice(0, index), item, ...list.slice(index)];
 }
 
 const PLAN_STORAGE_KEYS = Object.values(STORAGE_KEYS);
@@ -210,7 +226,11 @@ function AppContent() {
   // mid-slide it froze the lens, and so did re-rendering App on every tap.
   const [tabState] = useState(() => createSettlingState<TabType>('summary', LENS_REST_MS));
   const visibleTab = useSettledValue(tabState);
-  const [expandedSection, setExpandedSection] = useState<string | null>('accounts');
+  const [expandedSection, setExpandedSection] = useState<string | null>(() =>
+    // On a phone the panel sits above the results, so it starts folded, unless
+    // there is nothing yet to show results for.
+    accounts.length > 0 && !window.matchMedia('(min-width: 64rem)').matches ? null : 'accounts'
+  );
   const [showResetConfirm, setShowResetConfirm] = useState(false);
   const [pendingImport, setPendingImport] = useState<ScenarioFile | null>(null);
   const [importError, setImportError] = useState<string | null>(null);
@@ -220,6 +240,8 @@ function AppContent() {
   // A save the browser refused (see utils/storageWrite).
   const storageFailure = useStorageFailure();
   const shownStorageFailure = useRetained(storageFailure);
+  const [undoNotice, setUndoNotice] = useState<UndoNotice | null>(null);
+  const dismissUndo = useCallback(() => setUndoNotice(null), []);
   const [isPrinting, setIsPrinting] = useState(false);
   const printGeneratedAt = useRef(new Date());
 
@@ -256,8 +278,16 @@ function AppContent() {
     );
   };
 
+  // Deleting takes effect at once and offers an undo, rather than asking first.
   const handleDeleteAccount = (id: string) => {
+    const index = accounts.findIndex(acc => acc.id === id);
+    if (index === -1) return;
+    const deleted = accounts[index];
     setAccounts(prev => prev.filter(acc => acc.id !== id));
+    setUndoNotice({
+      message: `${deleted.name} deleted`,
+      undo: () => setAccounts(prev => restoreAt(prev, deleted, index)),
+    });
   };
 
   const handleAddIncomeStream = (stream: IncomeStream) => {
@@ -271,7 +301,14 @@ function AppContent() {
   };
 
   const handleDeleteIncomeStream = (id: string) => {
+    const index = incomeStreams.findIndex(s => s.id === id);
+    if (index === -1) return;
+    const deleted = incomeStreams[index];
     setIncomeStreams(prev => prev.filter(s => s.id !== id));
+    setUndoNotice({
+      message: `${deleted.name} deleted`,
+      undo: () => setIncomeStreams(prev => restoreAt(prev, deleted, index)),
+    });
   };
 
   const toggleSection = (section: string) => {
@@ -411,6 +448,16 @@ function AppContent() {
     { id: 'methodology', label: 'Methodology' },
   ];
 
+  // A new tab starts from its top: where the last one was scrolled to means
+  // nothing in it. The page stays put if the top of the results is in view.
+  const resultsRef = useRef<HTMLDivElement>(null);
+  const scrolledFor = useRef(visibleTab);
+  useLayoutEffect(() => {
+    if (scrolledFor.current === visibleTab) return;
+    scrolledFor.current = visibleTab;
+    if (resultsRef.current) revealTop(resultsRef.current, 0.5);
+  }, [visibleTab]);
+
   // One-line readouts for the collapsed sidebar sections.
   const formatMoney = (value: number) =>
     new Intl.NumberFormat(country === 'CA' ? 'en-CA' : 'en-US', {
@@ -434,6 +481,9 @@ function AppContent() {
   // tap on the tab strip (which re-renders App) doesn't also re-render every
   // chart on the page while the lens is sliding: that froze the lens when
   // taps came quickly. They rebuild only when visibleTab or the results change.
+  // Already retired: the balances are today's, with no years of growth to chart.
+  const alreadyRetired = profile.retirementAge <= profile.currentAge;
+  const compositionTitle = alreadyRetired ? 'Portfolio composition today' : 'Portfolio composition at retirement';
   const tabContent = useMemo(
     () => (
       <>
@@ -450,8 +500,12 @@ function AppContent() {
             />
 
             <Figure
-              title="Portfolio composition at retirement"
-              caption={`Balances at age ${Math.max(profile.retirementAge, profile.currentAge)} by tax treatment and by account, in the future dollars of that year.`}
+              title={compositionTitle}
+              caption={
+                alreadyRetired
+                  ? 'Balances today by tax treatment and by account.'
+                  : `Balances at age ${profile.retirementAge} by tax treatment and by account, in the future dollars of that year.`
+              }
             >
               <ChartComposition accounts={shown.accounts} result={accumulation} />
             </Figure>
@@ -460,27 +514,43 @@ function AppContent() {
 
         {visibleTab === 'accumulation' && (
           <>
-            <Figure
-              title="Account growth"
-              caption={`Projected balance of each account from age ${profile.currentAge} to ${Math.max(profile.retirementAge, profile.currentAge)}, in the future dollars of each year.`}
-            >
-              <ChartAccumulation accounts={shown.accounts} result={accumulation} />
-            </Figure>
+            {alreadyRetired ? (
+              <Figure title="Account growth">
+                <p className="text-body text-ink-2 max-w-[64ch]">
+                  This plan is already retired (age {profile.currentAge}, retirement age {profile.retirementAge}), so
+                  there are no working years left to project. The Retirement tab shows how the portfolio is spent
+                  from here.
+                </p>
+              </Figure>
+            ) : (
+              <>
+                <Figure
+                  title="Account growth"
+                  caption={`Projected balance of each account from age ${profile.currentAge} to ${profile.retirementAge}, in the future dollars of each year.`}
+                >
+                  <ChartAccumulation accounts={shown.accounts} result={accumulation} />
+                </Figure>
 
-            <DataTableAccumulation
-              accounts={shown.accounts}
-              result={accumulation}
-              profile={profile}
-              assumptions={shown.assumptions}
-            />
+                <DataTableAccumulation
+                  accounts={shown.accounts}
+                  result={accumulation}
+                  profile={profile}
+                  assumptions={shown.assumptions}
+                />
+              </>
+            )}
 
-            <Figure title="Portfolio composition at retirement">
+            <Figure title={compositionTitle}>
               <ChartComposition accounts={shown.accounts} result={accumulation} />
             </Figure>
           </>
         )}
 
-        {visibleTab === 'retirement' && (
+        {visibleTab === 'retirement' && retirement.yearlyWithdrawals.length === 0 && (
+          <AgesCallout profile={profile} />
+        )}
+
+        {visibleTab === 'retirement' && retirement.yearlyWithdrawals.length > 0 && (
           <>
             <Figure
               title="Portfolio drawdown"
@@ -518,7 +588,7 @@ function AppContent() {
         )}
       </>
     ),
-    [visibleTab, shown, profile, incomeStreams, accumulation, retirement, requiredPortfolio]
+    [visibleTab, shown, profile, alreadyRetired, compositionTitle, incomeStreams, accumulation, retirement, requiredPortfolio]
   );
 
   return (
@@ -579,7 +649,7 @@ function AppContent() {
             {shownImport.exportedAt && (
               <div className="flex justify-between gap-4">
                 <dt>Saved</dt>
-                <dd className="text-ink num">{shownImport.exportedAt.slice(0, 10)}</dd>
+                <dd className="text-ink num">{savedDate(shownImport.exportedAt)}</dd>
               </div>
             )}
           </dl>
@@ -624,12 +694,14 @@ function AppContent() {
 
       <div className="grid grid-cols-1 lg:grid-cols-[22rem_minmax(0,1fr)] xl:grid-cols-[24rem_minmax(0,1fr)] gap-6 lg:gap-10 items-start">
         {/* Inputs: one glass panel floating over the page */}
-        <aside className="glass rounded-[20px] p-1.5" aria-label="Plan inputs">
+        <aside className="inputs-panel glass rounded-[20px]" aria-label="Plan inputs">
+          <div className="inputs-scroll rounded-[20px] p-1.5">
           <SidebarSection
             title="Investment accounts"
             summary={formatMoney(totalBalance)}
             isOpen={expandedSection === 'accounts'}
             onToggle={() => toggleSection('accounts')}
+            keepMounted
           >
             <AccountList
               accounts={accounts}
@@ -657,6 +729,7 @@ function AppContent() {
             summary={incomeSummary}
             isOpen={expandedSection === 'incomeStreams'}
             onToggle={() => toggleSection('incomeStreams')}
+            keepMounted
           >
             <IncomeStreamList
               incomeStreams={incomeStreams}
@@ -683,10 +756,12 @@ function AppContent() {
               )}
             />
           </SidebarSection>
+          </div>
         </aside>
 
         {/* Results, read directly on the page */}
         <div
+          ref={resultsRef}
           className="min-w-0 space-y-12"
           role={hasAccounts ? 'tabpanel' : undefined}
           aria-label={hasAccounts ? tabs.find(t => t.id === visibleTab)?.label : undefined}
@@ -730,6 +805,8 @@ function AppContent() {
         </div>
       </div>
     </Layout>
+
+    <UndoToast notice={undoNotice} onDismiss={dismissUndo} />
 
     {isPrinting && accounts.length > 0 && (
       <PrintReport

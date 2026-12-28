@@ -1,5 +1,7 @@
 import { useState } from 'react';
 import { Collapse } from './Collapse';
+import { useListForm } from '../hooks/useListForm';
+import { DiscardChangesDialog } from './DiscardChangesDialog';
 import { IncomeStream, getIncomeTaxTreatmentLabel } from '../types';
 import { IncomeStreamForm } from './IncomeStreamForm';
 import { CHART_COLORS } from '../utils/constants';
@@ -32,7 +34,12 @@ function getTaxTreatmentColor(treatment: IncomeStream['taxTreatment']): string {
 export function IncomeStreamList({ incomeStreams, onAdd, onUpdate, onDelete }: IncomeStreamListProps) {
   const { country } = useCountry();
   const [showForm, setShowForm] = useState(false);
+  const { rootProps, headingProps, opened, closed, focusList } = useListForm();
   const [editingStream, setEditingStream] = useState<IncomeStream | undefined>();
+  // Whether the open form has unsaved changes, and the item whose Edit was
+  // tapped meanwhile, waiting on the discard question.
+  const [dirty, setDirty] = useState(false);
+  const [pendingEdit, setPendingEdit] = useState<IncomeStream | null>(null);
 
   const handleSave = (stream: IncomeStream) => {
     if (editingStream) {
@@ -41,16 +48,25 @@ export function IncomeStreamList({ incomeStreams, onAdd, onUpdate, onDelete }: I
       onAdd(stream);
     }
     setShowForm(false);
+    closed(editingStream?.id);
+  };
+
+  const openEditor = (stream: IncomeStream) => {
+    setEditingStream(stream);
+    setShowForm(true);
+    opened();
   };
 
   const handleEdit = (stream: IncomeStream) => {
-    setEditingStream(stream);
-    setShowForm(true);
+    if (showForm && editingStream?.id === stream.id) return;
+    if (showForm && dirty) setPendingEdit(stream);
+    else openEditor(stream);
   };
 
   const handleAdd = () => {
     setEditingStream(undefined);
     setShowForm(true);
+    opened();
   };
 
   // Deleting what the open form is editing closes the form: saving it
@@ -58,21 +74,23 @@ export function IncomeStreamList({ incomeStreams, onAdd, onUpdate, onDelete }: I
   const handleDelete = (id: string) => {
     if (editingStream?.id === id) setShowForm(false);
     onDelete(id);
+    focusList();
   };
 
   // The form keeps its stream while it animates closed, so it is only
   // replaced when the form opens again.
   const handleCancel = () => {
     setShowForm(false);
+    closed(editingStream?.id);
   };
 
   const totalMonthly = incomeStreams.reduce((sum, s) => sum + s.monthlyAmount, 0);
 
   return (
-    <div>
+    <div {...rootProps}>
       <Collapse open={showForm}>
         <div className="rounded-xl bg-well px-3.5 py-4 mb-3">
-          <h4 className="type-heading mb-3">
+          <h4 {...headingProps} className="type-heading mb-3 outline-none">
             {editingStream ? 'Edit income stream' : 'New income stream'}
           </h4>
           <IncomeStreamForm
@@ -80,6 +98,7 @@ export function IncomeStreamList({ incomeStreams, onAdd, onUpdate, onDelete }: I
             incomeStream={editingStream}
             onSave={handleSave}
             onCancel={handleCancel}
+            onDirtyChange={setDirty}
           />
         </div>
       </Collapse>
@@ -114,8 +133,9 @@ export function IncomeStreamList({ incomeStreams, onAdd, onUpdate, onDelete }: I
                 <div className="num text-sm font-medium text-ink">{formatCurrency(stream.monthlyAmount)}/mo</div>
                 <div className="num text-caption text-ink-2">{formatCurrency(stream.monthlyAmount * 12)}/yr</div>
               </div>
-              <div className="flex -mr-1.5">
+              <div className="flex -mr-1.5 pointer-coarse:gap-2 pointer-coarse:[--hit-x:-4px]">
                 <button
+                  data-edit={stream.id}
                   onClick={() => handleEdit(stream)}
                   className="icon-btn w-7 h-7"
                   title="Edit"
@@ -140,21 +160,33 @@ export function IncomeStreamList({ incomeStreams, onAdd, onUpdate, onDelete }: I
           ))}
 
           {incomeStreams.length > 0 && (
-            <li className="flex justify-between items-baseline pt-2.5">
+            <li className="grid grid-cols-[minmax(0,1fr)_auto_auto] items-baseline gap-x-3 pt-2.5">
               <span className="text-sm font-medium text-ink-2">Total when all are paying</span>
-              <span className="num text-sm font-semibold text-ink mr-[3.75rem]">
+              <span className="num text-sm font-semibold text-ink">
                 {formatCurrency(totalMonthly)}/mo
               </span>
+              {/* As wide as the rows’ two buttons, so the amounts line up. */}
+              <span aria-hidden="true" className="w-[3.125rem] pointer-coarse:w-[3.625rem]" />
             </li>
           )}
         </ul>
       )}
 
       <Collapse open={!showForm}>
-        <button onClick={handleAdd} className="btn btn-primary w-full mt-3">
+        <button data-add onClick={handleAdd} className="btn btn-primary w-full mt-3">
           Add income stream
         </button>
       </Collapse>
+
+      <DiscardChangesDialog
+        open={pendingEdit !== null}
+        name={editingStream?.name ?? 'the new income stream'}
+        onKeep={() => setPendingEdit(null)}
+        onDiscard={() => {
+          if (pendingEdit) openEditor(pendingEdit);
+          setPendingEdit(null);
+        }}
+      />
     </div>
   );
 }

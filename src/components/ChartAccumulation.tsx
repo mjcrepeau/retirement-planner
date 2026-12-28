@@ -8,7 +8,7 @@ import {
   ResponsiveContainer,
   Legend,
 } from 'recharts';
-import { AXIS_PROPS, CHART_THEME, LEGEND_PROPS, LINE_CURSOR, TOOLTIP_CLASS, currencyAxisProps, CHART_HEIGHT } from './chartTheme';
+import { AGE_AXIS_PROPS, CHART_THEME, LEGEND_PROPS, LINE_CURSOR, TOOLTIP_CLASS, currencyAxisProps, CHART_HEIGHT } from './chartTheme';
 import { Account, AccumulationResult, getTaxTreatment } from '../types';
 import { CHART_COLORS } from '../utils/constants';
 
@@ -97,7 +97,7 @@ export function ChartAccumulation({ accounts, result, animate = true }: ChartAcc
           <CartesianGrid vertical={false} stroke={CHART_THEME.grid} />
           <XAxis
             dataKey="age"
-            {...AXIS_PROPS}
+            {...AGE_AXIS_PROPS}
           />
           <YAxis {...currencyAxisProps(Math.max(...result.yearlyBalances.map(y => y.totalBalance)))} />
           <Tooltip content={<CustomTooltip accounts={accounts} />} cursor={LINE_CURSOR} />

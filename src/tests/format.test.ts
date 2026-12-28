@@ -13,7 +13,7 @@ import { getCountryConfig } from '../countries';
 import { calculateAccumulation } from '../utils/projections';
 import { checkContributionLimits } from '../countries/usa/contributionLimits';
 import { isCouplePlan, isSpouseAccount } from '../utils/couple';
-import { formatAxisCurrency, formatCompactCurrency, niceTicks } from '../utils/format';
+import { formatAxisCurrency, formatCompactCurrency, localDateStamp, niceTicks } from '../utils/format';
 import { formatCell } from '../utils/export/format';
 
 let passedTests = 0;
@@ -159,6 +159,13 @@ function testCouplePlan(): void {
   );
 }
 
+function testLocalDateStamp(): void {
+  section('Local date stamp');
+  // Built from local parts, so these hold in any time zone.
+  assertEqual(localDateStamp(new Date(2026, 11, 27, 23, 59)), '2026-12-27', 'Late evening keeps the local day');
+  assertEqual(localDateStamp(new Date(2027, 0, 5, 0, 1)), '2027-01-05', 'Just after midnight, zero-padded');
+}
+
 function runAllTests(): void {
   console.log('\n' + '█'.repeat(60));
   console.log('DISPLAY HELPER TEST SUITE');
@@ -168,6 +175,7 @@ function runAllTests(): void {
   testAxisCurrency();
   testNiceTicks();
   testCouplePlan();
+  testLocalDateStamp();
 
   console.log('\n' + '='.repeat(60));
   console.log('TEST SUMMARY');

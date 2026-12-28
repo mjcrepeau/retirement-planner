@@ -1,6 +1,7 @@
-import { useState } from 'react';
+import { useEffect, useId, useState } from 'react';
 import { IncomeStream, IncomeTaxTreatment, getIncomeTaxTreatmentLabel } from '../types';
 import { NumberInput } from './NumberInput';
+import { focusFirstInvalid } from '../utils/focusInvalid';
 import { v4 as uuidv4 } from 'uuid';
 import { useCountry } from '../contexts/CountryContext';
 import type { CountryCode } from '../countries';
@@ -9,6 +10,8 @@ interface IncomeStreamFormProps {
   incomeStream?: IncomeStream;
   onSave: (stream: IncomeStream) => void;
   onCancel: () => void;
+  /** Told when the form starts or stops differing from what it opened with. */
+  onDirtyChange?: (dirty: boolean) => void;
 }
 
 
@@ -41,7 +44,8 @@ function treatmentLabel(treatment: IncomeTaxTreatment, country: CountryCode): st
   return getIncomeTaxTreatmentLabel(treatment);
 }
 
-export function IncomeStreamForm({ incomeStream, onSave, onCancel }: IncomeStreamFormProps) {
+export function IncomeStreamForm({ incomeStream, onSave, onCancel, onDirtyChange }: IncomeStreamFormProps) {
+  const formId = useId();
   const { country } = useCountry();
   const newStreamDefaults = NEW_STREAM_DEFAULTS[country];
   const [formData, setFormData] = useState<Omit<IncomeStream, 'id'>>(() => {
@@ -56,6 +60,12 @@ export function IncomeStreamForm({ incomeStream, onSave, onCancel }: IncomeStrea
       ...newStreamDefaults,
     };
   });
+
+  const [initialData] = useState(formData);
+  const dirty = JSON.stringify(formData) !== JSON.stringify(initialData);
+  useEffect(() => {
+    onDirtyChange?.(dirty);
+  }, [dirty, onDirtyChange]);
 
   const [errors, setErrors] = useState<Record<string, string>>({});
   const fixedPayment = formData.inflationAdjusted === false;
@@ -84,14 +94,19 @@ export function IncomeStreamForm({ incomeStream, onSave, onCancel }: IncomeStrea
     }
     if (formData.endAge !== undefined && formData.endAge < formData.startAge) {
       newErrors.endAge = 'Last age paid must be at or after the start age';
+    } else if (formData.endAge !== undefined && (formData.endAge > 120 || !Number.isInteger(formData.endAge))) {
+      newErrors.endAge = 'Last age paid must be a whole age, up to 120';
     }
     setErrors(newErrors);
     return Object.keys(newErrors).length === 0;
   };
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
-    if (!validate()) return;
+    if (!validate()) {
+      focusFirstInvalid(e.currentTarget);
+      return;
+    }
     // Store only the exception, so streams stay inflation-adjusted by default.
     const { inflationAdjusted, ...rest } = formData;
     onSave({
@@ -102,12 +117,13 @@ export function IncomeStreamForm({ incomeStream, onSave, onCancel }: IncomeStrea
   };
 
   return (
-    <form onSubmit={handleSubmit} className="space-y-3.5">
+    <form onSubmit={handleSubmit} noValidate className="space-y-3.5">
       <div>
-        <label className="field-label">
+        <label className="field-label" htmlFor={`${formId}-name`}>
           Name
         </label>
         <input
+          id={`${formId}-name`}
           type="text"
           value={formData.name}
           onChange={(e) => handleChange('name', e.target.value)}
@@ -115,15 +131,16 @@ export function IncomeStreamForm({ incomeStream, onSave, onCancel }: IncomeStrea
           aria-invalid={errors.name ? true : undefined}
           className="field"
         />
-        {errors.name && <p className="field-error">{errors.name}</p>}
+        {errors.name && <p className="field-error" role="alert">{errors.name}</p>}
       </div>
 
       <div className="grid grid-cols-2 gap-3">
         <div>
-          <label className="field-label">
+          <label className="field-label" htmlFor={`${formId}-monthly-amount`}>
             Monthly amount ($)
           </label>
           <NumberInput
+            id={`${formId}-monthly-amount`}
             value={formData.monthlyAmount}
             onChange={(val) => handleChange('monthlyAmount', val)}
             min={0}
@@ -132,7 +149,7 @@ export function IncomeStreamForm({ incomeStream, onSave, onCancel }: IncomeStrea
             className="field"
           />
           {errors.monthlyAmount ? (
-            <p className="field-error">{errors.monthlyAmount}</p>
+            <p className="field-error" role="alert">{errors.monthlyAmount}</p>
           ) : (
             <p className="field-hint">
               {fixedPayment
@@ -143,10 +160,11 @@ export function IncomeStreamForm({ incomeStream, onSave, onCancel }: IncomeStrea
         </div>
 
         <div>
-          <label className="field-label">
+          <label className="field-label" htmlFor={`${formId}-start-age`}>
             Start age
           </label>
           <NumberInput
+            id={`${formId}-start-age`}
             value={formData.startAge}
             onChange={(val) => handleChange('startAge', val)}
             min={0}
@@ -155,7 +173,7 @@ export function IncomeStreamForm({ incomeStream, onSave, onCancel }: IncomeStrea
             invalid={!!errors.startAge}
             className="field"
           />
-          {errors.startAge && <p className="field-error">{errors.startAge}</p>}
+          {errors.startAge && <p className="field-error" role="alert">{errors.startAge}</p>}
         </div>
       </div>
 
@@ -185,7 +203,7 @@ export function IncomeStreamForm({ incomeStream, onSave, onCancel }: IncomeStrea
           className="field"
         />
         {errors.endAge ? (
-          <p className="field-error">{errors.endAge}</p>
+          <p className="field-error" role="alert">{errors.endAge}</p>
         ) : (
           <p className="field-hint">Paid through the year you reach this age, then stops.</p>
         )}
@@ -212,10 +230,11 @@ export function IncomeStreamForm({ incomeStream, onSave, onCancel }: IncomeStrea
       </div>
 
       <div>
-        <label className="field-label">
+        <label className="field-label" htmlFor={`${formId}-tax-treatment`}>
           Tax treatment
         </label>
         <select
+          id={`${formId}-tax-treatment`}
           value={formData.taxTreatment}
           onChange={(e) => handleChange('taxTreatment', e.target.value as IncomeTaxTreatment)}
           className="field"

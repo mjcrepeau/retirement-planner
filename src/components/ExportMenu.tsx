@@ -126,7 +126,7 @@ export function ExportMenu({
           <button
             key={item.id}
             onClick={() => runAction(item.id)}
-            className="w-full px-2.5 py-2 rounded-xl text-left text-sm text-ink hover:bg-hover flex items-center gap-3"
+            className="w-full px-2.5 py-2 pointer-coarse:py-3 rounded-xl text-left text-sm text-ink hover:bg-hover flex items-center gap-3"
           >
             <svg className="w-[18px] h-[18px] shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
               {item.icon}
@@ -177,7 +177,7 @@ export function ExportMenu({
             key={item.id}
             role="menuitem"
             onClick={() => runAction(item.id)}
-            className="w-full px-2.5 py-2 rounded-xl text-left hover:bg-hover flex items-start gap-3"
+            className="w-full px-2.5 py-2 pointer-coarse:py-3 rounded-xl text-left hover:bg-hover flex items-start gap-3"
           >
             <svg
               className="w-[18px] h-[18px] mt-0.5 shrink-0 text-ink-2"

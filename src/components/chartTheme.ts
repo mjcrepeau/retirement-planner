@@ -20,6 +20,9 @@ export const AXIS_PROPS = {
   stroke: CHART_THEME.axis,
 };
 
+/** Spread onto an age XAxis: when labels are left out, every nth is kept, evenly. */
+export const AGE_AXIS_PROPS = { ...AXIS_PROPS, interval: 'equidistantPreserveStart' as const };
+
 /**
  * Spread onto a currency YAxis: a round scale from `niceTicks` with the
  * compact "$2M" / "$150k" labels, matching the key figures. Pass the largest

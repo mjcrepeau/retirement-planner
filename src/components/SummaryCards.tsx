@@ -23,6 +23,7 @@ import { activeSpendingSteps, spendingAtAge, spendsAmount } from '../utils/spend
 import { RetirementTimeline, type TimelineEvent } from './RetirementTimeline';
 import { Collapse } from './Collapse';
 import { useTap } from '../hooks/useTap';
+import { AgesCallout } from './AgesCallout';
 import { Callout } from './Callout';
 import { LENS_APPEAR_TRANSITION, lensEdgeTransition } from './lens';
 
@@ -194,6 +195,8 @@ export function SummaryCards({
 
   // The plan needs at least one year after retirement starts.
   const hasInvalidAges = profile.lifeExpectancy <= retireAge;
+  // Nothing was simulated, so there are no retirement figures to show.
+  const noRetirement = yearlyWithdrawals.length === 0;
 
   // The simulation runs through the life-expectancy year, so the portfolio can
   // run out early, run out in that final year, or never run out.
@@ -393,7 +396,9 @@ export function SummaryCards({
         ? `Runs out ${yearsShortText} early`
         : depletesAtEnd
           ? 'Runs out in the final year'
-          : `Lasts past ${profile.lifeExpectancy}`,
+          : finalBalance >= 1
+            ? `With ${formatCompactCurrency(finalBalance)} left`
+            : 'Spending covered every year',
       noteClassName: depletesEarly ? 'text-bad' : depletesAtEnd ? 'text-warn' : undefined,
       formula: `Simulated year by year: the first age at which the portfolio can't cover that year's spending (short by more than ${formatCurrency(SHORTFALL_TOLERANCE)})`,
       details: (
@@ -424,7 +429,7 @@ export function SummaryCards({
       label: 'Taxes in retirement',
       fullValue: formatCurrency(lifetimeTaxesPaid),
       value: formatCompactCurrency(lifetimeTaxesPaid),
-      valueClassName: 'text-tax',
+      valueClassName: lifetimeTaxesPaid >= 0.5 ? 'text-tax' : undefined,
       note: todayNote(lifetimeTaxesPaid, lifetimeTaxesReal),
       formula: isCanada
         ? 'Federal + provincial taxes + early withdrawal penalties, summed over every retirement year'
@@ -527,13 +532,7 @@ export function SummaryCards({
 
   return (
     <div className="space-y-7">
-      {hasInvalidAges && (
-        <Callout tone="warn" title="Check your ages">
-          Life expectancy ({profile.lifeExpectancy}) should be later than{' '}
-          {alreadyRetired ? `your current age (${profile.currentAge})` : `retirement age (${profile.retirementAge})`},
-          so the plan has years of retirement to simulate.
-        </Callout>
-      )}
+      {hasInvalidAges && <AgesCallout profile={profile} />}
 
       {/* At retirement: the headline figure, typeset in full on the page */}
       <section aria-label={alreadyRetired ? 'Today' : 'At retirement'}>
@@ -585,7 +584,7 @@ export function SummaryCards({
             {...tap('hero', () => setHeroOpen(open => !open))}
             aria-expanded={heroOpen}
             aria-controls={heroDetailsId}
-            className="no-print ml-auto text-ui text-ink-2 hover:text-ink underline-offset-4 hover:underline"
+            className="no-print ml-auto pointer-coarse:py-3 pointer-coarse:-my-3 text-ui text-ink-2 hover:text-ink underline-offset-4 hover:underline"
           >
             {heroOpen ? 'Hide calculation' : 'How this is calculated'}
           </button>
@@ -626,88 +625,92 @@ export function SummaryCards({
         </Collapse>
       </section>
 
-      {/* During retirement: a ruled table of key figures; a glass lens marks the selected one */}
-      <section aria-label="During retirement">
-        <div className="key-figures">
-          {lens && (
-            <span
-              aria-hidden="true"
-              className="key-figure-lens glass"
-              data-open={openTile ? true : undefined}
-              style={{
-                left: lens.left,
-                top: lens.top,
-                right: lens.right,
-                bottom: lens.bottom,
-                transition: [
-                  ...(animate
-                    ? [
-                        lensEdgeTransition('left', lens.atLeft),
-                        lensEdgeTransition('top', lens.atTop),
-                        lensEdgeTransition('right', lens.atRight),
-                        lensEdgeTransition('bottom', lens.atBottom),
-                      ]
-                    : []),
-                  LENS_APPEAR_TRANSITION,
-                ].join(', '),
-              }}
-            />
-          )}
-          <div ref={tableRef} className={`key-figures-grid ${columns}`}>
-            {tiles.map(tile => {
-              const isOpen = tile.id === openTile;
-              return (
-                <button
-                  key={tile.id}
-                  ref={el => {
-                    if (el) cellRefs.current.set(tile.id, el);
-                    else cellRefs.current.delete(tile.id);
+      {!noRetirement && (
+        <>
+          {/* During retirement: a ruled table of key figures; a glass lens marks the selected one */}
+          <section aria-label="During retirement">
+            <div className="key-figures">
+              {lens && (
+                <span
+                  aria-hidden="true"
+                  className="key-figure-lens glass"
+                  data-open={openTile ? true : undefined}
+                  style={{
+                    left: lens.left,
+                    top: lens.top,
+                    right: lens.right,
+                    bottom: lens.bottom,
+                    transition: [
+                      ...(animate
+                        ? [
+                            lensEdgeTransition('left', lens.atLeft),
+                            lensEdgeTransition('top', lens.atTop),
+                            lensEdgeTransition('right', lens.atRight),
+                            lensEdgeTransition('bottom', lens.atBottom),
+                          ]
+                        : []),
+                      LENS_APPEAR_TRANSITION,
+                    ].join(', '),
                   }}
-                  type="button"
-                  {...tap(tile.id, () => selectTile(isOpen ? null : tile.id))}
-                  aria-expanded={isOpen}
-                  aria-controls={tileDetailsId}
-                  className="key-figure group grid grid-rows-subgrid row-span-3 content-start px-4 sm:px-5 pt-4 pb-3.5"
-                >
-                  <span className="block type-label transition-colors group-hover:text-ink">
-                    {tile.label}
-                  </span>
-                  <span
-                    className={`block type-figure mt-2.5 mb-1 ${tile.valueClassName ?? 'text-ink'}`}
-                    title={tile.fullValue}
-                  >
-                    {tile.value}
-                    <span className="sr-only"> ({tile.fullValue})</span>
-                  </span>
-                  {tile.note && (
-                    <span className={`block num text-caption ${tile.noteClassName ?? 'text-ink-2'}`}>{tile.note}</span>
-                  )}
-                </button>
-              );
-            })}
-          </div>
-        </div>
-
-        <Collapse open={openTile !== null} id={tileDetailsId}>
-          {activeTile && (
-            <div key={activeTile.id} className="fade-in pt-3.5 pl-4 sm:pl-5 max-w-[64ch]">
-              <div className="flex items-baseline gap-3 mb-1">
-                <h4 className="type-heading">{activeTile.label}</h4>
-                <span className="num text-body text-ink-2">{activeTile.fullValue}</span>
+                />
+              )}
+              <div ref={tableRef} className={`key-figures-grid ${columns}`}>
+                {tiles.map(tile => {
+                  const isOpen = tile.id === openTile;
+                  return (
+                    <button
+                      key={tile.id}
+                      ref={el => {
+                        if (el) cellRefs.current.set(tile.id, el);
+                        else cellRefs.current.delete(tile.id);
+                      }}
+                      type="button"
+                      {...tap(tile.id, () => selectTile(isOpen ? null : tile.id))}
+                      aria-expanded={isOpen}
+                      aria-controls={tileDetailsId}
+                      className="key-figure group grid grid-rows-subgrid row-span-3 content-start px-4 sm:px-5 pt-4 pb-3.5"
+                    >
+                      <span className="block type-label transition-colors group-hover:text-ink">
+                        {tile.label}
+                      </span>
+                      <span
+                        className={`block type-figure mt-2.5 mb-1 ${tile.valueClassName ?? 'text-ink'}`}
+                        title={tile.fullValue}
+                      >
+                        {tile.value}
+                        <span className="sr-only"> ({tile.fullValue})</span>
+                      </span>
+                      {tile.note && (
+                        <span className={`block num text-caption ${tile.noteClassName ?? 'text-ink-2'}`}>{tile.note}</span>
+                      )}
+                    </button>
+                  );
+                })}
               </div>
-              <Derivation formula={activeTile.formula}>{activeTile.details}</Derivation>
             </div>
-          )}
-        </Collapse>
-      </section>
 
-      <RetirementTimeline
-        currentAge={profile.currentAge}
-        retirementAge={retireAge}
-        lifeExpectancy={profile.lifeExpectancy}
-        depletionAge={depletesEarly ? portfolioDepletionAge! : undefined}
-        events={events}
-      />
+            <Collapse open={openTile !== null} id={tileDetailsId}>
+              {activeTile && (
+                <div key={activeTile.id} className="fade-in pt-3.5 pl-4 sm:pl-5 max-w-[64ch]">
+                  <div className="flex items-baseline gap-3 mb-1">
+                    <h4 className="type-heading">{activeTile.label}</h4>
+                    <span className="num text-body text-ink-2">{activeTile.fullValue}</span>
+                  </div>
+                  <Derivation formula={activeTile.formula}>{activeTile.details}</Derivation>
+                </div>
+              )}
+            </Collapse>
+          </section>
+
+          <RetirementTimeline
+            currentAge={profile.currentAge}
+            retirementAge={retireAge}
+            lifeExpectancy={profile.lifeExpectancy}
+            depletionAge={depletesEarly ? portfolioDepletionAge! : undefined}
+            events={events}
+          />
+        </>
+      )}
 
       {depletesEarly && (
         <Callout tone="bad" title="Your portfolio runs out early">

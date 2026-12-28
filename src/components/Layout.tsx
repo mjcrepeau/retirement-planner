@@ -89,22 +89,23 @@ export function Layout({
               the page through unfrosted. It takes no z-index (a negative one
               cut it off from the page it blurs); the contents are positioned
               so they paint over it. */}
-          <div aria-hidden="true" className="glass absolute inset-0 rounded-[26px]" />
+          <div aria-hidden="true" className="glass glass-bar absolute inset-0 rounded-[26px]" />
 
           <h1 className="relative type-brand text-ink whitespace-nowrap mr-auto lg:mr-0">
             Retirement Planner
           </h1>
 
-          {/* Below lg the strip takes its own row and scrolls sideways; a mask
-              fades its clipped right edge so it reads as scrollable instead
-              of cut off. */}
+          {/* Below lg the strip takes its own row. On a phone the tabs share
+              the row's width (.toolbar-tabs in index.css), so all four show;
+              only under 360px does it scroll sideways, with a mask fading the
+              clipped edge so it reads as scrollable instead of cut off. */}
           {tabs && (
             // Keyboard focus reaching the folded strip opens it.
-            <div ref={tabsRowRef} onFocus={expand} className="toolbar-tabs relative order-last w-full -ml-3.5 lg:order-none lg:w-auto lg:ml-auto lg:mr-auto">
+            <div ref={tabsRowRef} onFocus={expand} className="toolbar-tabs relative order-last w-[calc(100%+0.875rem)] -ml-3.5 lg:order-none lg:w-auto lg:ml-auto lg:mr-auto">
               <div>
                 <nav
                   ref={tabsRef}
-                  className="pt-1.5 pb-1 pr-6 overflow-x-auto scrollbar-hide max-lg:[mask-image:linear-gradient(to_right,#000_calc(100%-2.25rem),transparent)] lg:pt-0 lg:pb-0 lg:pr-0 lg:overflow-visible"
+                  className="pt-1.5 pb-1 overflow-x-auto scrollbar-hide max-[359px]:pr-6 max-[359px]:[mask-image:linear-gradient(to_right,#000_calc(100%-2.25rem),transparent)] lg:pt-0 lg:pb-0 lg:overflow-visible"
                 >
                   {tabs}
                 </nav>
@@ -150,7 +151,7 @@ export function Layout({
                   onReset();
                   setIsMenuOpen(false);
                 }}
-                className="w-full px-2.5 py-2 rounded-xl text-left text-sm text-ink hover:bg-hover flex items-center gap-3"
+                className="w-full px-2.5 py-2 pointer-coarse:py-3 rounded-xl text-left text-sm text-ink hover:bg-hover flex items-center gap-3"
               >
                 <ResetIcon />
                 Reset all data
