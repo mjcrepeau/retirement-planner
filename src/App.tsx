@@ -38,6 +38,7 @@ import { DataTableAccumulation } from './components/DataTableAccumulation';
 import { DataTableWithdrawal } from './components/DataTableWithdrawal';
 import { PrintReport } from './components/PrintReport';
 import { SidebarSection } from './components/SidebarSection';
+import { UndoToast, type UndoNotice } from './components/UndoToast';
 import { Figure } from './components/Figure';
 import { Modal } from './components/Modal';
 import { useRetained } from './hooks/useRetained';
@@ -102,6 +103,12 @@ function writePlanAndReload(entries: Record<string, string>): boolean {
   }
   window.location.reload();
   return true;
+}
+
+/** The list with a deleted item put back where it was. */
+function restoreAt<T extends { id: string }>(list: T[], item: T, index: number): T[] {
+  if (list.some(other => other.id === item.id)) return list;
+  return [...list.slice(0, index), item, ...list.slice(index)];
 }
 
 const PLAN_STORAGE_KEYS = Object.values(STORAGE_KEYS);
@@ -220,6 +227,8 @@ function AppContent() {
   // A save the browser refused (see utils/storageWrite).
   const storageFailure = useStorageFailure();
   const shownStorageFailure = useRetained(storageFailure);
+  const [undoNotice, setUndoNotice] = useState<UndoNotice | null>(null);
+  const dismissUndo = useCallback(() => setUndoNotice(null), []);
   const [isPrinting, setIsPrinting] = useState(false);
   const printGeneratedAt = useRef(new Date());
 
@@ -256,8 +265,16 @@ function AppContent() {
     );
   };
 
+  // Deleting takes effect at once and offers an undo, rather than asking first.
   const handleDeleteAccount = (id: string) => {
+    const index = accounts.findIndex(acc => acc.id === id);
+    if (index === -1) return;
+    const deleted = accounts[index];
     setAccounts(prev => prev.filter(acc => acc.id !== id));
+    setUndoNotice({
+      message: `${deleted.name} deleted`,
+      undo: () => setAccounts(prev => restoreAt(prev, deleted, index)),
+    });
   };
 
   const handleAddIncomeStream = (stream: IncomeStream) => {
@@ -271,7 +288,14 @@ function AppContent() {
   };
 
   const handleDeleteIncomeStream = (id: string) => {
+    const index = incomeStreams.findIndex(s => s.id === id);
+    if (index === -1) return;
+    const deleted = incomeStreams[index];
     setIncomeStreams(prev => prev.filter(s => s.id !== id));
+    setUndoNotice({
+      message: `${deleted.name} deleted`,
+      undo: () => setIncomeStreams(prev => restoreAt(prev, deleted, index)),
+    });
   };
 
   const toggleSection = (section: string) => {
@@ -730,6 +754,8 @@ function AppContent() {
         </div>
       </div>
     </Layout>
+
+    <UndoToast notice={undoNotice} onDismiss={dismissUndo} />
 
     {isPrinting && accounts.length > 0 && (
       <PrintReport
