@@ -17,7 +17,7 @@ export function CountrySelector() {
       <select
         value={country}
         onChange={handleChange}
-        title="Country and currency. Switching resets your plan to that country's defaults."
+        title="Country and currency. Switching opens a new plan with that country's defaults."
         className="field text-ui font-medium py-1.5 pl-3 rounded-full"
       >
         <option value="US">United States (USD)</option>

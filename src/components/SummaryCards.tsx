@@ -25,6 +25,7 @@ import { Collapse } from './Collapse';
 import { useTap } from '../hooks/useTap';
 import { AgesCallout } from './AgesCallout';
 import { Callout } from './Callout';
+import { NO_CHANGE, type PlanChanges } from '../utils/planCompare';
 import { LENS_APPEAR_TRANSITION, lensEdgeTransition } from './lens';
 
 interface SummaryCardsProps {
@@ -39,6 +40,9 @@ interface SummaryCardsProps {
    * "Amount I'll spend" mode; null otherwise.
    */
   requiredPortfolio?: number | null;
+  /** How the figures differ from the plan's saved version; unset without unsaved changes. */
+  changes?: PlanChanges;
+  onCompare?: () => void;
 }
 
 function formatPercent(value: number): string {
@@ -55,6 +59,9 @@ function Derivation({ formula, children }: { formula?: ReactNode; children?: Rea
   );
 }
 
+/** Blue like the toolbar's "Edited", so the two read together; quiet where nothing moved. */
+const changeClass = (change: string) => (change === NO_CHANGE ? 'text-ink-2' : 'font-medium text-focus');
+
 interface Tile {
   id: string;
   label: string;
@@ -63,6 +70,7 @@ interface Tile {
   /** Compact value shown in the table. */
   value: string;
   valueClassName?: string;
+  change?: string;
   note?: string;
   noteClassName?: string;
   formula?: ReactNode;
@@ -93,6 +101,8 @@ export function SummaryCards({
   accumulationResult,
   retirementResult,
   requiredPortfolio = null,
+  changes,
+  onCompare,
 }: SummaryCardsProps) {
   const { country, config: countryConfig } = useCountry();
   const isCanada = country === 'CA';
@@ -368,6 +378,7 @@ export function SummaryCards({
   const tiles: Tile[] = [
     {
       id: 'monthly',
+      change: changes?.monthly,
       label: 'Monthly spending',
       fullValue: formatCurrency(sustainableMonthlyWithdrawal),
       value: formatCompactCurrency(sustainableMonthlyWithdrawal),
@@ -379,6 +390,7 @@ export function SummaryCards({
     },
     {
       id: 'annual',
+      change: changes?.annual,
       label: 'Annual spending',
       fullValue: formatCurrency(sustainableAnnualWithdrawal),
       value: formatCompactCurrency(sustainableAnnualWithdrawal),
@@ -392,6 +404,7 @@ export function SummaryCards({
     },
     {
       id: 'longevity',
+      change: changes?.longevity,
       label: 'Portfolio lasts',
       fullValue: portfolioDepletionAge ? `Until age ${portfolioDepletionAge}` : `Past age ${profile.lifeExpectancy}`,
       value: portfolioDepletionAge ? `Age ${portfolioDepletionAge}` : `Past ${profile.lifeExpectancy}`,
@@ -430,6 +443,7 @@ export function SummaryCards({
     },
     {
       id: 'taxes',
+      change: changes?.taxes,
       label: 'Taxes in retirement',
       fullValue: formatCurrency(lifetimeTaxesPaid),
       value: formatCompactCurrency(lifetimeTaxesPaid),
@@ -467,6 +481,7 @@ export function SummaryCards({
     ...(lifetimePenalties > 0
       ? [{
           id: 'penalties',
+          change: changes?.penalties,
           label: 'Early withdrawal penalties',
           fullValue: formatCurrency(lifetimePenalties),
           value: formatCompactCurrency(lifetimePenalties),
@@ -548,6 +563,7 @@ export function SummaryCards({
             <p className="type-display text-ink mt-2.5">
               {formatCurrency(totalAtRetirement)}
             </p>
+            {changes && <p className={`num text-sm mt-2 ${changeClass(changes.portfolio)}`}>{changes.portfolio}</p>}
           </div>
           {showReal && (
             <p className="text-sm text-ink-2">
@@ -672,7 +688,7 @@ export function SummaryCards({
                       {...tap(tile.id, () => selectTile(isOpen ? null : tile.id))}
                       aria-expanded={isOpen}
                       aria-controls={tileDetailsId}
-                      className="key-figure group grid grid-rows-subgrid row-span-3 content-start px-4 sm:px-5 pt-4 pb-3.5"
+                      className={`key-figure group grid grid-rows-subgrid ${changes ? 'row-span-4' : 'row-span-3'} content-start px-4 sm:px-5 pt-4 pb-3.5`}
                     >
                       <span className="block type-label transition-colors group-hover:text-ink">
                         {tile.label}
@@ -684,14 +700,30 @@ export function SummaryCards({
                         {tile.value}
                         <span className="sr-only"> ({tile.fullValue})</span>
                       </span>
-                      {tile.note && (
-                        <span className={`block num text-caption ${tile.noteClassName ?? 'text-ink-2'}`}>{tile.note}</span>
+                      <span className={`block num text-caption ${tile.noteClassName ?? 'text-ink-2'}`}>{tile.note}</span>
+                      {tile.change && (
+                        <span className={`block num text-caption mt-1 ${changeClass(tile.change)}`}>{tile.change}</span>
                       )}
                     </button>
                   );
                 })}
               </div>
             </div>
+
+            {changes && (
+              <p className="flex flex-wrap items-baseline gap-x-3 text-ui text-ink-2 mt-3">
+                Changes from the saved plan are in today's dollars.
+                {onCompare && (
+                  <button
+                    type="button"
+                    onClick={onCompare}
+                    className="no-print pointer-coarse:py-3 pointer-coarse:-my-3 text-ink-2 hover:text-ink underline underline-offset-4"
+                  >
+                    Compare side by side
+                  </button>
+                )}
+              </p>
+            )}
 
             <Collapse open={openTile !== null} id={tileDetailsId}>
               {activeTile && (

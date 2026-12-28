@@ -4,7 +4,8 @@ import { useRetained } from '../hooks/useRetained';
 export interface UndoNotice {
   /** What happened, e.g. "Roth IRA deleted". */
   message: string;
-  undo: () => void;
+  /** Unset for a notice of something that needs no undoing. */
+  undo?: () => void;
 }
 
 interface UndoToastProps {
@@ -16,8 +17,8 @@ interface UndoToastProps {
 const SHOW_MS = 8000;
 
 /**
- * A notice at the foot of the window after something was deleted, with a
- * button to put it back. A new notice replaces the one on show. The live
+ * A notice at the foot of the window after something was deleted or replaced,
+ * with a button to put it back. A new notice replaces the one on show. The live
  * region stays mounted so screen readers announce each message.
  */
 export function UndoToast({ notice, onDismiss }: UndoToastProps) {
@@ -49,12 +50,12 @@ export function UndoToast({ notice, onDismiss }: UndoToastProps) {
         <button
           type="button"
           onClick={() => {
-            notice?.undo();
+            notice?.undo?.();
             onDismiss();
           }}
           className="btn btn-ghost text-ink shrink-0"
         >
-          Undo
+          {shown?.undo ? 'Undo' : 'OK'}
         </button>
       </div>
     </div>

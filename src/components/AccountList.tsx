@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Collapse } from './Collapse';
 import { useListForm } from '../hooks/useListForm';
 import { DiscardChangesDialog } from './DiscardChangesDialog';
@@ -19,6 +19,8 @@ interface AccountListProps {
   onAdd: (account: Account) => void;
   onUpdate: (account: Account) => void;
   onDelete: (id: string) => void;
+  /** Whether an open form holds changes not yet added to the plan. */
+  onDraftChange: (hasDraft: boolean) => void;
   /** The projection's first year, for this year's contributions. */
   firstYear?: YearlyAccountBalance;
   /** Years in which contributions exceed IRS limits (US only). */
@@ -87,6 +89,7 @@ export function AccountList({
   onAdd,
   onUpdate,
   onDelete,
+  onDraftChange,
   firstYear,
   limitIssues = [],
 }: AccountListProps) {
@@ -99,6 +102,12 @@ export function AccountList({
   const [pendingEdit, setPendingEdit] = useState<Account | null>(null);
   // A spouse flag left from when the plan was a couple's is ignored.
   const couple = isCouplePlan(profile, countryConfig.code);
+
+  const hasDraft = showForm && dirty;
+  useEffect(() => {
+    onDraftChange(hasDraft);
+    return () => onDraftChange(false);
+  }, [hasDraft, onDraftChange]);
 
   const handleSave = (account: Account) => {
     if (editingAccount) {

@@ -1196,7 +1196,7 @@ function testScenarioCoupleFields(): void {
     { country: 'US', profile, accounts, incomeStreams: testIncomeStreams, assumptions: testAssumptions },
     FIXED_DATE
   );
-  assertEqual(scenario.schemaVersion, 6, 'New files are format v6');
+  assertEqual(scenario.schemaVersion, 7, 'New files are format v7');
   const result = parseScenario(JSON.stringify(scenario));
   if (!result.ok) {
     assert(false, `Couple fields parse cleanly (error: ${result.error})`);

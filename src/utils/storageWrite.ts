@@ -61,7 +61,7 @@ export function writeStorageEntries(
 /** Shown when the browser won't store the plan. */
 export const STORAGE_FAILURE_MESSAGE =
   "Your browser wouldn't save your plan. Its storage may be full, or turned off (some private windows do this). " +
-  'Save the plan to a file so you don\'t lose your changes.';
+  'Export the plan to a file so you don\'t lose your changes.';
 
 // The current save failure, if any, for the dialog that reports it. A plain
 // store (not React state) so any writer can report one.

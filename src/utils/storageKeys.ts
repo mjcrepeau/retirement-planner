@@ -11,4 +11,7 @@ export const STORAGE_KEYS = {
   assumptions: 'retirement-planner-assumptions',
   incomeStreams: 'retirement-planner-income-streams',
   country: 'retirement-planner-country',
+  // Every named plan (utils/savedPlans.ts). The keys above hold the open one
+  // as typed.
+  plans: 'retirement-planner-plans',
 } as const;

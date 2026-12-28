@@ -4,13 +4,42 @@ import { DEFAULT_PROFILE, DEFAULT_ASSUMPTIONS, DEFAULT_INCOME_STREAMS } from './
 import { createDefaultAccounts, getCountryDefaultPlan } from './utils/defaultPlan';
 import { STORAGE_KEYS } from './utils/storageKeys';
 import {
+  buildPlansFile,
   buildScenario,
   checkScenarioFileSize,
   downloadJson,
-  parseScenario,
+  parsePlanFile,
+  plansFilename,
   scenarioFilename,
-  type ScenarioFile,
 } from './utils/export';
+import {
+  DEFAULT_PLAN_NAME,
+  addPlan,
+  cleanPlanName,
+  closeAll,
+  currentData,
+  deletePlan,
+  findByName,
+  firstLibrary,
+  importConflicts,
+  importPlans,
+  parseLibrary,
+  planEntries,
+  renamePlan,
+  revertPlan,
+  samePlan,
+  savePlan,
+  savePlanAsNew,
+  switchPlan,
+  uniquePlanName,
+  withoutLegacyBenefits,
+  type IncomingPlan,
+  type OpenPlans,
+  type PlanData,
+  type PlanLibrary,
+  type SavedPlan,
+} from './utils/savedPlans';
+import { describeChanges, evaluatePlan, planFigures } from './utils/planCompare';
 import { useRetirementCalc } from './hooks/useRetirementCalc';
 import { useLocalStorage, useReloadOnStorageChange, useStorageFailure } from './hooks/useLocalStorage';
 import {
@@ -20,7 +49,7 @@ import {
 } from './utils/storageWrite';
 import { useTheme } from './hooks/useTheme';
 import { CountryProvider, useCountry } from './contexts/CountryContext';
-import { type CountryCode, type CountryConfig } from './countries';
+import { getCountryConfig, type CountryCode, type CountryConfig } from './countries';
 import { resolvePlanInputs } from './utils/planInputs';
 import { calculatePlanFixes, type PlanInputs } from './utils/planFixes';
 import { riskSpending, toRiskPlan } from './utils/riskModel';
@@ -32,6 +61,8 @@ import { AssumptionsForm } from './components/AssumptionsForm';
 import { IncomeStreamList } from './components/IncomeStreamList';
 import { SummaryCards } from './components/SummaryCards';
 import { PlanFixes } from './components/PlanFixes';
+import { ComparePlans, type CompareOption } from './components/ComparePlans';
+import { PlanNameDialog, type NameRequest } from './components/PlanNameDialog';
 import { RiskModeling, RiskSummary } from './components/RiskModeling';
 import { ChartAccumulation } from './components/ChartAccumulation';
 import { ChartDrawdown } from './components/ChartDrawdown';
@@ -44,7 +75,6 @@ import { DataTableWithdrawal } from './components/DataTableWithdrawal';
 import { PrintReport } from './components/PrintReport';
 import { SidebarSection } from './components/SidebarSection';
 import { revealTop } from './utils/pageScroll';
-import { localDateStamp } from './utils/format';
 import { UndoToast, type UndoNotice } from './components/UndoToast';
 import { AgesCallout } from './components/AgesCallout';
 import { Figure } from './components/Figure';
@@ -80,20 +110,41 @@ function withProfileCountry(
   };
 }
 
-/**
- * A country's default plan as storage entries: the country, its default
- * accounts, profile and income streams (assumptions carry over). Callers
- * write them in one go and reload, so every hook and provider re-initializes
- * from storage.
- */
-function countryDefaultPlanEntries(country: CountryCode): Record<string, string> {
-  const plan = getCountryDefaultPlan(country);
+/** A new plan with a country's default accounts, profile and income streams. */
+function samplePlan(country: CountryCode, assumptions: Assumptions, plans: SavedPlan[], id: string = uuidv4()): SavedPlan {
   return {
-    [STORAGE_KEYS.country]: country,
-    [STORAGE_KEYS.accounts]: JSON.stringify(plan.accounts),
-    [STORAGE_KEYS.profile]: JSON.stringify(plan.profile),
-    [STORAGE_KEYS.incomeStreams]: JSON.stringify(plan.incomeStreams),
+    id,
+    // An untouched sample is about to be dropped, so its name is free.
+    name: uniquePlanName(DEFAULT_PLAN_NAME, plans.filter(plan => !plan.sample || plan.edits)),
+    saved: { country, ...getCountryDefaultPlan(country), assumptions },
+    sample: true,
   };
+}
+
+/** A library and its open plan as storage entries. */
+function openPlansEntries({ library, working }: OpenPlans): Record<string, string> {
+  return { [STORAGE_KEYS.plans]: JSON.stringify(library), ...planEntries(working) };
+}
+
+/** The library and open plan as stored, or null if they can't be read. */
+function readOpenPlans(): OpenPlans | null {
+  try {
+    const library = parseLibrary(localStorage.getItem(STORAGE_KEYS.plans));
+    const country = localStorage.getItem(STORAGE_KEYS.country);
+    const read = (key: string) => JSON.parse(localStorage.getItem(key) ?? 'null');
+    const working = {
+      country,
+      profile: read(STORAGE_KEYS.profile),
+      accounts: read(STORAGE_KEYS.accounts),
+      incomeStreams: read(STORAGE_KEYS.incomeStreams),
+      assumptions: read(STORAGE_KEYS.assumptions),
+    };
+    if (!library || (country !== 'US' && country !== 'CA') || Object.values(working).some(value => !value)) return null;
+    const profile = withProfileCountry(working.profile, country, getCountryConfig(country));
+    return { library, working: { ...working, country, profile } };
+  } catch {
+    return null;
+  }
 }
 
 /**
@@ -111,10 +162,17 @@ function writePlanAndReload(entries: Record<string, string>): boolean {
   return true;
 }
 
-/** The day a plan file was saved, in the reader's time zone. */
-function savedDate(exportedAt: string): string {
-  const date = new Date(exportedAt);
-  return Number.isNaN(date.getTime()) ? exportedAt.slice(0, 10) : localDateStamp(date);
+/** The library as stored. The first time, the numbers already here become its one plan. */
+function loadLibrary(working: PlanData): PlanLibrary {
+  let isNewVisitor = true;
+  try {
+    const stored = parseLibrary(localStorage.getItem(STORAGE_KEYS.plans));
+    if (stored) return stored;
+    isNewVisitor = localStorage.getItem(STORAGE_KEYS.accounts) === null;
+  } catch {
+    // Unreadable storage: start as for a new visitor.
+  }
+  return firstLibrary(working, isNewVisitor);
 }
 
 /** The list with a deleted item put back where it was. */
@@ -125,7 +183,8 @@ function restoreAt<T extends { id: string }>(list: T[], item: T, index: number):
 
 const PLAN_STORAGE_KEYS = Object.values(STORAGE_KEYS);
 
-type TabType = 'accumulation' | 'retirement' | 'summary' | 'risk' | 'methodology';
+/** 'compare' has no tab of its own: the plan menu opens it in the tabs' place. */
+type TabType = 'accumulation' | 'retirement' | 'summary' | 'risk' | 'methodology' | 'compare';
 
 // Inner app component that uses the country context
 const RETURN_SCENARIO_OPTIONS = (['conservative', 'expected', 'optimistic'] as const).map(id => ({
@@ -169,48 +228,35 @@ function AppContent() {
     DEFAULT_INCOME_STREAMS
   );
 
-  // One-time migration: pre-Income-Streams US profiles may have legacy
-  // socialSecurityBenefit/socialSecurityStartAge values set (those fields are
-  // now CPP-only for Canada). Convert any such legacy US Social Security into
-  // an income stream so it isn't double-counted with the default SS stream,
-  // then clear the legacy fields from the persisted profile.
+  // The open plan as typed, and the library of named plans it belongs to.
+  const working = useMemo<PlanData>(
+    () => ({ country, profile: { ...profile, country }, accounts, incomeStreams, assumptions }),
+    [country, profile, accounts, incomeStreams, assumptions]
+  );
+  const [library, setLibrary] = useState<PlanLibrary>(() => loadLibrary(working));
+  const openPlan = library.plans.find(plan => plan.id === library.openId) ?? library.plans[0];
+  const edited = useMemo(() => !samePlan(working, openPlan.saved), [working, openPlan.saved]);
+
+  // Store the library the first time. Every later change is written by
+  // applyPlans. A refusal shows up when the plan itself fails to save.
   useEffect(() => {
-    const isUS = profile.country === 'US' || (profile.country === undefined && country === 'US');
-    if (!isUS) return;
-    if (!profile.socialSecurityBenefit || profile.socialSecurityBenefit <= 0) return;
-
-    const legacyBenefit = profile.socialSecurityBenefit;
-    const legacyStartAge = profile.socialSecurityStartAge ?? 67;
-
-    // Use a functional update so the "does a SS stream already exist?" check
-    // sees the latest state, even under React strict-mode double-invocation.
-    setIncomeStreams(prev => {
-      const hasSocialSecurityStream = prev.some(s => s.taxTreatment === 'social_security');
-      if (hasSocialSecurityStream) return prev;
-      return [
-        ...prev,
-        {
-          id: uuidv4(),
-          name: 'Social Security',
-          monthlyAmount: legacyBenefit / 12,
-          startAge: legacyStartAge,
-          taxTreatment: 'social_security',
-        },
-      ];
-    });
-
-    // Clear the legacy fields so this migration only runs once.
-    setProfile(prev => {
-      if (prev.socialSecurityBenefit === undefined && prev.socialSecurityStartAge === undefined) {
-        return prev;
+    try {
+      if (localStorage.getItem(STORAGE_KEYS.plans) === null) {
+        localStorage.setItem(STORAGE_KEYS.plans, JSON.stringify(library));
       }
-      const next = { ...prev };
-      delete next.socialSecurityBenefit;
-      delete next.socialSecurityStartAge;
-      return next;
-    });
+    } catch (error) {
+      console.warn('Could not store the plans:', error);
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [profile.country, profile.socialSecurityBenefit, profile.socialSecurityStartAge, country]);
+  }, []);
+
+  // One-time migration of US plans from before income streams.
+  useEffect(() => {
+    const migrated = withoutLegacyBenefits(working);
+    if (migrated === working) return;
+    setIncomeStreams(migrated.incomeStreams);
+    setProfile(migrated.profile);
+  }, [working, setIncomeStreams, setProfile]);
 
   // Dark mode
   const theme = useTheme();
@@ -228,7 +274,7 @@ function AppContent() {
     accounts.length > 0 && !window.matchMedia('(min-width: 64rem)').matches ? null : 'accounts'
   );
   const [showResetConfirm, setShowResetConfirm] = useState(false);
-  const [pendingImport, setPendingImport] = useState<ScenarioFile | null>(null);
+  const [pendingImport, setPendingImport] = useState<{ incoming: IncomingPlan[]; conflicts: string[] } | null>(null);
   const [importError, setImportError] = useState<string | null>(null);
   // What the import dialogs keep showing while they animate closed.
   const shownImport = useRetained(pendingImport);
@@ -237,6 +283,20 @@ function AppContent() {
   const storageFailure = useStorageFailure();
   const shownStorageFailure = useRetained(storageFailure);
   const [undoNotice, setUndoNotice] = useState<UndoNotice | null>(null);
+  const [nameRequest, setNameRequest] = useState<NameRequest | null>(null);
+  const shownNameRequest = useRetained(nameRequest);
+  // Changes when the open plan's numbers are swapped for others, so the
+  // inputs panel starts afresh instead of keeping a form open on an account
+  // the new plan may not have.
+  const [inputsKey, setInputsKey] = useState(0);
+  // Whether the account and income stream forms hold changes not yet in the plan.
+  const drafts = useRef({ account: false, stream: false });
+  const setAccountDraft = useCallback((has: boolean) => { drafts.current.account = has; }, []);
+  const setStreamDraft = useCallback((has: boolean) => { drafts.current.stream = has; }, []);
+  // What to go on with once the user agrees to lose an open form's changes.
+  const [draftQuestion, setDraftQuestion] = useState<{ proceed: () => void } | null>(null);
+  // The plans put in the compare view's columns.
+  const [compareKeys, setCompareKeys] = useState<string[]>([]);
   const dismissUndo = useCallback(() => setUndoNotice(null), []);
   const [isPrinting, setIsPrinting] = useState(false);
   const printGeneratedAt = useRef(new Date());
@@ -261,6 +321,33 @@ function AppContent() {
     [accounts, profile, assumptions, incomeStreams, country, countryConfig, shownScenario]
   );
   const planFixes = useMemo(() => calculatePlanFixes(plan), [plan]);
+
+  // What the unsaved changes did to the key figures. Starting numbers nobody
+  // saved are nothing to measure against.
+  const changes = useMemo(() => {
+    if (!edited || openPlan.sample) return undefined;
+    const now = planFigures(profile, shown.assumptions, accumulation, retirement);
+    const before = evaluatePlan(openPlan.saved, shownScenario).figures;
+    return now && before ? describeChanges(now, before) : undefined;
+  }, [edited, openPlan, profile, shown, accumulation, retirement, shownScenario]);
+
+  // Every version of this country's plans that can be compared: the open plan
+  // first, then the one it was changed from.
+  const compareOptions = useMemo<CompareOption[]>(() => {
+    const versions = closeAll({ library, working }).filter(p => currentData(p).country === country);
+    versions.sort((a, b) => Number(b.id === library.openId) - Number(a.id === library.openId));
+    return versions.flatMap(p => {
+      const now = { key: p.id, label: p.name, data: p.id === library.openId ? working : currentData(p) };
+      if (!p.edits || p.sample) return [now];
+      return [
+        { ...now, label: `${p.name} (edited)` },
+        { key: `${p.id}:saved`, label: `${p.name} (as saved)`, data: p.saved },
+      ];
+    });
+  }, [library, working, country]);
+  const otherCountryCount = library.plans.filter(
+    p => p.id !== library.openId && currentData(p).country !== country
+  ).length;
 
   // Risk simulations, in a worker. The Summary needs only the plan's own
   // chance; the other retirement ages wait until the Risk tab is first opened.
@@ -332,91 +419,244 @@ function AppContent() {
   }, []);
 
   const confirmReset = useCallback(() => {
-    // Reset to the CURRENT country's defaults (the hooks' own reset values
+    // Back to the CURRENT country's defaults (the hooks' own reset values
     // are the US defaults). Write storage directly and reload, as country
-    // switching and import do, so every hook re-initializes from it.
+    // switching does, so every hook re-initializes from it.
     setShowResetConfirm(false);
-    writePlanAndReload({
-      ...countryDefaultPlanEntries(country),
-      [STORAGE_KEYS.assumptions]: JSON.stringify(DEFAULT_ASSUMPTIONS),
-    });
+    const plan = samplePlan(country, DEFAULT_ASSUMPTIONS, []);
+    writePlanAndReload(
+      openPlansEntries({ library: { version: 1, openId: plan.id, plans: [plan] }, working: plan.saved })
+    );
   }, [country]);
 
   const cancelReset = useCallback(() => {
     setShowResetConfirm(false);
   }, []);
 
-  // --- Save / load plan ---------------------------------------------------
+  // --- Named plans --------------------------------------------------------
 
-  const handleSavePlan = useCallback(() => {
-    const now = new Date();
-    const scenario = buildScenario(
-      {
-        country,
-        profile: { ...profile, country },
-        accounts,
-        incomeStreams,
-        assumptions,
-      },
-      now
+  const openPlans: OpenPlans = { library, working };
+
+  /**
+   * Stores a change to the plans, then shows it. The write is all or nothing,
+   * so a full storage can't leave one plan's numbers under another's name. A
+   * plan for the other country is opened by reloading, so that the country
+   * and every hook start from it.
+   */
+  const applyPlans = (next: OpenPlans, notice: UndoNotice | null = null): boolean => {
+    const moved = !samePlan(next.working, working);
+    if (next.working.country !== country) return writePlanAndReload(openPlansEntries(next));
+    const result = writeStorageEntries(
+      localStorage,
+      moved ? openPlansEntries(next) : { [STORAGE_KEYS.plans]: JSON.stringify(next.library) }
     );
-    downloadJson(scenarioFilename(now), JSON.stringify(scenario, null, 2));
-  }, [country, profile, accounts, incomeStreams, assumptions]);
+    if (!result.ok) {
+      console.warn('Could not save the plans:', result.error);
+      reportStorageFailure();
+      return false;
+    }
+    setLibrary(next.library);
+    if (moved) {
+      setProfile(next.working.profile);
+      setAccounts(next.working.accounts);
+      setIncomeStreams(next.working.incomeStreams);
+      setAssumptions(next.working.assumptions);
+      setInputsKey(key => key + 1);
+    }
+    // Replaces any notice on show: undoing a deleted account after a switch
+    // would put it in the wrong plan.
+    setUndoNotice(notice);
+    return true;
+  };
 
-  const handleLoadPlanFile = useCallback(async (file: File) => {
-    // Refuse a file too large to be a plan before reading it into memory.
-    const sizeError = checkScenarioFileSize(file.size);
-    if (sizeError) {
-      setPendingImport(null);
-      setImportError(sizeError);
+  // An undo runs seconds later, against the plans as they are then.
+  const latestPlans = useRef({ openPlans, applyPlans });
+  useEffect(() => {
+    latestPlans.current = { openPlans, applyPlans };
+  });
+
+  /** Runs `proceed`, asking first if an open form's changes would be lost. */
+  const leavingForms = (proceed: () => void) => {
+    if (drafts.current.account || drafts.current.stream) setDraftQuestion({ proceed });
+    else proceed();
+  };
+
+  const isNameTaken = (name: string, exceptId?: string) => {
+    const other = findByName(name, library.plans.filter(plan => plan.id !== exceptId));
+    return other !== undefined && !(other.sample && !other.edits && other.id !== library.openId);
+  };
+
+  const askName = (request: Omit<NameRequest, 'id'>) => setNameRequest({ ...request, id: uuidv4() });
+
+  const handleSwitchPlan = (id: string) => leavingForms(() => applyPlans(switchPlan(openPlans, id)));
+
+  const handleSave = () => {
+    if (openPlan.sample) {
+      askName({
+        title: 'Save plan',
+        action: 'Save',
+        initial: openPlan.name,
+        exceptId: openPlan.id,
+        onSubmit: name => {
+          setNameRequest(null);
+          applyPlans(savePlan(openPlans, name));
+        },
+      });
       return;
     }
+    applyPlans(savePlan(openPlans), {
+      message: `${openPlan.name} saved`,
+      undo: () => {
+        const { openPlans: now, applyPlans: apply } = latestPlans.current;
+        apply({
+          ...now,
+          library: { ...now.library, plans: now.library.plans.map(p => (p.id === openPlan.id ? openPlan : p)) },
+        });
+      },
+    });
+  };
+
+  const handleSaveAsNew = () =>
+    askName({
+      title: edited ? 'Save as new plan' : 'Duplicate plan',
+      hint: edited ? `${openPlan.name} goes back to how it was last saved.` : undefined,
+      action: edited ? 'Save' : 'Duplicate',
+      initial: uniquePlanName(openPlan.name, library.plans),
+      onSubmit: name => {
+        setNameRequest(null);
+        applyPlans(savePlanAsNew(openPlans, name, uuidv4()));
+      },
+    });
+
+  const handleRename = () =>
+    askName({
+      title: 'Rename plan',
+      action: 'Rename',
+      initial: openPlan.name,
+      exceptId: openPlan.id,
+      onSubmit: name => {
+        setNameRequest(null);
+        applyPlans(renamePlan(openPlans, name));
+      },
+    });
+
+  const handleRevert = () =>
+    leavingForms(() => {
+      const edits = working;
+      applyPlans(revertPlan(openPlans), {
+        message: `${openPlan.name} is back to how it was saved`,
+        undo: () => {
+          const { openPlans: now, applyPlans: apply } = latestPlans.current;
+          apply({ ...now, working: edits });
+        },
+      });
+    });
+
+  const handleNewPlan = () =>
+    leavingForms(() => applyPlans(addPlan(openPlans, samplePlan(country, DEFAULT_ASSUMPTIONS, closeAll(openPlans)), true)));
+
+  const handleDeletePlan = () =>
+    leavingForms(() => {
+      const plans = closeAll(openPlans);
+      const index = plans.findIndex(plan => plan.id === openPlan.id);
+      const others = plans.filter(plan => plan.id !== openPlan.id);
+      applyPlans(deletePlan(openPlans, openPlan.id, samplePlan(country, DEFAULT_ASSUMPTIONS, others)), {
+        message: `${openPlan.name} deleted`,
+        undo: () => {
+          const { openPlans: now, applyPlans: apply } = latestPlans.current;
+          apply(addPlan(now, plans[index], true, index));
+        },
+      });
+    });
+
+  const planMenu = {
+    plans: library.plans.map(plan => {
+      const isOpen = plan.id === library.openId;
+      const planCountry = isOpen ? country : currentData(plan).country;
+      const changed = isOpen ? edited : plan.edits !== undefined;
+      const notes = [
+        ...(planCountry !== country ? [planCountry === 'CA' ? 'Canada' : 'United States'] : []),
+        ...(changed ? [plan.sample ? 'Not saved' : 'Edited'] : []),
+      ];
+      return { id: plan.id, name: plan.name, note: notes.join(', ') || undefined };
+    }),
+    openId: library.openId,
+    edited,
+    neverSaved: Boolean(openPlan.sample),
+    onSwitch: handleSwitchPlan,
+    onSave: handleSave,
+    onSaveAsNew: handleSaveAsNew,
+    onRevert: handleRevert,
+    onCompare: () => tabState.set('compare'),
+    onNew: handleNewPlan,
+    onRename: handleRename,
+    onDelete: handleDeletePlan,
+  };
+
+  // --- Export / import ----------------------------------------------------
+
+  const handleExportPlan = () => {
+    const now = new Date();
+    const scenario = buildScenario({ name: openPlan.name, ...working }, now);
+    downloadJson(scenarioFilename(now, openPlan.name), JSON.stringify(scenario, null, 2));
+  };
+
+  const handleExportAll = () => {
+    const now = new Date();
+    // Not indented: with many plans the file must stay under the import limit.
+    downloadJson(plansFilename(now), JSON.stringify(buildPlansFile(closeAll(openPlans), now)));
+  };
+
+  const finishImport = (incoming: IncomingPlan[], onConflict: 'replace' | 'keep') => {
+    setPendingImport(null);
+    const before = { library, working };
+    const next = importPlans(openPlans, incoming, onConflict, uuidv4);
+    const count = incoming.length;
+    // As listed: a number may have been added to it.
+    const name = next.library.plans.find(plan => plan.saved === incoming[0].saved)?.name ?? incoming[0].name;
+    applyPlans(next, {
+      message: count === 1 ? `${name} imported` : `${count} plans imported`,
+      ...(onConflict === 'replace' && { undo: () => latestPlans.current.applyPlans(before) }),
+    });
+  };
+
+  const handleImportFile = async (file: File) => {
+    const refuse = (error: string) => {
+      setPendingImport(null);
+      setImportError(error);
+    };
+    // Refuse a file too large to be a plan before reading it into memory.
+    const sizeError = checkScenarioFileSize(file.size);
+    if (sizeError) return refuse(sizeError);
 
     let text: string;
     try {
       text = await file.text();
     } catch {
-      setPendingImport(null);
-      setImportError('That file could not be read.');
-      return;
+      return refuse('That file could not be read.');
     }
 
-    const result = parseScenario(text);
-    if (result.ok) {
-      setImportError(null);
-      setPendingImport(result.scenario);
-    } else {
-      setPendingImport(null);
-      setImportError(result.error);
-    }
-  }, []);
+    const result = parsePlanFile(text);
+    if (!result.ok) return refuse(result.error);
+    setImportError(null);
+    // Plans saved before they had names go by the file's.
+    const fileName = cleanPlanName(file.name.replace(/\.json$/i, '')) || DEFAULT_PLAN_NAME;
+    const incoming = result.plans.map(({ name, saved, edits }) => ({
+      name: name ?? fileName,
+      saved: withoutLegacyBenefits(saved),
+      ...(edits && { edits: withoutLegacyBenefits(edits) }),
+    }));
+    const { openPlans: now, finishImport: finish, leavingForms: leaving } = latestImport.current;
+    const conflicts = importConflicts(now, incoming);
+    if (conflicts.length > 0) setPendingImport({ incoming, conflicts });
+    else leaving(() => finish(incoming, 'keep'));
+  };
 
-  const confirmImport = useCallback(() => {
-    if (!pendingImport) return;
-
-    // Write the whole persisted state at once, then reload. This is the same
-    // approach country switching uses: it guarantees every provider and hook
-    // re-initializes from the new data (including account normalization and
-    // the country config) rather than trying to sync state in place. The
-    // write is all or nothing, so a full storage can't leave half a plan.
-    const result = writeStorageEntries(localStorage, {
-      [STORAGE_KEYS.country]: pendingImport.country,
-      [STORAGE_KEYS.profile]: JSON.stringify(pendingImport.profile),
-      [STORAGE_KEYS.accounts]: JSON.stringify(pendingImport.accounts),
-      [STORAGE_KEYS.incomeStreams]: JSON.stringify(pendingImport.incomeStreams),
-      [STORAGE_KEYS.assumptions]: JSON.stringify(pendingImport.assumptions),
-    });
-    if (!result.ok) {
-      console.warn('Could not save the loaded plan:', result.error);
-      setPendingImport(null);
-      setImportError(
-        "Your browser wouldn't store the plan. Its storage may be full, or turned off (some private windows do this)."
-      );
-      return;
-    }
-
-    window.location.reload();
-  }, [pendingImport]);
+  // Reading the file takes a moment, in which the plan can change.
+  const latestImport = useRef({ openPlans, finishImport, leavingForms });
+  useEffect(() => {
+    latestImport.current = { openPlans, finishImport, leavingForms };
+  });
 
   const cancelImport = useCallback(() => {
     setPendingImport(null);
@@ -448,8 +688,9 @@ function AppContent() {
   }, [isPrinting]);
 
   const exportActions = {
-    onSavePlan: handleSavePlan,
-    onLoadPlanFile: handleLoadPlanFile,
+    onExportPlan: handleExportPlan,
+    onExportAll: library.plans.length > 1 ? handleExportAll : undefined,
+    onImportFile: handleImportFile,
     onPrintReport: handlePrintReport,
   };
 
@@ -510,6 +751,8 @@ function AppContent() {
               accumulationResult={accumulation}
               retirementResult={retirement}
               requiredPortfolio={requiredPortfolio}
+              changes={changes}
+              onCompare={() => tabState.set('compare')}
             />
 
             <RiskSummary
@@ -621,12 +864,25 @@ function AppContent() {
           />
         )}
 
+        {visibleTab === 'compare' && (
+          <ComparePlans
+            options={compareOptions}
+            chosen={compareKeys}
+            onChoose={setCompareKeys}
+            scenario={shownScenario}
+            country={country}
+            countryConfig={countryConfig}
+            otherCountryCount={otherCountryCount}
+            onClose={() => tabState.set('summary')}
+          />
+        )}
+
         {visibleTab === 'methodology' && (
           <MethodologyPanel profile={profile} assumptions={shown.assumptions} />
         )}
       </>
     ),
-    [visibleTab, shown, profile, alreadyRetired, compositionTitle, incomeStreams, accumulation, retirement, requiredPortfolio, planFixes, country, risk, riskProgress, assumptions, setAssumptions, testedSpending, tabState]
+    [visibleTab, shown, profile, alreadyRetired, compositionTitle, incomeStreams, accumulation, retirement, requiredPortfolio, planFixes, country, risk, riskProgress, assumptions, setAssumptions, testedSpending, tabState, shownScenario, changes, compareOptions, compareKeys, countryConfig, otherCountryCount]
   );
 
   return (
@@ -637,6 +893,7 @@ function AppContent() {
       onThemeChange={theme.setPreference}
       onReset={handleReset}
       exportActions={exportActions}
+      planMenu={planMenu}
       tabs={
         hasAccounts && (
           <SettlingSegmentedControl label="Results" options={tabs} state={tabState} />
@@ -646,62 +903,80 @@ function AppContent() {
       {shownImport && (
         <Modal
           open={pendingImport !== null}
-          title="Load this plan?"
+          title={shownImport.conflicts.length === 1 ? 'You already have this plan' : 'You already have some of these plans'}
           onClose={cancelImport}
           actions={
             <>
               <button onClick={cancelImport} className="btn btn-ghost">Cancel</button>
-              <button onClick={confirmImport} className="btn btn-primary">Load plan</button>
+              <button onClick={() => leavingForms(() => finishImport(shownImport.incoming, 'replace'))} className="btn btn-ghost">
+                Replace
+              </button>
+              <button onClick={() => leavingForms(() => finishImport(shownImport.incoming, 'keep'))} className="btn btn-primary">
+                Keep both
+              </button>
             </>
           }
         >
-          <p className="mb-3">
-            This replaces your current accounts, profile, income streams, and assumptions. It can't
-            be undone.
-          </p>
-          <dl className="rounded-xl bg-well px-3.5 py-3 space-y-1.5">
-            <div className="flex justify-between gap-4">
-              <dt>Country</dt>
-              <dd className="text-ink font-medium">
-                {shownImport.country === 'CA' ? 'Canada' : 'United States'}
-                {shownImport.country !== country && (
-                  <span className="text-warn"> (switching)</span>
-                )}
-              </dd>
-            </div>
-            <div className="flex justify-between gap-4">
-              <dt>Accounts</dt>
-              <dd className="text-ink num">{shownImport.accounts.length}</dd>
-            </div>
-            <div className="flex justify-between gap-4">
-              <dt>Income streams</dt>
-              <dd className="text-ink num">{shownImport.incomeStreams.length}</dd>
-            </div>
-            <div className="flex justify-between gap-4">
-              <dt>Ages</dt>
-              <dd className="text-ink num">
-                {shownImport.profile.currentAge} → {shownImport.profile.retirementAge}{' '}
-                → {shownImport.profile.lifeExpectancy}
-              </dd>
-            </div>
-            {shownImport.exportedAt && (
-              <div className="flex justify-between gap-4">
-                <dt>Saved</dt>
-                <dd className="text-ink num">{savedDate(shownImport.exportedAt)}</dd>
-              </div>
-            )}
-          </dl>
+          {shownImport.conflicts.length === 1 ? (
+            <p>
+              There is already a plan named <span className="font-medium text-ink">{shownImport.conflicts[0]}</span>.
+              Replacing it also replaces its unsaved changes. Keeping both adds a number to the imported one's name.
+            </p>
+          ) : (
+            <>
+              <p className="mb-2">These names are already in your list:</p>
+              <ul className="list-disc pl-5 max-h-40 overflow-y-auto text-ink">
+                {shownImport.conflicts.map((name, i) => <li key={i}>{name}</li>)}
+              </ul>
+              <p className="mt-2">
+                Replacing them also replaces their unsaved changes. Keeping both adds a number to the imported
+                ones' names.
+              </p>
+            </>
+          )}
         </Modal>
       )}
 
+      {shownNameRequest && (
+        <PlanNameDialog
+          key={shownNameRequest.id}
+          request={shownNameRequest}
+          open={nameRequest !== null}
+          isTaken={name => isNameTaken(name, shownNameRequest.exceptId)}
+          onClose={() => setNameRequest(null)}
+        />
+      )}
+
+      <Modal
+        open={draftQuestion !== null}
+        title="Discard your changes?"
+        onClose={() => setDraftQuestion(null)}
+        actions={
+          <>
+            <button onClick={() => setDraftQuestion(null)} className="btn btn-ghost">Keep editing</button>
+            <button
+              onClick={() => {
+                setDraftQuestion(null);
+                draftQuestion?.proceed();
+              }}
+              className="btn btn-danger"
+            >
+              Discard changes
+            </button>
+          </>
+        }
+      >
+        <p>A form in the inputs panel has changes you haven't added to the plan yet.</p>
+      </Modal>
+
       <Modal
         open={importError !== null}
-        title="Couldn't load that file"
+        title="Couldn't import that file"
         onClose={cancelImport}
         actions={<button onClick={cancelImport} className="btn btn-primary">OK</button>}
       >
         <p className="mb-2 text-ink">{shownImportError}</p>
-        <p>Your current plan hasn't changed.</p>
+        <p>Your plans haven't changed.</p>
       </Modal>
 
       <Modal
@@ -716,8 +991,8 @@ function AppContent() {
         }
       >
         <p>
-          This clears your saved accounts, profile, income streams, and assumptions. It can't be
-          undone.
+          This deletes {library.plans.length === 1 ? 'your plan' : `all ${library.plans.length} of your plans`} and starts over
+          with the default numbers. It can't be undone. To keep a copy, export first.
         </p>
       </Modal>
 
@@ -732,7 +1007,7 @@ function AppContent() {
 
       <div className="grid grid-cols-1 lg:grid-cols-[22rem_minmax(0,1fr)] xl:grid-cols-[24rem_minmax(0,1fr)] gap-6 lg:gap-10 items-start">
         {/* Inputs: one glass panel floating over the page */}
-        <aside className="inputs-panel glass rounded-[20px]" aria-label="Plan inputs">
+        <aside key={inputsKey} className="inputs-panel glass rounded-[20px]" aria-label="Plan inputs">
           <div className="inputs-scroll rounded-[20px] p-1.5">
           <SidebarSection
             title="Investment accounts"
@@ -748,6 +1023,7 @@ function AppContent() {
               onAdd={handleAddAccount}
               onUpdate={handleUpdateAccount}
               onDelete={handleDeleteAccount}
+              onDraftChange={setAccountDraft}
               firstYear={accumulation.yearlyBalances[0]}
               limitIssues={limitIssues}
             />
@@ -774,6 +1050,7 @@ function AppContent() {
               onAdd={handleAddIncomeStream}
               onUpdate={handleUpdateIncomeStream}
               onDelete={handleDeleteIncomeStream}
+              onDraftChange={setStreamDraft}
             />
           </SidebarSection>
 
@@ -802,9 +1079,9 @@ function AppContent() {
           ref={resultsRef}
           className="min-w-0 space-y-12"
           role={hasAccounts ? 'tabpanel' : undefined}
-          aria-label={hasAccounts ? tabs.find(t => t.id === visibleTab)?.label : undefined}
+          aria-label={hasAccounts ? tabs.find(t => t.id === visibleTab)?.label ?? 'Compare plans' : undefined}
         >
-          {!hasAccounts ? (
+          {!hasAccounts && visibleTab !== 'compare' ? (
             <div className="py-16 text-center">
               <h3 className="type-title text-ink mb-2">Add your first account</h3>
               <p className="text-body text-ink-2 max-w-sm mx-auto mb-5">
@@ -858,6 +1135,7 @@ function AppContent() {
         requiredPortfolio={requiredPortfolio}
         planFixes={planFixes}
         country={country}
+        planName={openPlan.name}
         generatedAt={printGeneratedAt.current}
       />
     )}
@@ -868,9 +1146,18 @@ function AppContent() {
 // Wrapper component that provides the CountryProvider with reset callback
 function App() {
   const handleCountryChange = useCallback((newCountry: CountryCode) => {
-    // Store the country with its default accounts, profile and income
-    // streams (assumptions carry over), then reload to reinitialize.
-    writePlanAndReload(countryDefaultPlanEntries(newCountry));
+    // Open a new plan with the country's default accounts, profile and income
+    // streams (assumptions carry over), then reload to reinitialize. The
+    // other plans stay in the library.
+    const stored = readOpenPlans();
+    const plan = samplePlan(newCountry, stored?.working.assumptions ?? DEFAULT_ASSUMPTIONS, stored ? closeAll(stored) : []);
+    writePlanAndReload(
+      openPlansEntries(
+        stored
+          ? addPlan(stored, plan, true)
+          : { library: { version: 1, openId: plan.id, plans: [plan] }, working: plan.saved }
+      )
+    );
   }, []);
 
   return (

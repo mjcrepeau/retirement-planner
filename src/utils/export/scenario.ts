@@ -13,6 +13,7 @@ import {
 import { getCountryConfig, type CountryCode } from '../../countries';
 import { DEFAULT_PROFILE } from '../constants';
 import { REINVESTED_ID_MARKER } from '../reinvestment';
+import { cleanPlanName, type PlanData, type SavedPlan } from '../savedPlans';
 
 export const SCENARIO_APP_ID = 'retirement-planner';
 // v2 added salary, percent-of-pay contributions, salary-based employer
@@ -20,38 +21,54 @@ export const SCENARIO_APP_ID = 'retirement-planner';
 // the spending mode, amount and age steps, and the return scenario spreads.
 // v4 added Roth employer contributions on Roth 401(k)s.
 // v5 added per-account salary, contribution end age and spouse flag, and
-// Canada's income splitting. v6 added the risk modeling settings. Older files still load: every field added
-// since v1 is optional.
-export const SCENARIO_SCHEMA_VERSION = 6;
+// Canada's income splitting. v6 added the risk modeling settings. v7 added
+// the plan's name and files holding several plans. Older files still load:
+// every field added since v1 is optional.
+export const SCENARIO_SCHEMA_VERSION = 7;
 
 export interface ScenarioFile {
   app: typeof SCENARIO_APP_ID;
   schemaVersion: number;
   exportedAt: string;
+  name?: string;
   country: CountryCode;
   profile: Profile;
   accounts: Account[];
   incomeStreams: IncomeStream[];
   assumptions: Assumptions;
+}
+
+/** One plan of a file that holds several: as saved, and its unsaved edits. */
+export interface PlanFileEntry extends PlanData {
+  name: string;
+  edits?: PlanData;
+}
+
+/** Every plan in one file. */
+export interface PlansFile {
+  app: typeof SCENARIO_APP_ID;
+  schemaVersion: number;
+  exportedAt: string;
+  plans: PlanFileEntry[];
 }
 
 export type ParseResult =
   | { ok: true; scenario: ScenarioFile }
   | { ok: false; error: string };
 
-interface ScenarioInput {
-  country: CountryCode;
-  profile: Profile;
-  accounts: Account[];
-  incomeStreams: IncomeStream[];
-  assumptions: Assumptions;
-}
+export type PlanFileResult =
+  /** `name` is missing from files saved before plans had names. */
+  | { ok: true; plans: { name?: string; saved: PlanData; edits?: PlanData }[] }
+  | { ok: false; error: string };
+
+type ScenarioInput = PlanData & { name?: string };
 
 export function buildScenario(input: ScenarioInput, now: Date = new Date()): ScenarioFile {
   return {
     app: SCENARIO_APP_ID,
     schemaVersion: SCENARIO_SCHEMA_VERSION,
     exportedAt: now.toISOString(),
+    ...(input.name !== undefined && { name: input.name }),
     country: input.country,
     profile: input.profile,
     accounts: input.accounts,
@@ -60,11 +77,24 @@ export function buildScenario(input: ScenarioInput, now: Date = new Date()): Sce
   };
 }
 
+export function buildPlansFile(plans: SavedPlan[], now: Date = new Date()): PlansFile {
+  return {
+    app: SCENARIO_APP_ID,
+    schemaVersion: SCENARIO_SCHEMA_VERSION,
+    exportedAt: now.toISOString(),
+    // Starting numbers the user never saved have no saved version to keep.
+    plans: plans.map(({ name, saved, edits, sample }) =>
+      sample ? { name, ...(edits ?? saved) } : { name, ...saved, ...(edits && { edits }) }
+    ),
+  };
+}
+
 /**
- * Largest plan file we read. A real plan is a few kilobytes; the cap keeps a
- * wrong or hostile file from being read into memory and parsed at all.
+ * Largest plan file we read. A real plan is a few kilobytes, and everything
+ * a browser will store is about 5 MB; the cap keeps a wrong or hostile file
+ * from being read into memory and parsed at all.
  */
-export const MAX_SCENARIO_BYTES = 1024 * 1024;
+export const MAX_SCENARIO_BYTES = 5 * 1024 * 1024;
 
 /**
  * Call with `file.size` before reading the file. Returns an error message for
@@ -72,12 +102,18 @@ export const MAX_SCENARIO_BYTES = 1024 * 1024;
  */
 export function checkScenarioFileSize(bytes: number): string | null {
   return bytes > MAX_SCENARIO_BYTES
-    ? "That file is too large to be a saved plan (the limit is 1 MB)."
+    ? "That file is too large to be a saved plan (the limit is 5 MB)."
     : null;
 }
 
-export function scenarioFilename(now: Date = new Date()): string {
-  return `retirement-plan-${localDateStamp(now)}.json`;
+export function scenarioFilename(now: Date = new Date(), name = ''): string {
+  // Letters and digits of any script; everything else becomes a hyphen.
+  const slug = name.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-|-$/g, '');
+  return `retirement-plan-${slug ? `${slug}-` : ''}${localDateStamp(now)}.json`;
+}
+
+export function plansFilename(now: Date = new Date()): string {
+  return `retirement-plans-${localDateStamp(now)}.json`;
 }
 
 // ---------------------------------------------------------------------------
@@ -468,7 +504,41 @@ function parseAssumptions(value: unknown): Assumptions {
   };
 }
 
-export function parseScenario(text: string): ParseResult {
+function parsePlanData(raw: Record<string, unknown>): PlanData {
+  if (raw.country !== 'US' && raw.country !== 'CA') {
+    fail('The file does not specify a supported country (expected "US" or "CA").');
+  }
+  const country: CountryCode = raw.country;
+
+  if (!Array.isArray(raw.accounts)) fail('The file is missing its "accounts" list.');
+  if (!Array.isArray(raw.incomeStreams)) {
+    fail('The file is missing its "incomeStreams" list.');
+  }
+
+  const accountIds = new Set<string>();
+  const streamIds = new Set<string>();
+  return {
+    country,
+    profile: parseProfile(raw.profile, country),
+    accounts: raw.accounts.map((account: unknown, i: number) =>
+      parseAccount(account, i, country, accountIds)
+    ),
+    incomeStreams: raw.incomeStreams.map((stream: unknown, i: number) =>
+      parseIncomeStream(stream, i, streamIds)
+    ),
+    assumptions: parseAssumptions(raw.assumptions),
+  };
+}
+
+/** A plan's name, or undefined when the file gives none worth using. */
+function parseName(value: unknown): string | undefined {
+  if (value === undefined || value === null) return undefined;
+  return cleanPlanName(str(value, 'name')) || undefined;
+}
+
+/** Parses a file's text and checks it is one of ours, then reads it with `read`. */
+function readFile<T>(text: string, read: (raw: Record<string, unknown>, schemaVersion: number) => T):
+  { ok: true; value: T } | { ok: false; error: string } {
   // Characters, not bytes, but a guard for callers that skip the size check.
   const sizeError = checkScenarioFileSize(text.length);
   if (sizeError) return { ok: false, error: sizeError };
@@ -499,39 +569,49 @@ export function parseScenario(text: string): ParseResult {
     if (schemaVersion < 1) {
       fail(`Unrecognized file format version (v${schemaVersion}).`);
     }
-
-    if (raw.country !== 'US' && raw.country !== 'CA') {
-      fail('The file does not specify a supported country (expected "US" or "CA").');
-    }
-    const country: CountryCode = raw.country;
-
-    if (!Array.isArray(raw.accounts)) fail('The file is missing its "accounts" list.');
-    if (!Array.isArray(raw.incomeStreams)) {
-      fail('The file is missing its "incomeStreams" list.');
-    }
-
-    const accountIds = new Set<string>();
-    const streamIds = new Set<string>();
-    const scenario: ScenarioFile = {
-      app: SCENARIO_APP_ID,
-      schemaVersion,
-      exportedAt: typeof raw.exportedAt === 'string' ? raw.exportedAt : '',
-      country,
-      profile: parseProfile(raw.profile, country),
-      accounts: raw.accounts.map((account: unknown, i: number) =>
-        parseAccount(account, i, country, accountIds)
-      ),
-      incomeStreams: raw.incomeStreams.map((stream: unknown, i: number) =>
-        parseIncomeStream(stream, i, streamIds)
-      ),
-      assumptions: parseAssumptions(raw.assumptions),
-    };
-
-    return { ok: true, scenario };
+    return { ok: true, value: read(raw, schemaVersion) };
   } catch (error) {
     if (error instanceof ValidationError) {
       return { ok: false, error: error.message };
     }
     return { ok: false, error: 'That file could not be read as a saved plan.' };
   }
+}
+
+/** Reads a file holding one plan. */
+export function parseScenario(text: string): ParseResult {
+  const result = readFile(text, (raw, schemaVersion): ScenarioFile => {
+    const name = parseName(raw.name);
+    return {
+      app: SCENARIO_APP_ID,
+      schemaVersion,
+      exportedAt: typeof raw.exportedAt === 'string' ? raw.exportedAt : '',
+      ...(name !== undefined && { name }),
+      ...parsePlanData(raw),
+    };
+  });
+  return result.ok ? { ok: true, scenario: result.value } : result;
+}
+
+/** Reads a file holding one plan or several. One bad plan refuses the whole file. */
+export function parsePlanFile(text: string): PlanFileResult {
+  const result = readFile(text, raw => {
+    if (raw.plans === undefined) return [{ name: parseName(raw.name), saved: parsePlanData(raw) }];
+    if (!Array.isArray(raw.plans)) fail('The "plans" section must be a list.');
+    if (raw.plans.length === 0) fail('The file has no plans in it.');
+    return raw.plans.map((entry: unknown, i: number) => {
+      if (!isRecord(entry)) fail(`Plan #${i + 1} is not valid.`);
+      const name = parseName(entry.name);
+      try {
+        const saved = parsePlanData(entry);
+        if (entry.edits === undefined || entry.edits === null) return { name, saved };
+        if (!isRecord(entry.edits)) fail('Its unsaved edits are not valid.');
+        return { name, saved, edits: parsePlanData(entry.edits) };
+      } catch (error) {
+        if (error instanceof ValidationError) fail(`In ${name ? `"${name}"` : `plan #${i + 1}`}: ${error.message}`);
+        throw error;
+      }
+    });
+  });
+  return result.ok ? { ok: true, plans: result.value } : result;
 }

@@ -1,8 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
 
 export interface ExportMenuActions {
-  onSavePlan: () => void;
-  onLoadPlanFile: (file: File) => void;
+  onExportPlan: () => void;
+  /** Unset with a single plan. */
+  onExportAll?: () => void;
+  onImportFile: (file: File) => void;
   onPrintReport: () => void;
 }
 
@@ -14,9 +16,9 @@ interface ExportMenuProps extends ExportMenuActions {
 
 const ITEMS = [
   {
-    id: 'save',
-    label: 'Save plan (.json)',
-    description: 'Download everything you have entered',
+    id: 'export',
+    label: 'Export this plan (.json)',
+    description: 'A file with the numbers on screen',
     icon: (
       <path
         strokeLinecap="round"
@@ -27,9 +29,22 @@ const ITEMS = [
     ),
   },
   {
-    id: 'load',
-    label: 'Load plan (.json)',
-    description: 'Replace the current plan from a file',
+    id: 'exportAll',
+    label: 'Export all plans (.json)',
+    description: 'One file, for a backup or another device',
+    icon: (
+      <path
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        strokeWidth={2}
+        d="M19 11H5m14 0a2 2 0 012 2v6a2 2 0 01-2 2H5a2 2 0 01-2-2v-6a2 2 0 012-2m14 0V9a2 2 0 00-2-2M5 11V9a2 2 0 012-2m0 0V5a2 2 0 012-2h6a2 2 0 012 2v2M7 7h10"
+      />
+    ),
+  },
+  {
+    id: 'import',
+    label: 'Import a file (.json)',
+    description: 'Add its plans to yours',
     icon: (
       <path
         strokeLinecap="round"
@@ -55,8 +70,9 @@ const ITEMS = [
 ] as const;
 
 export function ExportMenu({
-  onSavePlan,
-  onLoadPlanFile,
+  onExportPlan,
+  onExportAll,
+  onImportFile,
   onPrintReport,
   inline = false,
   onAfterAction,
@@ -85,12 +101,17 @@ export function ExportMenu({
     };
   }, [isOpen]);
 
+  const items = ITEMS.filter(item => item.id !== 'exportAll' || onExportAll);
+
   const runAction = (id: (typeof ITEMS)[number]['id']) => {
     setIsOpen(false);
-    if (id === 'save') {
-      onSavePlan();
+    if (id === 'export') {
+      onExportPlan();
       onAfterAction?.();
-    } else if (id === 'load') {
+    } else if (id === 'exportAll') {
+      onExportAll?.();
+      onAfterAction?.();
+    } else if (id === 'import') {
       fileInputRef.current?.click();
     } else {
       onPrintReport();
@@ -103,7 +124,7 @@ export function ExportMenu({
     // Reset so picking the same file twice still fires a change event.
     event.target.value = '';
     if (file) {
-      onLoadPlanFile(file);
+      onImportFile(file);
       onAfterAction?.();
     }
   };
@@ -122,7 +143,7 @@ export function ExportMenu({
     return (
       <>
         {hiddenInput}
-        {ITEMS.map(item => (
+        {items.map(item => (
           <button
             key={item.id}
             onClick={() => runAction(item.id)}
@@ -145,7 +166,7 @@ export function ExportMenu({
         onClick={() => setIsOpen(open => !open)}
         aria-haspopup="menu"
         aria-expanded={isOpen}
-        title="Export or load a plan"
+        title="Export or import plans"
         className="btn btn-ghost pl-3 pr-2.5"
       >
         <svg className="w-[18px] h-[18px]" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
@@ -172,7 +193,7 @@ export function ExportMenu({
         data-open={isOpen || undefined}
         className="popover glass glass-strong absolute right-0 mt-2 w-72 rounded-2xl p-1.5 z-50"
       >
-        {ITEMS.map(item => (
+        {items.map(item => (
           <button
             key={item.id}
             role="menuitem"
