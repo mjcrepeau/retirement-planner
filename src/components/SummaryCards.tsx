@@ -585,7 +585,7 @@ export function SummaryCards({
             {...tap('hero', () => setHeroOpen(open => !open))}
             aria-expanded={heroOpen}
             aria-controls={heroDetailsId}
-            className="no-print ml-auto text-ui text-ink-2 hover:text-ink underline-offset-4 hover:underline"
+            className="no-print ml-auto pointer-coarse:py-3 pointer-coarse:-my-3 text-ui text-ink-2 hover:text-ink underline-offset-4 hover:underline"
           >
             {heroOpen ? 'Hide calculation' : 'How this is calculated'}
           </button>

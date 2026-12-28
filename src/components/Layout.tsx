@@ -89,7 +89,7 @@ export function Layout({
               the page through unfrosted. It takes no z-index (a negative one
               cut it off from the page it blurs); the contents are positioned
               so they paint over it. */}
-          <div aria-hidden="true" className="glass absolute inset-0 rounded-[26px]" />
+          <div aria-hidden="true" className="glass glass-bar absolute inset-0 rounded-[26px]" />
 
           <h1 className="relative type-brand text-ink whitespace-nowrap mr-auto lg:mr-0">
             Retirement Planner
@@ -151,7 +151,7 @@ export function Layout({
                   onReset();
                   setIsMenuOpen(false);
                 }}
-                className="w-full px-2.5 py-2 rounded-xl text-left text-sm text-ink hover:bg-hover flex items-center gap-3"
+                className="w-full px-2.5 py-2 pointer-coarse:py-3 rounded-xl text-left text-sm text-ink hover:bg-hover flex items-center gap-3"
               >
                 <ResetIcon />
                 Reset all data

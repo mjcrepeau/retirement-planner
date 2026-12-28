@@ -81,7 +81,7 @@ export function Tooltip({ text }: TooltipProps) {
         onClick={() => setPinned(open => !open)}
         onPointerEnter={event => event.pointerType === 'mouse' && setHovered(true)}
         onPointerLeave={event => event.pointerType === 'mouse' && setHovered(false)}
-        className="inline-grid place-items-center w-4 h-4 rounded-full text-ink-3 hover:text-ink cursor-pointer align-[-2px]"
+        className="relative after:absolute after:-inset-1.5 inline-grid place-items-center w-4 h-4 rounded-full text-ink-3 hover:text-ink cursor-pointer align-[-2px]"
         aria-label="More information"
         aria-describedby={isVisible ? id : undefined}
       >

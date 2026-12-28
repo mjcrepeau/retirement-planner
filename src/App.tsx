@@ -663,7 +663,8 @@ function AppContent() {
 
       <div className="grid grid-cols-1 lg:grid-cols-[22rem_minmax(0,1fr)] xl:grid-cols-[24rem_minmax(0,1fr)] gap-6 lg:gap-10 items-start">
         {/* Inputs: one glass panel floating over the page */}
-        <aside className="glass rounded-[20px] p-1.5" aria-label="Plan inputs">
+        <aside className="inputs-panel glass rounded-[20px]" aria-label="Plan inputs">
+          <div className="inputs-scroll rounded-[20px] p-1.5">
           <SidebarSection
             title="Investment accounts"
             summary={formatMoney(totalBalance)}
@@ -724,6 +725,7 @@ function AppContent() {
               )}
             />
           </SidebarSection>
+          </div>
         </aside>
 
         {/* Results, read directly on the page */}

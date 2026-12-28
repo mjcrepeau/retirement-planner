@@ -133,7 +133,7 @@ export function IncomeStreamList({ incomeStreams, onAdd, onUpdate, onDelete }: I
                 <div className="num text-sm font-medium text-ink">{formatCurrency(stream.monthlyAmount)}/mo</div>
                 <div className="num text-caption text-ink-2">{formatCurrency(stream.monthlyAmount * 12)}/yr</div>
               </div>
-              <div className="flex -mr-1.5">
+              <div className="flex -mr-1.5 pointer-coarse:gap-2 pointer-coarse:[--hit-x:-4px]">
                 <button
                   data-edit={stream.id}
                   onClick={() => handleEdit(stream)}
@@ -160,11 +160,13 @@ export function IncomeStreamList({ incomeStreams, onAdd, onUpdate, onDelete }: I
           ))}
 
           {incomeStreams.length > 0 && (
-            <li className="flex justify-between items-baseline pt-2.5">
+            <li className="grid grid-cols-[minmax(0,1fr)_auto_auto] items-baseline gap-x-3 pt-2.5">
               <span className="text-sm font-medium text-ink-2">Total when all are paying</span>
-              <span className="num text-sm font-semibold text-ink mr-[3.75rem]">
+              <span className="num text-sm font-semibold text-ink">
                 {formatCurrency(totalMonthly)}/mo
               </span>
+              {/* As wide as the rows’ two buttons, so the amounts line up. */}
+              <span aria-hidden="true" className="w-[3.125rem] pointer-coarse:w-[3.625rem]" />
             </li>
           )}
         </ul>
