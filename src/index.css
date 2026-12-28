@@ -869,6 +869,20 @@ body::before {
     padding: 0.25rem 0.75rem;
     font-size: var(--text-caption);
   }
+
+  /* On a phone the results tabs share the toolbar's width, so none is cut off
+     at the edge. */
+  @media (22.5rem <= width < 30rem) {
+    .toolbar-tabs .seg {
+      min-width: 100%;
+    }
+
+    .toolbar-tabs .seg-option {
+      flex: 1 0 auto;
+      padding-inline: 0.25rem;
+      font-size: var(--text-caption);
+    }
+  }
 }
 
 @keyframes tab-in {

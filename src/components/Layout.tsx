@@ -95,16 +95,17 @@ export function Layout({
             Retirement Planner
           </h1>
 
-          {/* Below lg the strip takes its own row and scrolls sideways; a mask
-              fades its clipped right edge so it reads as scrollable instead
-              of cut off. */}
+          {/* Below lg the strip takes its own row. On a phone the tabs share
+              the row's width (.toolbar-tabs in index.css), so all four show;
+              only under 360px does it scroll sideways, with a mask fading the
+              clipped edge so it reads as scrollable instead of cut off. */}
           {tabs && (
             // Keyboard focus reaching the folded strip opens it.
-            <div ref={tabsRowRef} onFocus={expand} className="toolbar-tabs relative order-last w-full -ml-3.5 lg:order-none lg:w-auto lg:ml-auto lg:mr-auto">
+            <div ref={tabsRowRef} onFocus={expand} className="toolbar-tabs relative order-last w-[calc(100%+0.875rem)] -ml-3.5 lg:order-none lg:w-auto lg:ml-auto lg:mr-auto">
               <div>
                 <nav
                   ref={tabsRef}
-                  className="pt-1.5 pb-1 pr-6 overflow-x-auto scrollbar-hide max-lg:[mask-image:linear-gradient(to_right,#000_calc(100%-2.25rem),transparent)] lg:pt-0 lg:pb-0 lg:pr-0 lg:overflow-visible"
+                  className="pt-1.5 pb-1 overflow-x-auto scrollbar-hide max-[359px]:pr-6 max-[359px]:[mask-image:linear-gradient(to_right,#000_calc(100%-2.25rem),transparent)] lg:pt-0 lg:pb-0 lg:overflow-visible"
                 >
                   {tabs}
                 </nav>

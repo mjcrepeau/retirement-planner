@@ -1,4 +1,4 @@
-import { useState, useCallback, useEffect, useMemo, useRef } from 'react';
+import { useState, useCallback, useEffect, useLayoutEffect, useMemo, useRef } from 'react';
 import { Account, Profile, Assumptions, IncomeStream } from './types';
 import { DEFAULT_PROFILE, DEFAULT_ASSUMPTIONS, DEFAULT_INCOME_STREAMS } from './utils/constants';
 import { createDefaultAccounts, getCountryDefaultPlan } from './utils/defaultPlan';
@@ -38,6 +38,7 @@ import { DataTableAccumulation } from './components/DataTableAccumulation';
 import { DataTableWithdrawal } from './components/DataTableWithdrawal';
 import { PrintReport } from './components/PrintReport';
 import { SidebarSection } from './components/SidebarSection';
+import { revealTop } from './utils/pageScroll';
 import { UndoToast, type UndoNotice } from './components/UndoToast';
 import { Figure } from './components/Figure';
 import { Modal } from './components/Modal';
@@ -217,7 +218,11 @@ function AppContent() {
   // mid-slide it froze the lens, and so did re-rendering App on every tap.
   const [tabState] = useState(() => createSettlingState<TabType>('summary', LENS_REST_MS));
   const visibleTab = useSettledValue(tabState);
-  const [expandedSection, setExpandedSection] = useState<string | null>('accounts');
+  const [expandedSection, setExpandedSection] = useState<string | null>(() =>
+    // On a phone the panel sits above the results, so it starts folded, unless
+    // there is nothing yet to show results for.
+    accounts.length > 0 && !window.matchMedia('(min-width: 64rem)').matches ? null : 'accounts'
+  );
   const [showResetConfirm, setShowResetConfirm] = useState(false);
   const [pendingImport, setPendingImport] = useState<ScenarioFile | null>(null);
   const [importError, setImportError] = useState<string | null>(null);
@@ -434,6 +439,16 @@ function AppContent() {
     { id: 'retirement', label: 'Retirement' },
     { id: 'methodology', label: 'Methodology' },
   ];
+
+  // A new tab starts from its top: where the last one was scrolled to means
+  // nothing in it. The page stays put if the top of the results is in view.
+  const resultsRef = useRef<HTMLDivElement>(null);
+  const scrolledFor = useRef(visibleTab);
+  useLayoutEffect(() => {
+    if (scrolledFor.current === visibleTab) return;
+    scrolledFor.current = visibleTab;
+    if (resultsRef.current) revealTop(resultsRef.current, 0.5);
+  }, [visibleTab]);
 
   // One-line readouts for the collapsed sidebar sections.
   const formatMoney = (value: number) =>
@@ -713,6 +728,7 @@ function AppContent() {
 
         {/* Results, read directly on the page */}
         <div
+          ref={resultsRef}
           className="min-w-0 space-y-12"
           role={hasAccounts ? 'tabpanel' : undefined}
           aria-label={hasAccounts ? tabs.find(t => t.id === visibleTab)?.label : undefined}
