@@ -54,6 +54,7 @@ Model multiple sources of retirement income beyond portfolio withdrawals:
 - **Accumulation Phase**: Project portfolio growth from now until retirement with compound interest and contributions
 - **Withdrawal Phase**: Simulate retirement spending with a fixed, tax-aware withdrawal order (a plan whose retirement age has passed starts withdrawing today)
 - **Retirement Spending**: Spend a percentage of the portfolio (the safe withdrawal rate), or enter the amount you'll spend each year after tax, with changes at ages after retirement that you choose (a paid-off mortgage, downsizing). The percentage is your total spending before tax; with an amount, withdrawals also cover the year's tax, and the Summary shows the portfolio needed beside the one projected, as a surplus or a shortfall
+- **What Would Fix This**: For a plan that runs short, the Summary solves for the retirement age, the extra monthly savings, or the spending that would make it last, each on its own. For a plan that lasts, it shows how much earlier you could retire or how much more you could spend
 - **Income Stream Integration**: Income streams and benefits count toward spending and reduce the amount needed from portfolio withdrawals
 - **Inflation Adjustment**: All projections account for inflation over time
 - **Return Scenarios**: Switch every result between Conservative, Expected and Optimistic returns (2 points lower or higher by default, adjustable under Economic assumptions). Exports and the print report say which scenario they show
@@ -223,6 +224,7 @@ src/
 │   ├── MethodologyPanel.tsx      # Formulas, tables and limitations reference
 │   ├── Modal.tsx                 # Dialog over a dimmed scrim
 │   ├── NumberInput.tsx           # Number field with grouped thousands and k/m/b input
+│   ├── PlanFixes.tsx             # What would make the plan last, or how much room it has
 │   ├── PrintReport.tsx           # Printable full report
 │   ├── ProfileForm.tsx           # Personal profile form
 │   ├── RetirementTimeline.tsx    # Milestones from today to the end of the plan
@@ -278,6 +280,8 @@ src/
 │   ├── incomeStreams.ts          # Income stream amounts by age and tax treatment
 │   ├── parseNumber.ts            # Parses typed numbers ("150k", "1.5m")
 │   ├── penaltyCalculator.ts      # Early withdrawal penalty rules
+│   ├── planFixes.ts              # Solves for retirement age, extra savings and spending
+│   ├── planInputs.ts             # The plan as entered -> what the results compute from
 │   ├── projections.ts            # Accumulation phase calculations
 │   ├── registerServiceWorker.ts  # Registers the offline service worker
 │   ├── reinvestment.ts           # Account for minimum withdrawals beyond spending
@@ -340,6 +344,7 @@ For each year of retirement:
 - The portfolio runs out in the first year it falls short of spending by more than $1
 
 ### Limitations
+- The answers to what would make a plan last change one input at a time and keep benefits and income streams as entered, though a different retirement age could change them; extra savings are assumed to go into a taxable account
 - Roth and TFSA withdrawals are treated as tax- and penalty-free at any age (the US 59½ and 5-year rules for Roth earnings are not modeled)
 - HSA withdrawals are treated as tax-free qualified medical spending at any age
 - US filing status is single or married filing jointly only; itemized deductions, IRMAA, the rule of 55 and 72(t) exceptions are not modeled
@@ -388,7 +393,7 @@ npm test
 - Capital gains taxation with country-specific rules
 - RMD calculations (US) and RRIF minimums (Canada), CPP/OAS start ages, the OAS 75+ increase and clawback
 - Accumulation phase projections, salary, employer formulas and US contribution limits
-- Withdrawal phase simulations: the withdrawal order, reinvested minimums, start ages and early access, penalties, spending modes, the portfolio needed, return scenarios, already-retired and $0 plans
+- Withdrawal phase simulations: the withdrawal order, reinvested minimums, start ages and early access, penalties, spending modes, the portfolio needed, what would make a plan last, return scenarios, already-retired and $0 plans
 - Edge cases (zero balances, long retirements, etc.)
 - CSV escaping, structure and precision (quoting, formula neutralization, metadata block)
 - Nominal-to-real dollar conversion

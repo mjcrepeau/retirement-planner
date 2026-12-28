@@ -21,6 +21,8 @@ import {
 } from '../utils/export';
 import type { ExportTable } from '../utils/export';
 import { SummaryCards } from './SummaryCards';
+import { PlanFixes } from './PlanFixes';
+import type { PlanFixes as PlanFixesResult } from '../utils/planFixes';
 import { MethodologyPanel } from './MethodologyPanel';
 import { ChartAccumulation } from './ChartAccumulation';
 import { ChartComposition } from './ChartComposition';
@@ -36,6 +38,7 @@ interface PrintReportProps {
   accumulation: AccumulationResult;
   retirement: RetirementResult;
   requiredPortfolio: number | null;
+  planFixes: PlanFixesResult | null;
   country: CountryCode;
   generatedAt: Date;
 }
@@ -126,6 +129,7 @@ export function PrintReport({
   accumulation,
   retirement,
   requiredPortfolio,
+  planFixes,
   country,
   generatedAt,
 }: PrintReportProps) {
@@ -254,6 +258,11 @@ export function PrintReport({
             requiredPortfolio={requiredPortfolio}
           />
         </div>
+        {planFixes && (
+          <div className="print-block mt-6">
+            <PlanFixes fixes={planFixes} profile={profile} assumptions={assumptions} country={country} />
+          </div>
+        )}
         <div className="print-block mt-6">
           <h3 className="text-lg font-semibold tracking-tight text-gray-900 mb-2">
             {retireAge > profile.currentAge ? 'Portfolio composition at retirement' : 'Portfolio composition today'}
