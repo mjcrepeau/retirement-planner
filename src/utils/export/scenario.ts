@@ -20,9 +20,9 @@ export const SCENARIO_APP_ID = 'retirement-planner';
 // the spending mode, amount and age steps, and the return scenario spreads.
 // v4 added Roth employer contributions on Roth 401(k)s.
 // v5 added per-account salary, contribution end age and spouse flag, and
-// Canada's income splitting. Older files still load: every field added
+// Canada's income splitting. v6 added the risk modeling settings. Older files still load: every field added
 // since v1 is optional.
-export const SCENARIO_SCHEMA_VERSION = 5;
+export const SCENARIO_SCHEMA_VERSION = 6;
 
 export interface ScenarioFile {
   app: typeof SCENARIO_APP_ID;
@@ -459,6 +459,12 @@ function parseAssumptions(value: unknown): Assumptions {
       value.optimisticReturnSpread,
       'assumptions.optimisticReturnSpread'
     ),
+    marketSwings: oneOf(
+      value.marketSwings,
+      ['low', 'medium', 'high'] as const,
+      'assumptions.marketSwings'
+    ),
+    riskSpending: optionalAmount(value.riskSpending, 'assumptions.riskSpending'),
   };
 }
 

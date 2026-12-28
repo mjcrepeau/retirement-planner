@@ -936,8 +936,15 @@ body::before {
 
     .toolbar-tabs .seg-option {
       flex: 1 0 auto;
-      padding-inline: 0.25rem;
+      padding-inline: 0.125rem; /* flex-grow shares out what is left over */
       font-size: var(--text-caption);
+    }
+  }
+
+  /* Five tabs only just fit the narrowest phones above. */
+  @media (22.5rem <= width < 23.4375rem) {
+    .toolbar-tabs .seg-option {
+      letter-spacing: -0.02em;
     }
   }
 }

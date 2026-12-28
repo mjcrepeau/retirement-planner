@@ -22,7 +22,9 @@ import { useTheme } from './hooks/useTheme';
 import { CountryProvider, useCountry } from './contexts/CountryContext';
 import { type CountryCode, type CountryConfig } from './countries';
 import { resolvePlanInputs } from './utils/planInputs';
-import { calculatePlanFixes } from './utils/planFixes';
+import { calculatePlanFixes, type PlanInputs } from './utils/planFixes';
+import { riskSpending, toRiskPlan } from './utils/riskModel';
+import { useRisk } from './hooks/useRisk';
 import { Layout } from './components/Layout';
 import { AccountList } from './components/AccountList';
 import { ProfileForm } from './components/ProfileForm';
@@ -30,6 +32,7 @@ import { AssumptionsForm } from './components/AssumptionsForm';
 import { IncomeStreamList } from './components/IncomeStreamList';
 import { SummaryCards } from './components/SummaryCards';
 import { PlanFixes } from './components/PlanFixes';
+import { RiskModeling, RiskSummary } from './components/RiskModeling';
 import { ChartAccumulation } from './components/ChartAccumulation';
 import { ChartDrawdown } from './components/ChartDrawdown';
 import { ChartIncome } from './components/ChartIncome';
@@ -122,7 +125,7 @@ function restoreAt<T extends { id: string }>(list: T[], item: T, index: number):
 
 const PLAN_STORAGE_KEYS = Object.values(STORAGE_KEYS);
 
-type TabType = 'accumulation' | 'retirement' | 'summary' | 'methodology';
+type TabType = 'accumulation' | 'retirement' | 'summary' | 'risk' | 'methodology';
 
 // Inner app component that uses the country context
 const RETURN_SCENARIO_OPTIONS = (['conservative', 'expected', 'optimistic'] as const).map(id => ({
@@ -253,19 +256,19 @@ function AppContent() {
 
   // Solved from the plan as entered, since each answer changes an input that
   // the derived accounts (default withdrawal ages) depend on.
-  const planFixes = useMemo(
-    () =>
-      calculatePlanFixes({
-        accounts,
-        profile,
-        assumptions,
-        incomeStreams,
-        country,
-        countryConfig,
-        scenario: shownScenario,
-      }),
+  const plan = useMemo<PlanInputs>(
+    () => ({ accounts, profile, assumptions, incomeStreams, country, countryConfig, scenario: shownScenario }),
     [accounts, profile, assumptions, incomeStreams, country, countryConfig, shownScenario]
   );
+  const planFixes = useMemo(() => calculatePlanFixes(plan), [plan]);
+
+  // Risk simulations, in a worker. The Summary needs only the plan's own
+  // chance; the other retirement ages wait until the Risk tab is first opened.
+  const [riskOpened, setRiskOpened] = useState(false);
+  if (visibleTab === 'risk' && !riskOpened) setRiskOpened(true);
+  const riskPlan = useMemo(() => toRiskPlan(plan), [plan]);
+  const testedSpending = useMemo(() => (accounts.length > 0 ? riskSpending(plan) : 0), [accounts, plan]);
+  const { risk, progress: riskProgress } = useRisk(riskPlan, riskOpened);
 
   // IRS limits are US-only; Canadian contribution room depends on earned
   // income and carry-forward room the planner doesn't track.
@@ -454,6 +457,7 @@ function AppContent() {
     { id: 'summary', label: 'Summary' },
     { id: 'accumulation', label: 'Accumulation' },
     { id: 'retirement', label: 'Retirement' },
+    { id: 'risk', label: 'Risk' },
     { id: 'methodology', label: 'Methodology' },
   ];
 
@@ -506,6 +510,14 @@ function AppContent() {
               accumulationResult={accumulation}
               retirementResult={retirement}
               requiredPortfolio={requiredPortfolio}
+            />
+
+            <RiskSummary
+              risk={risk}
+              profile={profile}
+              assumptions={assumptions}
+              spending={testedSpending}
+              onOpen={() => tabState.set('risk')}
             />
 
             {planFixes && (
@@ -596,12 +608,25 @@ function AppContent() {
           </>
         )}
 
+        {visibleTab === 'risk' && (
+          <RiskModeling
+            risk={risk}
+            progress={riskProgress}
+            profile={profile}
+            assumptions={assumptions}
+            onAssumptionsChange={setAssumptions}
+            spending={testedSpending}
+            retirementReturn={shown.assumptions.retirementReturnRate}
+            country={country}
+          />
+        )}
+
         {visibleTab === 'methodology' && (
           <MethodologyPanel profile={profile} assumptions={shown.assumptions} />
         )}
       </>
     ),
-    [visibleTab, shown, profile, alreadyRetired, compositionTitle, incomeStreams, accumulation, retirement, requiredPortfolio, planFixes, country]
+    [visibleTab, shown, profile, alreadyRetired, compositionTitle, incomeStreams, accumulation, retirement, requiredPortfolio, planFixes, country, risk, riskProgress, assumptions, setAssumptions, testedSpending, tabState]
   );
 
   return (

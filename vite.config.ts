@@ -9,8 +9,8 @@ export default defineConfig({
   build: {
     rollupOptions: {
       output: {
-        // Split recharts and its d3 dependencies into their own vendor
-        // chunk to keep the main bundle under the 500 kB warning limit.
+        // Split recharts (with its d3 dependencies) and React into vendor
+        // chunks to keep the main bundle under the 500 kB warning limit.
         manualChunks: (id) => {
           if (
             id.includes('node_modules/recharts') ||
@@ -19,6 +19,7 @@ export default defineConfig({
           ) {
             return 'recharts-vendor'
           }
+          if (/node_modules\/(react|react-dom|scheduler)\//.test(id)) return 'react-vendor'
         },
       },
     },

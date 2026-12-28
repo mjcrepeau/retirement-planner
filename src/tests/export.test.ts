@@ -900,6 +900,8 @@ function testEveryOptionalFieldRoundTrips(): void {
     ],
     conservativeReturnSpread: 0.03,
     optimisticReturnSpread: 0.015,
+    marketSwings: 'high',
+    riskSpending: 65000,
     appliedReturnScenario: { scenario: 'conservative', adjustment: -0.03 },
   };
 
@@ -1194,7 +1196,7 @@ function testScenarioCoupleFields(): void {
     { country: 'US', profile, accounts, incomeStreams: testIncomeStreams, assumptions: testAssumptions },
     FIXED_DATE
   );
-  assertEqual(scenario.schemaVersion, 5, 'New files are format v5');
+  assertEqual(scenario.schemaVersion, 6, 'New files are format v6');
   const result = parseScenario(JSON.stringify(scenario));
   if (!result.ok) {
     assert(false, `Couple fields parse cleanly (error: ${result.error})`);

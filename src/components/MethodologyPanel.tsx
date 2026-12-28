@@ -24,6 +24,7 @@ import {
 import { birthYearFromAge } from '../utils/withdrawalDefaults';
 import { effectiveRetirementAge } from '../utils/projections';
 import { getAdditionalStandardDeduction, getLowBracketFillTarget } from '../countries/usa/taxes';
+import { DEFAULT_MARKET_SWINGS, MARKET_SWINGS, SIMULATION_COUNT } from '../utils/riskModel';
 import { activeSpendingSteps, spendsAmount } from '../utils/spending';
 import { RETURN_SCENARIO_LABELS, describeAdjustment } from '../utils/returnScenarios';
 import {
@@ -560,6 +561,54 @@ export function MethodologyPanel({ profile, assumptions }: MethodologyPanelProps
         </div>
       </Section>
 
+      <Section title="Risk modeling">
+        <p>
+          Everywhere but the Risk tab, returns are the same every year. The Risk tab reruns the whole plan through{' '}
+          {SIMULATION_COUNT.toLocaleString('en-US')} simulated market histories for each retirement age, and the
+          chance shown is the share of them in which the money covers every year to life expectancy.
+        </p>
+        <Formula>Growth in a year = (1 + return) × e^(market swings × a random draw from the normal curve)</Formula>
+        <ul className={`${BULLETS} mt-2.5`}>
+          <li>
+            The returns you enter are the typical compound growth: half of all years do better and half worse. If
+            yours is the plain average of yearly returns, enter a lower one: by about{' '}
+            {Object.values(MARKET_SWINGS)
+              .map(({ label, deviation }) => `${((deviation ** 2 / 2) * 100).toFixed(1)} points at ${label}`)
+              .join(', ')}
+            .
+          </li>
+          <li>
+            Market swings are the standard deviation of the logarithm of a year's growth:{' '}
+            {Object.values(MARKET_SWINGS)
+              .map(({ label, deviation, like }) => `${label} ${Math.round(deviation * 100)}% (${like})`)
+              .join(', ')}
+            . {MARKET_SWINGS[assumptions.marketSwings ?? DEFAULT_MARKET_SWINGS].label} is in use. The returns
+            themselves spread slightly wider.
+          </li>
+          <li>
+            Every retirement age meets the same histories, and the same plan always gives the same answer.
+          </li>
+          <li>
+            The spending tested is an amount after tax, rising with inflation, even when your plan spends a % of the
+            portfolio: a percentage shrinks along with the portfolio, so it would make retiring early on very
+            little look safe.
+          </li>
+          <li>
+            Each year is drawn on its own, all accounts rise and fall together with the same swings before and after
+            retirement, and inflation is steady. Spending is never cut after a bad year.
+          </li>
+          <li>
+            The chance depends heavily on the returns and inflation entered. Beyond that, using a limited number of
+            histories leaves it a point or two either way, so chances are rounded to the nearest 5% and an age
+            shown for a chance could be off by a year.
+          </li>
+          <li>
+            {isCanada ? 'CPP, OAS' : 'Social Security'} and other income stay as entered at every retirement age,
+            though stopping work earlier can lower them.
+          </li>
+        </ul>
+      </Section>
+
       {/* Tax calculations */}
       <Section title={`Tax calculations ${isCanada ? '(Canada)' : '(United States)'}`}>
         <div className="space-y-8">
@@ -1049,7 +1098,7 @@ export function MethodologyPanel({ profile, assumptions }: MethodologyPanelProps
             <h4 className="mb-1.5 type-heading">Returns, spending and income</h4>
             <ul className={BULLETS}>
               <li>
-                Returns are the same every year; actual returns vary. After retirement every account earns the
+                Returns are the same every year, except in the Risk tab; actual returns vary. After retirement every account earns the
                 single Return in retirement.
               </li>
               <li>
