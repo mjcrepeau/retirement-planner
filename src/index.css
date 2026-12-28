@@ -295,6 +295,32 @@ body::before {
   }
 }
 
+/* From iOS 26, a Home Screen web app gets a system blur at the top that reaches
+   some 40px past the status bar, over the toolbar's title. WebKit drops it for
+   a solid status bar when a fixed, nearly full-width element with a background
+   colour touches the top edge. This one fills the gap above the toolbar and
+   paints nothing (the colour is clipped to text it doesn't have), but WebKit
+   reads the declared colour. It has to be over 10px tall: WebKit samples
+   painted pixels for anything thinner. Not used in a Safari tab, which has no
+   such blur and could hold on to an old theme's colour. */
+.status-bar-tint {
+  display: none;
+}
+
+@media (display-mode: standalone) {
+  .status-bar-tint {
+    display: block;
+    position: fixed;
+    inset: 0 0 auto;
+    height: 0.75rem;
+    z-index: 30;
+    pointer-events: none;
+    background-color: var(--paper);
+    -webkit-background-clip: text;
+    background-clip: text;
+  }
+}
+
 /* The page surface: daylight across the viewport and paper grain. The light
    is what the glass surfaces visibly blur and what their rims catch. The
    page's own layer is body::before; elsewhere (e.g. a sticky table column

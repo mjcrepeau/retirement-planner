@@ -65,6 +65,11 @@ export function Layout({
   return (
     // `no-print` hides the whole interactive app while the print report renders.
     <div className="no-print min-h-screen flex flex-col">
+      {/* Keeps iOS from blurring the toolbar in the Home Screen app (see
+          .status-bar-tint). Keyed by theme: WebKit can hold on to the colour
+          it sampled for as long as the same element is there. */}
+      <div key={isDarkMode ? 'dark' : 'light'} aria-hidden="true" className="status-bar-tint" />
+
       {/* Toolbar: a floating glass bar that page content scrolls beneath. It
           sticks 12px down rather than at the very top with 12px of padding:
           iOS Safari colours its status bar from a sticky or fixed element at
