@@ -184,11 +184,9 @@ export function AccountList({
                 />
                 <div className="min-w-0">
                   <div className="text-sm font-medium text-ink truncate">{account.name}</div>
-                  {/* The type gives way first, so whose account it is and the
-                      withdrawal age stay readable in a narrow panel. */}
-                  <div className="flex text-caption text-ink-2 min-w-0" title={`${typeLabel}, ${fromAge}`}>
-                    <span className="truncate">{typeLabel}</span>
-                    <span className="shrink-0 whitespace-pre">, {fromAge}</span>
+                  {/* Wraps between the two rather than cutting either short. */}
+                  <div className="text-caption text-ink-2">
+                    {typeLabel}, <span className="whitespace-nowrap">{fromAge}</span>
                   </div>
                 </div>
                 <div className="text-right">
