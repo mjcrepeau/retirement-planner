@@ -40,6 +40,7 @@ interface PrintReportProps {
   requiredPortfolio: number | null;
   planFixes: PlanFixesResult | null;
   country: CountryCode;
+  planName: string;
   generatedAt: Date;
 }
 
@@ -131,6 +132,7 @@ export function PrintReport({
   requiredPortfolio,
   planFixes,
   country,
+  planName,
   generatedAt,
 }: PrintReportProps) {
   const meta = buildExportMeta(profile, assumptions, country, generatedAt);
@@ -154,9 +156,9 @@ export function PrintReport({
     <div className="print-report bg-white text-gray-900">
       {/* Cover */}
       <header className="print-block mb-8">
-        <h1 className="text-3xl font-semibold tracking-tight text-gray-900">Retirement plan</h1>
+        <h1 className="text-3xl font-semibold tracking-tight text-gray-900 [overflow-wrap:anywhere]">{planName}</h1>
         <p className="text-sm text-gray-600 mt-1">
-          Generated {dateLabel} · {country === 'CA' ? 'Canada' : 'United States'} ·{' '}
+          Retirement plan · Generated {dateLabel} · {country === 'CA' ? 'Canada' : 'United States'} ·{' '}
           {meta.currency}
         </p>
         <p className="text-xs text-gray-500 mt-4 border border-gray-300 rounded p-3 leading-relaxed">

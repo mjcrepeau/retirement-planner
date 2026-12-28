@@ -49,7 +49,13 @@ export function SegmentedControl<T extends string>({
     (slide: boolean) => {
       const text = labelRefs.current.get(value);
       const underline = underlineRef.current;
-      if (!text || !underline) return;
+      if (!underline) return;
+      // Nothing selected (the results show something no tab stands for).
+      if (!text) {
+        underline.removeAttribute('data-placed');
+        placedFor.current = null;
+        return;
+      }
       // Measured from the strip, the label's nearest positioned ancestor.
       const to = { left: text.offsetLeft, width: text.offsetWidth };
       const from = slide && placedFor.current !== null ? currentLensSpan(underline) : null;
@@ -92,7 +98,7 @@ export function SegmentedControl<T extends string>({
     if (event.key !== 'ArrowRight' && event.key !== 'ArrowLeft') return;
     event.preventDefault();
     const step = event.key === 'ArrowRight' ? 1 : -1;
-    const next = options[(index + step + options.length) % options.length];
+    const next = options[(Math.max(index, 0) + step + options.length) % options.length];
     onChange(next.id);
     buttonRefs.current.get(next.id)?.focus();
   };
@@ -108,6 +114,7 @@ export function SegmentedControl<T extends string>({
       <span ref={underlineRef} aria-hidden="true" className="seg-underline" />
       {options.map(option => {
         const selected = option.id === value;
+        const focusable = selected || (index === -1 && option === options[0]);
         return (
           <button
             key={option.id}
@@ -118,7 +125,7 @@ export function SegmentedControl<T extends string>({
             type="button"
             role="tab"
             aria-selected={selected}
-            tabIndex={selected ? 0 : -1}
+            tabIndex={focusable ? 0 : -1}
             {...tap(option.id, () => onChange(option.id))}
             className="seg-option"
           >

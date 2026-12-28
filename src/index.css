@@ -571,6 +571,11 @@ body::before {
       visibility 0s linear 0s;
   }
 
+  /* A menu hung from its button's left edge. */
+  .popover-left {
+    transform-origin: top left;
+  }
+
   .popover:not([data-open]) {
     opacity: 0;
     transform: translateY(-4px) scale(0.96);
@@ -817,6 +822,14 @@ body::before {
   .icon-btn:hover {
     background: var(--hover);
     color: var(--ink);
+  }
+
+  /* The open plan's name under the toolbar title (PlanMenu). A tap anywhere
+     on the two lines opens it. */
+  .plan-button::after {
+    content: "";
+    position: absolute;
+    inset: -1.25rem 0 -0.25rem;
   }
 
   /* Touch: controls grow toward the 44px a finger needs. Icon buttons keep

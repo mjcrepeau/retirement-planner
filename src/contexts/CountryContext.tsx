@@ -8,8 +8,8 @@ interface CountryContextValue {
   country: CountryCode;
   config: CountryConfig;
   /**
-   * Asks for confirmation, then stores the country with that country's
-   * default plan and reloads the page.
+   * Asks for confirmation, then opens a new plan with that country's
+   * defaults and reloads the page.
    */
   setCountry: (country: CountryCode) => void;
 }
@@ -103,8 +103,9 @@ export function CountryProvider({ children, initialCountry = 'US', onCountryChan
         }
       >
         <p>
-          This resets your accounts, profile, and income streams to {shownCountry === 'CA' ? 'Canadian' : 'US'}{' '}
-          defaults. Your economic assumptions are kept. It can't be undone.
+          This opens a new plan with {shownCountry === 'CA' ? 'Canadian' : 'US'} default accounts, profile, and
+          income streams, and your current economic assumptions. The plans you have are kept, and you can go
+          back to them from the plan menu.
         </p>
       </Modal>
     </CountryContext.Provider>

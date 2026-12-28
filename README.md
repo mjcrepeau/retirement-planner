@@ -26,7 +26,14 @@ The calculator supports retirement planning for both **United States** and **Can
 - **RRIF Minimums**: Mandatory withdrawals starting at age 72 (the year after RRSP-to-RRIF conversion at 71); an account entered as a RRIF or LIF takes them every year
 - **Couples**: "Taxed as a couple" splits income evenly across two returns (a best case)
 
-Switching countries asks for confirmation, then resets accounts, profile, and income streams to that country's defaults. Economic assumptions are kept.
+Switching countries asks for confirmation, then opens a new plan with that country's default accounts, profile, and income streams and your current economic assumptions. Your other plans are kept.
+
+### Named Plans
+- **Several Plans**: Keep as many named plans as you like and switch between them from the plan menu under the title
+- **Edits Kept Apart**: Changes are remembered as you type, but a plan's saved version changes only when you choose Save. Until then the plan is marked Edited, and you can save, save as a new plan, or revert. Each plan keeps its own unsaved edits while you work on another
+- **What Changed**: While a plan has unsaved changes, the Summary's key figures show the difference from the saved version, in today's dollars
+- **Compare**: Up to three plans side by side (two on a phone): only the inputs that differ, the results in today's dollars, the chance each lasts, and a chart of their balances by age. Plans for different countries can't be compared
+- **Undo**: Saving over, reverting, deleting, and replacing a plan can each be undone for a few seconds
 
 ### Portfolio Management
 - **Multiple Account Types**: Support for US and Canadian retirement account types
@@ -129,8 +136,8 @@ Full visibility into how every number is calculated:
 ### Exporting Your Data
 Three ways to get data out of the planner, from the **Export** menu in the header:
 
-- **Save plan (.json)**: Writes your full plan — accounts, profile, income streams, assumptions, and country — to a dated file. Nothing leaves your browser.
-- **Load plan (.json)**: Restores a saved plan. Every field is validated with readable errors, unknown fields are dropped rather than written to storage, and a confirmation modal previews the incoming plan before anything is overwritten. Plans saved in one country can be loaded in the other; the modal flags the switch.
+- **Export this plan / all plans (.json)**: Writes the open plan as it is on screen, or every plan with its saved version and unsaved edits, to a dated file. Nothing leaves your browser.
+- **Import a file (.json)**: Adds the file's plans to yours. If you already have a plan of that name, you choose whether to replace it or keep both. Every field is validated with readable errors, and unknown fields are dropped rather than written to storage. Files saved before plans had names take the file's name.
 - **Print / Save as PDF**: Renders a full report — cover page, plan inputs, summary, charts, year-by-year tables, and methodology — and hands it to your browser's print dialog, so "Save as PDF" produces the file.
 
 Each year-by-year data panel, once expanded, also has a **Download CSV** button in its header that exports whichever view is currently active. CSVs lead with the header row so spreadsheets auto-detect it, carry raw unformatted numbers (currency to the cent, rates and factors at full precision), and append a metadata block after a trailing blank line.
@@ -140,9 +147,9 @@ Each year-by-year data panel, once expanded, also has a **Download CSV** button 
 ### User Experience
 - **Design**: Results are typeset directly on the page; inputs and controls float above it on "liquid glass" panels
 - **Theme**: Choose System (the default, following your device), Light or Dark
-- **Data Persistence**: All data saved to localStorage automatically
+- **Data Persistence**: All data saved to localStorage automatically, in that browser only; export and import to move plans between devices
 - **Install and Offline**: Add it to a phone's Home Screen; it opens offline
-- **Reset Function**: Reset accounts, profile, income streams, and assumptions to the current country's defaults (country and theme are kept)
+- **Reset Function**: Delete every plan and start over with the current country's defaults (country and theme are kept)
 - **Responsive Design**: Works on desktop and mobile devices
 
 ## Tech Stack

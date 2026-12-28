@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Collapse } from './Collapse';
 import { useListForm } from '../hooks/useListForm';
 import { DiscardChangesDialog } from './DiscardChangesDialog';
@@ -12,6 +12,8 @@ interface IncomeStreamListProps {
   onAdd: (stream: IncomeStream) => void;
   onUpdate: (stream: IncomeStream) => void;
   onDelete: (id: string) => void;
+  /** Whether an open form holds changes not yet added to the plan. */
+  onDraftChange: (hasDraft: boolean) => void;
 }
 
 function formatCurrency(value: number): string {
@@ -31,7 +33,7 @@ function getTaxTreatmentColor(treatment: IncomeStream['taxTreatment']): string {
   }
 }
 
-export function IncomeStreamList({ incomeStreams, onAdd, onUpdate, onDelete }: IncomeStreamListProps) {
+export function IncomeStreamList({ incomeStreams, onAdd, onUpdate, onDelete, onDraftChange }: IncomeStreamListProps) {
   const { country } = useCountry();
   const [showForm, setShowForm] = useState(false);
   const { rootProps, headingProps, opened, closed, focusList } = useListForm();
@@ -40,6 +42,12 @@ export function IncomeStreamList({ incomeStreams, onAdd, onUpdate, onDelete }: I
   // tapped meanwhile, waiting on the discard question.
   const [dirty, setDirty] = useState(false);
   const [pendingEdit, setPendingEdit] = useState<IncomeStream | null>(null);
+
+  const hasDraft = showForm && dirty;
+  useEffect(() => {
+    onDraftChange(hasDraft);
+    return () => onDraftChange(false);
+  }, [hasDraft, onDraftChange]);
 
   const handleSave = (stream: IncomeStream) => {
     if (editingStream) {

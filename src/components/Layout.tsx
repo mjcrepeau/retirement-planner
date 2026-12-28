@@ -2,6 +2,7 @@ import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { CountrySelector } from './CountrySelector';
 import { TAX_DATA_YEAR } from '../utils/constants';
 import { ExportMenu, type ExportMenuActions } from './ExportMenu';
+import { PlanMenu, type PlanMenuProps } from './PlanMenu';
 import { ThemeMenu } from './ThemeMenu';
 import { useToolbarCollapse } from '../hooks/useToolbarCollapse';
 import type { ThemePreference } from '../hooks/useTheme';
@@ -15,6 +16,7 @@ interface LayoutProps {
   onThemeChange: (preference: ThemePreference) => void;
   onReset: () => void;
   exportActions: ExportMenuActions;
+  planMenu: PlanMenuProps;
 }
 
 const ResetIcon = () => (
@@ -31,6 +33,7 @@ export function Layout({
   onThemeChange,
   onReset,
   exportActions,
+  planMenu,
 }: LayoutProps) {
   const [isMenuOpen, setIsMenuOpen] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
@@ -91,9 +94,12 @@ export function Layout({
               so they paint over it. */}
           <div aria-hidden="true" className="glass glass-bar absolute inset-0 rounded-[26px]" />
 
-          <h1 className="relative type-brand text-ink whitespace-nowrap mr-auto lg:mr-0">
-            Retirement Planner
-          </h1>
+          {/* The open plan sits under the title, so the bar needs no more
+              width for it. */}
+          <div className="relative min-w-0 flex-1 lg:flex-none lg:w-40 xl:w-52">
+            <h1 className="type-brand text-ink whitespace-nowrap">Retirement Planner</h1>
+            <PlanMenu {...planMenu} />
+          </div>
 
           {/* Below lg the strip takes its own row. On a phone the tabs share
               the row's width (.toolbar-tabs in index.css), so all four show;
