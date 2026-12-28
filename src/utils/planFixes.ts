@@ -26,7 +26,7 @@ export interface PlanFix {
 }
 
 export interface SavingsFix extends PlanFix {
-  /** Return the extra savings earn, as entered (before the return scenario). */
+  /** Return the extra savings earn, in the return scenario shown. */
   returnRate: number;
 }
 
@@ -43,7 +43,8 @@ export interface PlanFixes {
    * The retirement age closest to the planned one that works (plan short),
    * or the earliest with every age up to the planned one working (plan
    * lasts). Not given for a plan already retired, nor for one that lasts in
-   * the "% of portfolio" mode, where a small portfolio just spends less.
+   * the "% of portfolio" mode, where a small portfolio just spends less, nor
+   * for a short one with no later age to try.
    */
   retirementAge?: PlanFix;
   /**
@@ -62,13 +63,14 @@ export interface PlanFixes {
 }
 
 /** Answers are whole multiples of these, so each can be typed in as shown. */
-const SPENDING_STEP = 100;
+export const SPENDING_STEP = 100;
 const SAVINGS_STEP = 10;
 /** Withdrawal rates are searched in tenths of a percent, the form's precision. */
 const RATE_STEPS_PER_UNIT = 1000;
 /** The form's lowest and highest withdrawal rates, 1% and 10%. */
 const MIN_RATE_STEPS = 10;
 const MAX_RATE_STEPS = 100;
+export const MAX_WITHDRAWAL_RATE = MAX_RATE_STEPS / RATE_STEPS_PER_UNIT;
 /** The form's highest retirement age. */
 const MAX_RETIREMENT_AGE = 100;
 /** Past these the search reports no answer. */
@@ -158,6 +160,9 @@ function largestWorking(low: number, high: number, works: (n: number) => boolean
   return low;
 }
 
+/** The latest retirement age that leaves a year of retirement. */
+const latestRetirementAge = (lifeExpectancy: number) => Math.min(MAX_RETIREMENT_AGE, lifeExpectancy - 1);
+
 function findRetirementAge(plan: PlanInputs, lasts: boolean): PlanFix {
   const { currentAge, retirementAge, lifeExpectancy } = plan.profile;
   const works = (age: number) => planLasts(withRetirementAge(plan, age));
@@ -168,7 +173,7 @@ function findRetirementAge(plan: PlanInputs, lasts: boolean): PlanFix {
     while (earliest > currentAge && works(earliest - 1)) earliest--;
     return { value: earliest };
   }
-  const latest = Math.min(MAX_RETIREMENT_AGE, lifeExpectancy - 1);
+  const latest = latestRetirementAge(lifeExpectancy);
   for (let age = retirementAge + 1; age <= latest; age++) {
     if (works(age)) return { value: age };
   }
@@ -176,7 +181,10 @@ function findRetirementAge(plan: PlanInputs, lasts: boolean): PlanFix {
 }
 
 function findExtraSavings(plan: PlanInputs): SavingsFix {
-  const returnRate = extraSavingsReturn(plan.accounts);
+  const { accounts } = withExtraSavings(plan, SAVINGS_STEP);
+  const returnRate = resolvePlanInputs(
+    accounts, plan.profile, plan.assumptions, plan.countryConfig, plan.scenario
+  ).accounts.find(account => account.id === EXTRA_SAVINGS_ID)!.returnRate;
   const falls = (steps: number) => !planLasts(withExtraSavings(plan, steps * SAVINGS_STEP));
   let low = 0; // The plan as it is falls short.
   let high = 1;
@@ -241,7 +249,8 @@ export function calculatePlanFixes(plan: PlanInputs): PlanFixes | null {
   const working = profile.retirementAge > profile.currentAge;
   const fixes: PlanFixes = { lasts };
 
-  if (working && (amountMode || !lasts)) fixes.retirementAge = findRetirementAge(plan, lasts);
+  const canMoveAge = lasts ? amountMode : profile.retirementAge < latestRetirementAge(profile.lifeExpectancy);
+  if (working && canMoveAge) fixes.retirementAge = findRetirementAge(plan, lasts);
   if (amountMode) {
     if (working && !lasts) fixes.extraMonthlySavings = findExtraSavings(plan);
     fixes.annualSpending = findAnnualSpending(plan, lasts);

@@ -40,6 +40,7 @@ import {
   withWithdrawalRate,
   type PlanInputs,
 } from '../utils/planFixes';
+import { describePlanFixes } from '../utils/planFixText';
 import { resolvePlanInputs } from '../utils/planInputs';
 import { acceptsEmployerContributions } from '../utils/employerContributions';
 import { spendsAmount } from '../utils/spending';
@@ -563,6 +564,18 @@ function checkPlanFixes(plan: Plan, run: Run): void {
       const next = (Math.floor(rate * 1000 + 1e-6) + 1) / 1000;
       fails(`a ${next} withdrawal rate`, withWithdrawalRate(inputs, next));
     }
+  }
+
+  // The words: every row is a real change, and there is always something to read.
+  const text = describePlanFixes(fixes, profile, run.shownAssumptions, profile.country);
+  const words = [text.title, text.empty ?? '', text.caption ?? '', ...text.rows.flatMap(row => [row.label, row.value, row.note])].join(' ');
+  check((text.rows.length > 0) !== Boolean(text.empty), () => 'plan fixes show neither or both of rows and a sentence');
+  check(!/NaN|undefined|null|Infinity|\(0%\)|\$0 (a |more|less)|\b0 years/.test(words), () => `odd plan fixes text: ${words}`);
+  if (age === profile.retirementAge) {
+    check(!text.rows.some(row => row.label.startsWith('Retire')), () => 'a row for the retirement age already planned');
+  }
+  if (profile.currentAge >= profile.retirementAge) {
+    check(!/retir(e|ing) (early|earlier|later)|you could retire|Save more/.test(words), () => `retirement advice for a retired plan: ${words}`);
   }
 }
 
