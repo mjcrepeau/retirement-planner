@@ -12,6 +12,7 @@ import {
   getTaxTreatment,
 } from '../types';
 import { NumberInput } from './NumberInput';
+import { focusFirstInvalid } from '../utils/focusInvalid';
 import { EmployerContributionFields } from './EmployerContributionFields';
 import { formatCurrency } from '../utils/format';
 import { DEFAULT_SALARY_GROWTH } from '../utils/constants';
@@ -266,10 +267,13 @@ export function AccountForm({ account, profile, onSave, onCancel, onDirtyChange 
     return Object.keys(newErrors).length === 0 && !withdrawalAgeError;
   };
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
 
-    if (!validate()) return;
+    if (!validate()) {
+      focusFirstInvalid(e.currentTarget);
+      return;
+    }
 
     // Drop fields that don't apply to the account type it ended up as.
     const {
@@ -390,7 +394,7 @@ export function AccountForm({ account, profile, onSave, onCancel, onDirtyChange 
   };
 
   return (
-    <form onSubmit={handleSubmit} className="space-y-3.5">
+    <form onSubmit={handleSubmit} noValidate className="space-y-3.5">
       <div>
         <label className="field-label">
           Account name
@@ -403,7 +407,7 @@ export function AccountForm({ account, profile, onSave, onCancel, onDirtyChange 
           aria-invalid={errors.name ? true : undefined}
           className="field"
         />
-        {errors.name && <p className="field-error">{errors.name}</p>}
+        {errors.name && <p className="field-error" role="alert">{errors.name}</p>}
       </div>
 
       <div>
@@ -464,7 +468,7 @@ export function AccountForm({ account, profile, onSave, onCancel, onDirtyChange 
             invalid={!!errors.balance}
             className="field"
           />
-          {errors.balance && <p className="field-error">{errors.balance}</p>}
+          {errors.balance && <p className="field-error" role="alert">{errors.balance}</p>}
         </div>
 
         {getTaxTreatment(formData.type) === 'taxable' && (
@@ -481,7 +485,7 @@ export function AccountForm({ account, profile, onSave, onCancel, onDirtyChange 
               invalid={!!errors.costBasis}
             className="field"
             />
-            {errors.costBasis && <p className="field-error">{errors.costBasis}</p>}
+            {errors.costBasis && <p className="field-error" role="alert">{errors.costBasis}</p>}
           </div>
         )}
 
@@ -549,7 +553,7 @@ export function AccountForm({ account, profile, onSave, onCancel, onDirtyChange 
         )}
         </div>
         {errors.annualContribution && (
-          <p className="field-error">{errors.annualContribution}</p>
+          <p className="field-error" role="alert">{errors.annualContribution}</p>
         )}
         {percentMode && (
           <p className="field-hint num">
@@ -702,7 +706,7 @@ export function AccountForm({ account, profile, onSave, onCancel, onDirtyChange 
                 currency={currency}
                 spouse={spouse}
               />
-              {errors.employer && <p className="field-error">{errors.employer}</p>}
+              {errors.employer && <p className="field-error" role="alert">{errors.employer}</p>}
             </>
           ) : (
             <>
@@ -797,7 +801,7 @@ export function AccountForm({ account, profile, onSave, onCancel, onDirtyChange 
             invalid={!!withdrawalAgeError}
             className="field"
           />
-          {withdrawalAgeError && <p className="field-error">{withdrawalAgeError}</p>}
+          {withdrawalAgeError && <p className="field-error" role="alert">{withdrawalAgeError}</p>}
           <Collapse open={showPenaltyWarning}>
             <p className="field-hint text-warn">
               {spouse
@@ -860,7 +864,7 @@ export function AccountForm({ account, profile, onSave, onCancel, onDirtyChange 
                 className="field"
               />
               {errors.contributionEndAge && (
-                <p className="field-error">{errors.contributionEndAge}</p>
+                <p className="field-error" role="alert">{errors.contributionEndAge}</p>
               )}
               <p className="field-hint">
                 {alreadyRetired

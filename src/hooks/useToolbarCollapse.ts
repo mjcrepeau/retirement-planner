@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { takeProgrammaticScroll } from '../utils/pageScroll';
 
 /** How far (px) the page must move one way before the bar folds or opens. */
 const SCROLL_THRESHOLD = 8;
@@ -39,6 +40,12 @@ export function useToolbarCollapse(enabled: boolean) {
       // Clamp out iOS overscroll, whose bounce back would read as a scroll up.
       const max = document.documentElement.scrollHeight - window.innerHeight;
       const y = Math.min(Math.max(window.scrollY, 0), Math.max(max, 0));
+      // A scroll the app made itself leaves the bar open.
+      if (takeProgrammaticScroll()) {
+        setCollapsed(false);
+        anchor = y;
+        return;
+      }
       if (y <= TOP_ZONE) {
         setCollapsed(false);
         anchor = y;

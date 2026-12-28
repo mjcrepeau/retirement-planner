@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { Collapse } from './Collapse';
+import { useListForm } from '../hooks/useListForm';
 import { DiscardChangesDialog } from './DiscardChangesDialog';
 import { IncomeStream, getIncomeTaxTreatmentLabel } from '../types';
 import { IncomeStreamForm } from './IncomeStreamForm';
@@ -33,6 +34,7 @@ function getTaxTreatmentColor(treatment: IncomeStream['taxTreatment']): string {
 export function IncomeStreamList({ incomeStreams, onAdd, onUpdate, onDelete }: IncomeStreamListProps) {
   const { country } = useCountry();
   const [showForm, setShowForm] = useState(false);
+  const { rootProps, headingProps, opened, closed, focusList } = useListForm();
   const [editingStream, setEditingStream] = useState<IncomeStream | undefined>();
   // Whether the open form has unsaved changes, and the item whose Edit was
   // tapped meanwhile, waiting on the discard question.
@@ -46,11 +48,13 @@ export function IncomeStreamList({ incomeStreams, onAdd, onUpdate, onDelete }: I
       onAdd(stream);
     }
     setShowForm(false);
+    closed(editingStream?.id);
   };
 
   const openEditor = (stream: IncomeStream) => {
     setEditingStream(stream);
     setShowForm(true);
+    opened();
   };
 
   const handleEdit = (stream: IncomeStream) => {
@@ -62,6 +66,7 @@ export function IncomeStreamList({ incomeStreams, onAdd, onUpdate, onDelete }: I
   const handleAdd = () => {
     setEditingStream(undefined);
     setShowForm(true);
+    opened();
   };
 
   // Deleting what the open form is editing closes the form: saving it
@@ -69,21 +74,23 @@ export function IncomeStreamList({ incomeStreams, onAdd, onUpdate, onDelete }: I
   const handleDelete = (id: string) => {
     if (editingStream?.id === id) setShowForm(false);
     onDelete(id);
+    focusList();
   };
 
   // The form keeps its stream while it animates closed, so it is only
   // replaced when the form opens again.
   const handleCancel = () => {
     setShowForm(false);
+    closed(editingStream?.id);
   };
 
   const totalMonthly = incomeStreams.reduce((sum, s) => sum + s.monthlyAmount, 0);
 
   return (
-    <div>
+    <div {...rootProps}>
       <Collapse open={showForm}>
         <div className="rounded-xl bg-well px-3.5 py-4 mb-3">
-          <h4 className="type-heading mb-3">
+          <h4 {...headingProps} className="type-heading mb-3 outline-none">
             {editingStream ? 'Edit income stream' : 'New income stream'}
           </h4>
           <IncomeStreamForm
@@ -128,6 +135,7 @@ export function IncomeStreamList({ incomeStreams, onAdd, onUpdate, onDelete }: I
               </div>
               <div className="flex -mr-1.5">
                 <button
+                  data-edit={stream.id}
                   onClick={() => handleEdit(stream)}
                   className="icon-btn w-7 h-7"
                   title="Edit"
@@ -163,7 +171,7 @@ export function IncomeStreamList({ incomeStreams, onAdd, onUpdate, onDelete }: I
       )}
 
       <Collapse open={!showForm}>
-        <button onClick={handleAdd} className="btn btn-primary w-full mt-3">
+        <button data-add onClick={handleAdd} className="btn btn-primary w-full mt-3">
           Add income stream
         </button>
       </Collapse>

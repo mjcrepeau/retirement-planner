@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { IncomeStream, IncomeTaxTreatment, getIncomeTaxTreatmentLabel } from '../types';
 import { NumberInput } from './NumberInput';
+import { focusFirstInvalid } from '../utils/focusInvalid';
 import { v4 as uuidv4 } from 'uuid';
 import { useCountry } from '../contexts/CountryContext';
 import type { CountryCode } from '../countries';
@@ -92,14 +93,19 @@ export function IncomeStreamForm({ incomeStream, onSave, onCancel, onDirtyChange
     }
     if (formData.endAge !== undefined && formData.endAge < formData.startAge) {
       newErrors.endAge = 'Last age paid must be at or after the start age';
+    } else if (formData.endAge !== undefined && (formData.endAge > 120 || !Number.isInteger(formData.endAge))) {
+      newErrors.endAge = 'Last age paid must be a whole age, up to 120';
     }
     setErrors(newErrors);
     return Object.keys(newErrors).length === 0;
   };
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
-    if (!validate()) return;
+    if (!validate()) {
+      focusFirstInvalid(e.currentTarget);
+      return;
+    }
     // Store only the exception, so streams stay inflation-adjusted by default.
     const { inflationAdjusted, ...rest } = formData;
     onSave({
@@ -110,7 +116,7 @@ export function IncomeStreamForm({ incomeStream, onSave, onCancel, onDirtyChange
   };
 
   return (
-    <form onSubmit={handleSubmit} className="space-y-3.5">
+    <form onSubmit={handleSubmit} noValidate className="space-y-3.5">
       <div>
         <label className="field-label">
           Name
@@ -123,7 +129,7 @@ export function IncomeStreamForm({ incomeStream, onSave, onCancel, onDirtyChange
           aria-invalid={errors.name ? true : undefined}
           className="field"
         />
-        {errors.name && <p className="field-error">{errors.name}</p>}
+        {errors.name && <p className="field-error" role="alert">{errors.name}</p>}
       </div>
 
       <div className="grid grid-cols-2 gap-3">
@@ -140,7 +146,7 @@ export function IncomeStreamForm({ incomeStream, onSave, onCancel, onDirtyChange
             className="field"
           />
           {errors.monthlyAmount ? (
-            <p className="field-error">{errors.monthlyAmount}</p>
+            <p className="field-error" role="alert">{errors.monthlyAmount}</p>
           ) : (
             <p className="field-hint">
               {fixedPayment
@@ -163,7 +169,7 @@ export function IncomeStreamForm({ incomeStream, onSave, onCancel, onDirtyChange
             invalid={!!errors.startAge}
             className="field"
           />
-          {errors.startAge && <p className="field-error">{errors.startAge}</p>}
+          {errors.startAge && <p className="field-error" role="alert">{errors.startAge}</p>}
         </div>
       </div>
 
@@ -193,7 +199,7 @@ export function IncomeStreamForm({ incomeStream, onSave, onCancel, onDirtyChange
           className="field"
         />
         {errors.endAge ? (
-          <p className="field-error">{errors.endAge}</p>
+          <p className="field-error" role="alert">{errors.endAge}</p>
         ) : (
           <p className="field-hint">Paid through the year you reach this age, then stops.</p>
         )}

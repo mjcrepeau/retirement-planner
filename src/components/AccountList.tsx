@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { Collapse } from './Collapse';
+import { useListForm } from '../hooks/useListForm';
 import { DiscardChangesDialog } from './DiscardChangesDialog';
 import { Account, Profile, YearlyAccountBalance, getAccountTypeLabel, getTaxTreatment } from '../types';
 import type { ContributionLimitIssue } from '../countries/usa/contributionLimits';
@@ -90,6 +91,7 @@ export function AccountList({
   limitIssues = [],
 }: AccountListProps) {
   const [showForm, setShowForm] = useState(false);
+  const { rootProps, headingProps, opened, closed, focusList } = useListForm();
   const [editingAccount, setEditingAccount] = useState<Account | undefined>();
   // Whether the open form has unsaved changes, and the item whose Edit was
   // tapped meanwhile, waiting on the discard question.
@@ -105,11 +107,13 @@ export function AccountList({
       onAdd(account);
     }
     setShowForm(false);
+    closed(editingAccount?.id);
   };
 
   const openEditor = (account: Account) => {
     setEditingAccount(account);
     setShowForm(true);
+    opened();
   };
 
   const handleEdit = (account: Account) => {
@@ -121,6 +125,7 @@ export function AccountList({
   const handleAdd = () => {
     setEditingAccount(undefined);
     setShowForm(true);
+    opened();
   };
 
   // Deleting what the open form is editing closes the form: saving it
@@ -128,21 +133,23 @@ export function AccountList({
   const handleDelete = (id: string) => {
     if (editingAccount?.id === id) setShowForm(false);
     onDelete(id);
+    focusList();
   };
 
   // The form keeps its account while it animates closed, so it is only
   // replaced when the form opens again.
   const handleCancel = () => {
     setShowForm(false);
+    closed(editingAccount?.id);
   };
 
   const totalBalance = accounts.reduce((sum, acc) => sum + acc.balance, 0);
 
   return (
-    <div>
+    <div {...rootProps}>
       <Collapse open={showForm}>
         <div className="rounded-xl bg-well px-3.5 py-4 mb-3">
-          <h4 className="type-heading mb-3">
+          <h4 {...headingProps} className="type-heading mb-3 outline-none">
             {editingAccount ? 'Edit account' : 'New account'}
           </h4>
           <AccountForm
@@ -195,6 +202,7 @@ export function AccountList({
                 </div>
                 <div className="flex -mr-1.5">
                   <button
+                    data-edit={account.id}
                     onClick={() => handleEdit(account)}
                     className="icon-btn w-7 h-7"
                     title="Edit"
@@ -243,7 +251,7 @@ export function AccountList({
       )}
 
       <Collapse open={!showForm}>
-        <button onClick={handleAdd} className="btn btn-primary w-full mt-3">
+        <button data-add onClick={handleAdd} className="btn btn-primary w-full mt-3">
           Add account
         </button>
       </Collapse>
