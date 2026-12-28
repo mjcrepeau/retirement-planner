@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { Collapse } from './Collapse';
+import { DiscardChangesDialog } from './DiscardChangesDialog';
 import { Account, Profile, YearlyAccountBalance, getAccountTypeLabel, getTaxTreatment } from '../types';
 import type { ContributionLimitIssue } from '../countries/usa/contributionLimits';
 import { employerSubAccountId } from '../utils/employerSubAccounts';
@@ -90,6 +91,10 @@ export function AccountList({
 }: AccountListProps) {
   const [showForm, setShowForm] = useState(false);
   const [editingAccount, setEditingAccount] = useState<Account | undefined>();
+  // Whether the open form has unsaved changes, and the item whose Edit was
+  // tapped meanwhile, waiting on the discard question.
+  const [dirty, setDirty] = useState(false);
+  const [pendingEdit, setPendingEdit] = useState<Account | null>(null);
   // A spouse flag left from when the plan was a couple's is ignored.
   const couple = isCouplePlan(profile, countryConfig.code);
 
@@ -102,9 +107,15 @@ export function AccountList({
     setShowForm(false);
   };
 
-  const handleEdit = (account: Account) => {
+  const openEditor = (account: Account) => {
     setEditingAccount(account);
     setShowForm(true);
+  };
+
+  const handleEdit = (account: Account) => {
+    if (showForm && editingAccount?.id === account.id) return;
+    if (showForm && dirty) setPendingEdit(account);
+    else openEditor(account);
   };
 
   const handleAdd = () => {
@@ -140,6 +151,7 @@ export function AccountList({
             profile={profile}
             onSave={handleSave}
             onCancel={handleCancel}
+            onDirtyChange={setDirty}
           />
         </div>
       </Collapse>
@@ -235,6 +247,16 @@ export function AccountList({
           Add account
         </button>
       </Collapse>
+
+      <DiscardChangesDialog
+        open={pendingEdit !== null}
+        name={editingAccount?.name ?? 'the new account'}
+        onKeep={() => setPendingEdit(null)}
+        onDiscard={() => {
+          if (pendingEdit) openEditor(pendingEdit);
+          setPendingEdit(null);
+        }}
+      />
     </div>
   );
 }

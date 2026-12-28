@@ -5,6 +5,8 @@ interface CollapseProps {
   id?: string;
   /** Classes for the outer region, e.g. to cancel a parent's `space-y` margin. */
   className?: string;
+  /** Keep the children mounted while closed, so a form inside keeps its draft. */
+  keepMounted?: boolean;
   children: ReactNode;
 }
 
@@ -14,10 +16,10 @@ interface CollapseProps {
  * The height is driven to the content's measured height, so it also eases
  * when the content changes size while open (another figure selected, a form
  * error appearing). Children stay mounted until the close finishes, then
- * unmount. The region clips only while it moves, so focus rings and shadows
+ * unmount (unless `keepMounted`). The region clips only while it moves, so focus rings and shadows
  * aren't cut off at rest.
  */
-export function Collapse({ open, id, className = '', children }: CollapseProps) {
+export function Collapse({ open, id, className = '', keepMounted = false, children }: CollapseProps) {
   const outerRef = useRef<HTMLDivElement>(null);
   const innerRef = useRef<HTMLDivElement>(null);
   const animate = useRef(false);
@@ -66,7 +68,7 @@ export function Collapse({ open, id, className = '', children }: CollapseProps) 
       inert={!open}
       onTransitionEnd={handleTransitionEnd}
     >
-      <div ref={innerRef}>{(open || mounted) && children}</div>
+      <div ref={innerRef}>{(open || mounted || keepMounted) && children}</div>
     </div>
   );
 }

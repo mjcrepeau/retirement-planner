@@ -7,10 +7,12 @@ interface SidebarSectionProps {
   summary?: string;
   isOpen: boolean;
   onToggle: () => void;
+  /** Keep the content mounted while closed (sections with an edit form). */
+  keepMounted?: boolean;
   children: ReactNode;
 }
 
-export function SidebarSection({ title, summary, isOpen, onToggle, children }: SidebarSectionProps) {
+export function SidebarSection({ title, summary, isOpen, onToggle, keepMounted, children }: SidebarSectionProps) {
   const contentId = useId();
 
   return (
@@ -36,7 +38,7 @@ export function SidebarSection({ title, summary, isOpen, onToggle, children }: S
           <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.2} d="M19 9l-7 7-7-7" />
         </svg>
       </button>
-      <Collapse open={isOpen} id={contentId}>
+      <Collapse open={isOpen} id={contentId} keepMounted={keepMounted}>
         <div className="px-3 pt-1 pb-4">{children}</div>
       </Collapse>
     </div>

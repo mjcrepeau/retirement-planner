@@ -654,6 +654,7 @@ function AppContent() {
             summary={formatMoney(totalBalance)}
             isOpen={expandedSection === 'accounts'}
             onToggle={() => toggleSection('accounts')}
+            keepMounted
           >
             <AccountList
               accounts={accounts}
@@ -681,6 +682,7 @@ function AppContent() {
             summary={incomeSummary}
             isOpen={expandedSection === 'incomeStreams'}
             onToggle={() => toggleSection('incomeStreams')}
+            keepMounted
           >
             <IncomeStreamList
               incomeStreams={incomeStreams}

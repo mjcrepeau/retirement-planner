@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { IncomeStream, IncomeTaxTreatment, getIncomeTaxTreatmentLabel } from '../types';
 import { NumberInput } from './NumberInput';
 import { v4 as uuidv4 } from 'uuid';
@@ -9,6 +9,8 @@ interface IncomeStreamFormProps {
   incomeStream?: IncomeStream;
   onSave: (stream: IncomeStream) => void;
   onCancel: () => void;
+  /** Told when the form starts or stops differing from what it opened with. */
+  onDirtyChange?: (dirty: boolean) => void;
 }
 
 
@@ -41,7 +43,7 @@ function treatmentLabel(treatment: IncomeTaxTreatment, country: CountryCode): st
   return getIncomeTaxTreatmentLabel(treatment);
 }
 
-export function IncomeStreamForm({ incomeStream, onSave, onCancel }: IncomeStreamFormProps) {
+export function IncomeStreamForm({ incomeStream, onSave, onCancel, onDirtyChange }: IncomeStreamFormProps) {
   const { country } = useCountry();
   const newStreamDefaults = NEW_STREAM_DEFAULTS[country];
   const [formData, setFormData] = useState<Omit<IncomeStream, 'id'>>(() => {
@@ -56,6 +58,12 @@ export function IncomeStreamForm({ incomeStream, onSave, onCancel }: IncomeStrea
       ...newStreamDefaults,
     };
   });
+
+  const [initialData] = useState(formData);
+  const dirty = JSON.stringify(formData) !== JSON.stringify(initialData);
+  useEffect(() => {
+    onDirtyChange?.(dirty);
+  }, [dirty, onDirtyChange]);
 
   const [errors, setErrors] = useState<Record<string, string>>({});
   const fixedPayment = formData.inflationAdjusted === false;

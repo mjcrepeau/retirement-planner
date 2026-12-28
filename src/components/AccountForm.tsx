@@ -1,4 +1,4 @@
-import { useId, useState } from 'react';
+import { useEffect, useId, useState } from 'react';
 import { Collapse } from './Collapse';
 import {
   Account,
@@ -39,6 +39,8 @@ interface AccountFormProps {
   profile: Profile;
   onSave: (account: Account) => void;
   onCancel: () => void;
+  /** Told when the form starts or stops differing from what it opened with. */
+  onDirtyChange?: (dirty: boolean) => void;
 }
 
 const CONTRIBUTION_MODES: { id: ContributionMode; label: string }[] = [
@@ -61,7 +63,7 @@ const defaultAccount: Omit<Account, 'id'> = {
 };
 
 
-export function AccountForm({ account, profile, onSave, onCancel }: AccountFormProps) {
+export function AccountForm({ account, profile, onSave, onCancel, onDirtyChange }: AccountFormProps) {
   const { config: countryConfig, country } = useCountry();
   const currency = country === 'CA' ? 'CAD' : 'USD';
   // A workplace account can carry its own salary (a spouse's, a second
@@ -96,6 +98,27 @@ export function AccountForm({ account, profile, onSave, onCancel }: AccountFormP
     const defaultType = countryConfig.accountTypes[0]?.type || 'traditional_401k';
     return { ...defaultAccount, type: defaultType as AccountType };
   });
+
+  const [initialData] = useState(formData);
+  const dirty = JSON.stringify(formData) !== JSON.stringify(initialData);
+  useEffect(() => {
+    onDirtyChange?.(dirty);
+  }, [dirty, onDirtyChange]);
+
+  // The form stays open while its section is closed, so a salary can be
+  // entered under Personal profile meanwhile. The older match then turns into
+  // the equivalent salary-based formula, as it does when the form opens.
+  const [seenProfileSalary, setSeenProfileSalary] = useState(profile.salary ?? 0);
+  if ((profile.salary ?? 0) !== seenProfileSalary) {
+    setSeenProfileSalary(profile.salary ?? 0);
+    const hadSalary = seenProfileSalary > 0 || (formData.salary ?? 0) > 0;
+    if (!hadSalary && (profile.salary ?? 0) > 0 && !formData.employer) {
+      setFormData(prev => ({
+        ...prev,
+        employer: convertLegacyMatch(prev, profile.salary ?? 0) ?? EMPTY_EMPLOYER,
+      }));
+    }
+  }
 
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [advancedOpen, setAdvancedOpen] = useState(

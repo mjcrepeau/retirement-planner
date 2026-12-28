@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { Collapse } from './Collapse';
+import { DiscardChangesDialog } from './DiscardChangesDialog';
 import { IncomeStream, getIncomeTaxTreatmentLabel } from '../types';
 import { IncomeStreamForm } from './IncomeStreamForm';
 import { CHART_COLORS } from '../utils/constants';
@@ -33,6 +34,10 @@ export function IncomeStreamList({ incomeStreams, onAdd, onUpdate, onDelete }: I
   const { country } = useCountry();
   const [showForm, setShowForm] = useState(false);
   const [editingStream, setEditingStream] = useState<IncomeStream | undefined>();
+  // Whether the open form has unsaved changes, and the item whose Edit was
+  // tapped meanwhile, waiting on the discard question.
+  const [dirty, setDirty] = useState(false);
+  const [pendingEdit, setPendingEdit] = useState<IncomeStream | null>(null);
 
   const handleSave = (stream: IncomeStream) => {
     if (editingStream) {
@@ -43,9 +48,15 @@ export function IncomeStreamList({ incomeStreams, onAdd, onUpdate, onDelete }: I
     setShowForm(false);
   };
 
-  const handleEdit = (stream: IncomeStream) => {
+  const openEditor = (stream: IncomeStream) => {
     setEditingStream(stream);
     setShowForm(true);
+  };
+
+  const handleEdit = (stream: IncomeStream) => {
+    if (showForm && editingStream?.id === stream.id) return;
+    if (showForm && dirty) setPendingEdit(stream);
+    else openEditor(stream);
   };
 
   const handleAdd = () => {
@@ -80,6 +91,7 @@ export function IncomeStreamList({ incomeStreams, onAdd, onUpdate, onDelete }: I
             incomeStream={editingStream}
             onSave={handleSave}
             onCancel={handleCancel}
+            onDirtyChange={setDirty}
           />
         </div>
       </Collapse>
@@ -155,6 +167,16 @@ export function IncomeStreamList({ incomeStreams, onAdd, onUpdate, onDelete }: I
           Add income stream
         </button>
       </Collapse>
+
+      <DiscardChangesDialog
+        open={pendingEdit !== null}
+        name={editingStream?.name ?? 'the new income stream'}
+        onKeep={() => setPendingEdit(null)}
+        onDiscard={() => {
+          if (pendingEdit) openEditor(pendingEdit);
+          setPendingEdit(null);
+        }}
+      />
     </div>
   );
 }
