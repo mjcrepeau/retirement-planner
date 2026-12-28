@@ -13,10 +13,17 @@ import {
   SHORTFALL_TOLERANCE,
   getRMDStartAge,
 } from '../utils/constants';
-import { NIIT_RATE, NIIT_THRESHOLDS } from '../countries/usa/constants';
+import {
+  ADDITIONAL_STANDARD_DEDUCTION_MARRIED,
+  ADDITIONAL_STANDARD_DEDUCTION_SINGLE,
+  NIIT_RATE,
+  NIIT_THRESHOLDS,
+  SENIOR_AGE,
+  SENIOR_DEDUCTION,
+} from '../countries/usa/constants';
 import { birthYearFromAge } from '../utils/withdrawalDefaults';
 import { effectiveRetirementAge } from '../utils/projections';
-import { getLowBracketFillTarget } from '../countries/usa/taxes';
+import { getAdditionalStandardDeduction, getLowBracketFillTarget } from '../countries/usa/taxes';
 import { activeSpendingSteps, spendsAmount } from '../utils/spending';
 import { RETURN_SCENARIO_LABELS, describeAdjustment } from '../utils/returnScenarios';
 import {
@@ -48,6 +55,11 @@ import {
   OAS_CLAWBACK_RATE,
   CAPITAL_GAINS_INCLUSION_RATE_DEFAULT,
   CANADIAN_PROVINCES,
+  AGE_AMOUNT_REDUCTION_RATE,
+  FEDERAL_SENIOR_CREDITS,
+  PROVINCIAL_SENIOR_CREDITS,
+  QUEBEC_SENIOR_CREDITS,
+  SENIOR_CREDIT_AGE,
 } from '../countries/canada/constants';
 
 interface MethodologyPanelProps {
@@ -229,6 +241,7 @@ export function MethodologyPanel({ profile, assumptions }: MethodologyPanelProps
   const province = profile.region || 'ON';
   const provinceName = CANADIAN_PROVINCES.find(p => p.code === province)?.name || province;
   const provincialBrackets = PROVINCIAL_TAX_BRACKETS[province] || PROVINCIAL_TAX_BRACKETS['ON'];
+  const seniorCredits = PROVINCIAL_SENIOR_CREDITS[province] ?? PROVINCIAL_SENIOR_CREDITS.ON;
   const provincialBasicAmount = PROVINCIAL_BASIC_PERSONAL_AMOUNTS[province] || PROVINCIAL_BASIC_PERSONAL_AMOUNTS['ON'];
   // Low-bracket fill target: top of the first federal bracket (the basic
   // personal amount is a credit, so it does not extend the bracket)
@@ -435,7 +448,7 @@ export function MethodologyPanel({ profile, assumptions }: MethodologyPanelProps
               your inflation assumption{profile.incomeSplitting ? ', and twice that for a couple taxed together' : ''}.
               CPP, OAS and taxable income streams count toward it. The basic personal amount is a tax credit
               rather than a deduction, so it does not extend the bracket. It only draws what the year's spending
-              still needs: nothing is withdrawn beyond spending.
+              still needs: only RRIF minimums take out more than spending.
             </Step>
             <Step n={3} tone="roth" title="TFSA accounts">
               Tax-free withdrawals for remaining spending needs.
@@ -465,9 +478,12 @@ export function MethodologyPanel({ profile, assumptions }: MethodologyPanelProps
             <Step n={2} tone="pretax" title="Fill the 12% bracket">
               Further pre-tax withdrawals until ordinary income reaches{' '}
               {formatCurrency(getLowBracketFillTarget(profile.filingStatus))}, the standard deduction plus the top of
-              the 12% bracket in {TAX_DATA_YEAR} dollars, indexed to each year with your inflation assumption.
+              the 12% bracket in {TAX_DATA_YEAR} dollars, indexed to each year with your inflation assumption. From{' '}
+              {SENIOR_AGE} it is{' '}
+              {formatCurrency(getAdditionalStandardDeduction(profile.filingStatus, SENIOR_AGE))} higher, for the
+              additional standard deduction.
               Social Security counts toward it at its 85% maximum taxable share, as an estimate, along with taxable
-              income streams. It only draws what the year's spending still needs: nothing is withdrawn beyond
+              income streams. It only draws what the year's spending still needs: only RMDs take out more than
               spending, and there are no Roth conversions.
             </Step>
             <Step n={3} tone="roth" title="Roth accounts">
@@ -522,8 +538,9 @@ export function MethodologyPanel({ profile, assumptions }: MethodologyPanelProps
             <p className="mt-2.5">
               Within each year of retirement the withdrawals come out first; what is left then grows at the return
               in retirement ({formatPercent(assumptions.retirementReturnRate)}), the same for every account.
-              {isCanada ? ' RRIF minimums' : ' RMDs'} larger than the year's spending are counted as that year's
-              income. The portfolio runs out in the first year it falls short of spending by more than{' '}
+              The part of {isCanada ? 'RRIF minimums' : 'RMDs'} beyond the year's spending is reinvested, after
+              tax, in your first {isCanada ? 'non-registered' : 'taxable'} account, or in one opened for it if you
+              have none. The portfolio runs out in the first year it falls short of spending by more than{' '}
               {formatCurrency(SHORTFALL_TOLERANCE, currency)}.
             </p>
             <p className="mt-2.5">
@@ -559,6 +576,17 @@ export function MethodologyPanel({ profile, assumptions }: MethodologyPanelProps
                   your inflation assumption. Quebec residents get the{' '}
                   {formatRate(QUEBEC_ABATEMENT_RATE)} federal abatement.
                 </p>
+                <Formula>
+                  From {SENIOR_CREDIT_AGE}: credits also cover the age amount and the pension income amount
+                </Formula>
+                <p className="mt-2.5">
+                  The federal age amount is {formatCurrency(FEDERAL_SENIOR_CREDITS.ageAmount, currency)}, less{' '}
+                  {formatRate(AGE_AMOUNT_REDUCTION_RATE)} of net income over{' '}
+                  {formatCurrency(FEDERAL_SENIOR_CREDITS.ageThreshold, currency)}; both are indexed. The pension
+                  income amount is up to {formatCurrency(FEDERAL_SENIOR_CREDITS.pensionAmount, currency)} of pension
+                  income, a figure the law does not index. Registered account withdrawals from {SENIOR_CREDIT_AGE}{' '}
+                  count as pension income, as if paid from a RRIF.
+                </p>
                 <Formula>Taxed as a couple: tax = 2 × tax on half the household's taxable income</Formula>
                 <p className="mt-2.5">
                   With “Taxed as” set to a couple under Personal profile, federal and provincial tax are worked out
@@ -579,6 +607,23 @@ export function MethodologyPanel({ profile, assumptions }: MethodologyPanelProps
                   assumption. The taxable share of Social Security (0% to 85%) follows the IRS provisional-income
                   phase-in; its thresholds are frozen by law (not inflation-indexed), so most retirees reach the 85%
                   maximum over long horizons.
+                </p>
+                <Formula>
+                  From {SENIOR_AGE}: standard deduction +{' '}
+                  {formatCurrency(
+                    profile.filingStatus === 'married_filing_jointly'
+                      ? ADDITIONAL_STANDARD_DEDUCTION_MARRIED
+                      : ADDITIONAL_STANDARD_DEDUCTION_SINGLE
+                  )}{' '}
+                  per person
+                </Formula>
+                <p className="mt-2.5">
+                  That addition is indexed like the standard deduction. Through {SENIOR_DEDUCTION.lastYear} each
+                  person {SENIOR_AGE} or older also deducts {formatCurrency(SENIOR_DEDUCTION.amount)}, less{' '}
+                  {formatRate(SENIOR_DEDUCTION.phaseOutRate)} of income over{' '}
+                  {formatCurrency(SENIOR_DEDUCTION.phaseOutThresholds.married_filing_jointly)} married filing jointly
+                  or {formatCurrency(SENIOR_DEDUCTION.phaseOutThresholds.single)} single. A joint return is taken as
+                  two people of your age.
                 </p>
                 <Formula>
                   Net Investment Income Tax = {formatRate(NIIT_RATE)} × the smaller of (capital gains, income above{' '}
@@ -634,6 +679,29 @@ export function MethodologyPanel({ profile, assumptions }: MethodologyPanelProps
                       }.`
                     : `${provinceName} does not index its brackets or basic personal amount, so they stay at these figures.`}
                   {province === 'ON' && ' The Ontario surtax is included.'}
+                </p>
+                <p className="mt-2.5">
+                  From {SENIOR_CREDIT_AGE},{' '}
+                  {province === 'QC' ? (
+                    <>
+                      Quebec adds an age amount of {formatCurrency(QUEBEC_SENIOR_CREDITS.ageAmount, currency)} and a
+                      retirement income amount of up to{' '}
+                      {formatCurrency(QUEBEC_SENIOR_CREDITS.retirementAmount, currency)}, together reduced by{' '}
+                      {formatRate(QUEBEC_SENIOR_CREDITS.reductionRate)} of household income over{' '}
+                      {formatCurrency(QUEBEC_SENIOR_CREDITS.threshold, currency)}.
+                    </>
+                  ) : (
+                    <>
+                      {provinceName} adds an age amount of {formatCurrency(seniorCredits.ageAmount, currency)}, less{' '}
+                      {formatRate(AGE_AMOUNT_REDUCTION_RATE)} of net income over{' '}
+                      {formatCurrency(seniorCredits.ageThreshold, currency)}, and a pension income amount of up to{' '}
+                      {formatCurrency(seniorCredits.pensionAmount, currency)}
+                      {seniorCredits.supplement
+                        ? `, plus a senior supplement of ${formatCurrency(seniorCredits.supplement, currency)}`
+                        : ''}
+                      .
+                    </>
+                  )}
                 </p>
               </>
             ) : (
@@ -862,9 +930,14 @@ export function MethodologyPanel({ profile, assumptions }: MethodologyPanelProps
               {isCanada ? (
                 <>
                   <li>
-                    Only the basic personal amount credit is modeled, at its maximum (its phase-down at high incomes
-                    is ignored). The age amount and pension income amount credits are not, so tax for retirees 65+ is
-                    somewhat overstated.
+                    The credits modeled are the basic personal amount, at its maximum (its phase-down at high incomes
+                    is ignored), and from {SENIOR_CREDIT_AGE} the age and pension income amounts. Others, such as
+                    Quebec's amount for living alone and Nova Scotia's credit for low-income seniors, are not.
+                  </li>
+                  <li>
+                    Every income stream taxed as a pension counts toward the pension income amount from{' '}
+                    {SENIOR_CREDIT_AGE}, though a spouse's CPP or OAS entered that way would not qualify. Pensions
+                    that qualify before {SENIOR_CREDIT_AGE} get no credit until then.
                   </li>
                   <li>
                     Quebec has a separate tax system; calculations use simplified Quebec brackets and apply the{' '}
@@ -879,9 +952,8 @@ export function MethodologyPanel({ profile, assumptions }: MethodologyPanelProps
               ) : (
                 <>
                   <li>
-                    Only the regular standard deduction is modeled. The additional standard deduction for age 65+ and
-                    the temporary $6,000 senior deduction (2025–2028) are not, so tax for retirees 65+ is somewhat
-                    overstated.
+                    Itemized deductions are not modeled. The deductions for people {SENIOR_AGE} and older follow your
+                    age for both spouses, so they start too early or late for a spouse of a different age.
                   </li>
                   <li>Filing status is single or married filing jointly; head of household is not available.</li>
                   <li>
@@ -959,8 +1031,8 @@ export function MethodologyPanel({ profile, assumptions }: MethodologyPanelProps
                 retire.
               </li>
               <li>
-                {isCanada ? 'RRIF minimum withdrawals' : 'RMDs'} that exceed the year's spending need are counted as
-                income and spent rather than reinvested in a taxable account.
+                Only {isCanada ? 'RRIF minimums' : 'RMDs'} beyond the year's spending are reinvested. Income streams
+                and benefits larger than your spending are treated as spent.
               </li>
             </ul>
           </div>

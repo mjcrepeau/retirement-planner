@@ -282,6 +282,10 @@ export interface YearlyWithdrawal {
   afterTaxIncome: number;
   targetSpending: number;
   rmdAmount: number;
+  // Part of the minimum withdrawal beyond the year's spending, put into a
+  // taxable account (net of the tax it caused, in the withdrawal-rate mode).
+  // It is included in grossIncome and afterTaxIncome.
+  reinvestedAmount: number;
   totalRemainingBalance: number;
   earlyWithdrawalPenalties: EarlyWithdrawalPenalty[];
   totalPenalties: number;
@@ -297,6 +301,9 @@ export interface RetirementResult {
   sustainableMonthlyWithdrawal: number;
   sustainableAnnualWithdrawal: number;
   accountDepletionAges: Record<string, number | null>; // accountId -> age when depleted
+  // The taxable account the engine opened for reinvested minimum withdrawals,
+  // when the plan has none of its own and needed one (see reinvestment.ts).
+  reinvestmentAccount?: Account;
 }
 
 export interface AppState {

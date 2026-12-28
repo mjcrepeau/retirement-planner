@@ -11,6 +11,7 @@ import {
 import { AGE_AXIS_PROPS, CHART_THEME, LINE_CURSOR, TOOLTIP_CLASS, LEGEND_PROPS, currencyAxisProps, CHART_HEIGHT } from './chartTheme';
 import { Account, RetirementResult, getTaxTreatment } from '../types';
 import { CHART_COLORS } from '../utils/constants';
+import { retirementAccounts } from '../utils/reinvestment';
 
 interface ChartDrawdownProps {
   accounts: Account[];
@@ -79,7 +80,8 @@ function CustomTooltip({ active, payload, label, accounts, result }: CustomToolt
   );
 }
 
-export function ChartDrawdown({ accounts, result, animate = true }: ChartDrawdownProps) {
+export function ChartDrawdown({ accounts: planAccounts, result, animate = true }: ChartDrawdownProps) {
+  const accounts = retirementAccounts(planAccounts, result);
   // Transform data for the stacked area chart
   const chartData = result.yearlyWithdrawals.map(year => {
     const dataPoint: Record<string, number | string> = {

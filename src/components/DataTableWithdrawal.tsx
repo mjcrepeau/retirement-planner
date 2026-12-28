@@ -23,6 +23,7 @@ import { CsvDownloadButton } from './CsvDownloadButton';
 import { Figure } from './Figure';
 import { SegmentedControl } from './SegmentedControl';
 import { Collapse } from './Collapse';
+import { retirementAccounts } from '../utils/reinvestment';
 
 interface DataTableWithdrawalProps {
   accounts: Account[];
@@ -92,7 +93,7 @@ const TF = `${CELL} num text-sm font-semibold border-t border-hair-strong`;
 const TF_LABEL = `${CELL} ${STICKY} text-left text-sm font-semibold text-ink border-t border-hair-strong`;
 
 export function DataTableWithdrawal({
-  accounts,
+  accounts: planAccounts,
   result,
   incomeStreams = [],
   profile,
@@ -102,6 +103,9 @@ export function DataTableWithdrawal({
   const currency = country === 'CA' ? 'CAD' : 'USD';
   const formatCurrency = (value: number) => formatCurrencyWithCode(value, currency);
   const hasGovernmentBenefits = result.yearlyWithdrawals.some(y => y.governmentBenefitIncome > 0);
+  // With the account opened for reinvested minimums, if there is one.
+  const accounts = retirementAccounts(planAccounts, result);
+  const hasReinvested = result.yearlyWithdrawals.some(y => y.reinvestedAmount > 0);
   const hasIncomeTable = incomeStreams.length > 0 || hasGovernmentBenefits;
 
   const [isExpanded, setIsExpanded] = useState(false);
@@ -125,7 +129,7 @@ export function DataTableWithdrawal({
   const buildCsvTable = () =>
     buildWithdrawalTable(
       viewMode,
-      accounts,
+      planAccounts,
       result,
       incomeStreams,
       buildExportMeta(profile, assumptions, country)
@@ -190,6 +194,7 @@ export function DataTableWithdrawal({
                   <th className={`${TH} text-right text-ink-2`}>Gross income</th>
                   <th className={`${TH} text-right text-tax`}>Total taxes</th>
                   <th className={`${TH} text-right text-spending`}>After-tax income</th>
+                  {hasReinvested && <th className={`${TH} text-right text-taxable`}>Reinvested</th>}
                 </tr>
               </thead>
               <tbody className={TBODY}>
@@ -204,6 +209,11 @@ export function DataTableWithdrawal({
                     <td className={`${TD} text-right text-ink`}>{formatCurrency(yearData.grossIncome)}</td>
                     <td className={`${TD} text-right text-tax`}>{formatCurrency(yearData.totalTax)}</td>
                     <td className={`${TD} text-right text-spending`}>{formatCurrency(yearData.afterTaxIncome)}</td>
+                    {hasReinvested && (
+                      <td className={`${TD} text-right text-taxable`}>
+                        {yearData.reinvestedAmount > 0 ? formatCurrency(yearData.reinvestedAmount) : '–'}
+                      </td>
+                    )}
                   </tr>
                 ))}
               </tbody>
@@ -226,6 +236,11 @@ export function DataTableWithdrawal({
                   <td className={`${TF} text-right text-spending`}>
                     {formatCurrency(result.yearlyWithdrawals.reduce((sum, y) => sum + y.afterTaxIncome, 0))}
                   </td>
+                  {hasReinvested && (
+                    <td className={`${TF} text-right text-taxable`}>
+                      {formatCurrency(result.yearlyWithdrawals.reduce((sum, y) => sum + y.reinvestedAmount, 0))}
+                    </td>
+                  )}
                 </tr>
               </tfoot>
             </table>

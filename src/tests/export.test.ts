@@ -776,6 +776,35 @@ function testRoth401kEmployerExports(): void {
   );
 }
 
+function testReinvestedMinimumColumns(): void {
+  section('REINVESTED MINIMUM WITHDRAWALS IN THE TABLES');
+
+  const config = getCountryConfig('US');
+  const profile: Profile = { ...testProfile, currentAge: 75, retirementAge: 75, lifeExpectancy: 80 };
+  const accounts: Account[] = [{
+    id: 'ira', name: 'IRA', type: 'traditional_ira', balance: 2000000,
+    annualContribution: 0, contributionGrowthRate: 0, returnRate: 0,
+  }];
+  const assumptions = { ...testAssumptions, spendingMode: 'amount' as const, annualSpending: 20000 };
+  const exportMeta = buildExportMeta(profile, assumptions, 'US');
+  const ret = calculateWithdrawals(
+    accounts, profile, assumptions, calculateAccumulation(accounts, profile, config), config, []
+  );
+  const income = buildWithdrawalTable('income', accounts, ret, [], exportMeta);
+  assert(income.columns.some(c => c.key === 'reinvested'), 'Income table has a Reinvested column');
+  assertApprox(
+    income.footer!.reinvested as number,
+    ret.yearlyWithdrawals.reduce((sum, y) => sum + y.reinvestedAmount, 0), 0.01, 'Its footer is the lifetime total'
+  );
+  const balances = buildWithdrawalTable('balances', accounts, ret, [], exportMeta);
+  assert(
+    balances.columns.some(c => c.label === 'Reinvested RMDs') &&
+      balances.rows.every(row =>
+        Math.abs((row.ira as number) + (row[ret.reinvestmentAccount!.id] as number) - (row.total as number)) < 0.01),
+    'The opened account has a column, and the columns sum to the total'
+  );
+}
+
 function testCanadaWithdrawalLabels(): void {
   section('CANADIAN WITHDRAWAL TABLE LABELS');
 
@@ -1558,6 +1587,7 @@ function testScenarioValueValidation(): void {
     'Two income streams with the same id',
     'more than once'
   );
+  rejects(account({ id: '~reinvested' }), 'The generated reinvestment account id', 'reserved');
   rejects(account({ id: 'acc-401k~employer' }), 'An id with the generated employer marker', 'reserved');
   ['__proto__', 'constructor', 'prototype', 'total', 'age', 'year'].forEach(reserved => {
     rejects(account({ id: reserved }), `An account id of "${reserved}"`, 'reserved');
@@ -1759,6 +1789,7 @@ function runAllTests(): void {
   testRegionalTaxLabel();
   testCountryWording();
   testRoth401kEmployerExports();
+  testReinvestedMinimumColumns();
   testCanadaWithdrawalLabels();
   testScenarioRoundTrip();
   testScenarioDropsUnknownFields();

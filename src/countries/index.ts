@@ -49,6 +49,20 @@ export interface AccountGroup {
   description?: string;
 }
 
+/** What the tax breaks for people 65 and older depend on, besides income. */
+export interface SeniorTaxContext {
+  /** Age reached in the tax year. A couple is taken as two people this age. */
+  age: number;
+  /** Calendar year (the US deduction for seniors ends after 2028). */
+  year: number;
+  /**
+   * The year's income that counts for Canada's pension income amount:
+   * registered withdrawals and pension streams, nominal dollars, for the
+   * whole household. Not used in the US.
+   */
+  pensionIncome: number;
+}
+
 /**
  * CountryConfig defines the interface that each country module must implement
  * This allows the retirement calculator to work with different tax systems,
@@ -90,6 +104,8 @@ export interface CountryConfig {
    *   `ordinaryIncome`, nominal dollars. The US leaves it out of the state
    *   tax base, since most states don't tax Social Security; Canada ignores
    *   it (CPP/OAS are fully taxable provincially). Defaults to 0.
+   * @param senior - Age, year and pension income for the tax breaks that
+   *   start at 65. Left out, none of them apply.
    * @returns Federal/national tax, regional/provincial tax, and the taxable
    *   income used (ordinary income plus the included portion of capital
    *   gains, before deductions) — callers use it for benefit means-testing.
@@ -99,7 +115,8 @@ export interface CountryConfig {
     capitalGains: number,
     profile: Profile,
     indexFactor?: number,
-    taxableBenefitIncome?: number
+    taxableBenefitIncome?: number,
+    senior?: SeniorTaxContext
   ) => { federalTax: number; regionalTax: number; taxableIncome: number };
 
   /**
@@ -141,9 +158,10 @@ export interface CountryConfig {
    * ("fill the low bracket" step of the withdrawal strategy).
    * @param filingStatus - Optional filing status (US only)
    * @param profile - Optional profile (Canada: income splitting doubles it)
+   * @param age - Optional age that year (US: the 65+ standard deduction)
    * @returns Total ordinary income target for the low-bracket-fill step
    */
-  getLowBracketFillTarget: (filingStatus?: string, profile?: Profile) => number;
+  getLowBracketFillTarget: (filingStatus?: string, profile?: Profile, age?: number) => number;
 
   /**
    * Get list of regions (states/provinces) for this country

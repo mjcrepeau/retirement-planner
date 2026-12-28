@@ -14,6 +14,7 @@ import type { CountryCode, CountryConfig } from '../../countries';
 import { inflationFactor } from './realDollars';
 import { RETURN_SCENARIO_LABELS, describeAdjustment } from '../returnScenarios';
 import type { ExportColumn, ExportMeta, ExportRow, ExportTable } from './types';
+import { retirementAccounts } from '../reinvestment';
 
 export type AccumulationTableId = 'summary' | 'balances' | 'contributions';
 export type WithdrawalTableId =
@@ -339,7 +340,7 @@ function streamIncome(stream: IncomeStream, yearData: YearlyWithdrawal): number 
 
 export function buildWithdrawalTable(
   tableId: WithdrawalTableId,
-  accounts: Account[],
+  planAccounts: Account[],
   result: RetirementResult,
   incomeStreams: IncomeStream[],
   meta: ExportMeta
@@ -349,6 +350,8 @@ export function buildWithdrawalTable(
   const factorFor = (age: number) => inflationFactor(age - currentAge, inflationRate);
   const regionalTaxLabel = meta.country === 'CA' ? 'Provincial Tax' : 'State Tax';
   const years = result.yearlyWithdrawals;
+  const accounts = retirementAccounts(planAccounts, result);
+  const hasReinvested = years.some(y => y.reinvestedAmount > 0);
   // An amount is after tax; a withdrawal-rate target is before tax.
   const spendingLabel =
     meta.assumptions.spendingMode === 'amount' ? 'Spending (After Tax)' : 'Target Spending';
@@ -367,6 +370,7 @@ export function buildWithdrawalTable(
         totalTax: yearData.totalTax,
         afterTaxIncome: yearData.afterTaxIncome,
         afterTaxIncomeReal: yearData.afterTaxIncome / factor,
+        ...(hasReinvested ? { reinvested: yearData.reinvestedAmount } : {}),
         shortfall: yearData.spendingShortfall,
         inflationFactor: factor,
       };
@@ -389,6 +393,7 @@ export function buildWithdrawalTable(
         (sum, y) => sum + y.afterTaxIncome / factorFor(y.age),
         0
       ),
+      ...(hasReinvested ? { reinvested: years.reduce((sum, y) => sum + y.reinvestedAmount, 0) } : {}),
       shortfall: years.reduce((sum, y) => sum + y.spendingShortfall, 0),
       inflationFactor: null,
     };
@@ -406,6 +411,9 @@ export function buildWithdrawalTable(
         { key: 'totalTax', label: 'Total Taxes', type: 'currency' },
         { key: 'afterTaxIncome', label: 'After-Tax Income', type: 'currency' },
         { key: 'afterTaxIncomeReal', label: 'After-Tax Income (Real)', type: 'currency' },
+        ...(hasReinvested
+          ? [{ key: 'reinvested', label: 'Reinvested (of After-Tax Income)', type: 'currency' as const }]
+          : []),
         { key: 'shortfall', label: 'Spending Shortfall', type: 'currency' },
         FACTOR_COLUMN,
       ],

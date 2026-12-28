@@ -31,6 +31,7 @@ import { getDefaultWithdrawalAge, getMaxWithdrawalAge } from './withdrawalDefaul
 import { calculateIncomeStreamBenefits } from './incomeStreams';
 import { spendingAtAge, spendsAmount } from './spending';
 import { effectiveRetirementAge } from './projections';
+import { createReinvestmentAccount, findReinvestmentAccount } from './reinvestment';
 
 interface AccountState {
   id: string;
@@ -117,7 +118,7 @@ function getAvailableAccounts(
  * Simulate retirement withdrawals with tax-optimized strategy
  */
 export function calculateWithdrawals(
-  accounts: Account[],
+  planAccounts: Account[],
   planProfile: Profile,
   assumptions: Assumptions,
   accumulationResult: AccumulationResult,
@@ -135,6 +136,12 @@ export function calculateWithdrawals(
   const birthYear = currentYear - profile.currentAge;
   // Tax tables are published for their own year, so they're indexed from it.
   const taxDataYear = countryConfig?.code === 'CA' ? CA_TAX_DATA_YEAR : TAX_DATA_YEAR;
+
+  // The plan's accounts, joined by a generated taxable one if minimum
+  // withdrawals have to be reinvested and the plan has none.
+  let accounts = planAccounts;
+  const planReinvestmentAccount = findReinvestmentAccount(planAccounts);
+  const reinvestmentAccount = planReinvestmentAccount ?? createReinvestmentAccount(countryConfig);
 
   // Initialize account states with final balances from accumulation
   const accountStates: AccountState[] = accounts.map(account => {
@@ -313,11 +320,6 @@ export function calculateWithdrawals(
         : [];
       const totalPenalties = penalties.reduce((sum, p) => sum + p.amount, 0);
 
-      // Apply investment returns to remaining balances
-      states.forEach(acc => {
-        acc.balance *= (1 + assumptions.retirementReturnRate);
-      });
-
       // Calculate taxes using country-specific logic
       // Income streams: per-bucket tax rules
       const pensionTaxable = inflatedStreamByTax.fully_taxable;
@@ -332,55 +334,98 @@ export function calculateWithdrawals(
       // phase-in depends on other income, which wasn't known yet at that
       // point.) US: 0% → 50% → 85% phase-in against frozen thresholds;
       // Canada: CPP/OAS 100%, social_security streams at the 85% treaty rate.
-      const otherIncomeForBenefitTax = withdrawals.traditionalWithdrawal +
-        pensionTaxable + otherIncomeTaxable + capitalGains;
-      const benefitTaxable = countryConfig
-        ? countryConfig.getTaxableGovernmentBenefits(
-            governmentBenefitIncome,
-            inflatedStreamByTax.social_security,
-            otherIncomeForBenefitTax,
-            profile
-          )
-        : (governmentBenefitIncome + inflatedStreamByTax.social_security) * 0.85;
+      const taxYear = (traditionalWithdrawal: number) => {
+        const otherIncomeForBenefitTax = traditionalWithdrawal +
+          pensionTaxable + otherIncomeTaxable + capitalGains;
+        const benefitTaxable = countryConfig
+          ? countryConfig.getTaxableGovernmentBenefits(
+              governmentBenefitIncome,
+              inflatedStreamByTax.social_security,
+              otherIncomeForBenefitTax,
+              profile
+            )
+          : (governmentBenefitIncome + inflatedStreamByTax.social_security) * 0.85;
 
-      const ordinaryIncome = withdrawals.traditionalWithdrawal +
-        benefitTaxable + pensionTaxable + otherIncomeTaxable;
+        const ordinaryIncome = traditionalWithdrawal +
+          benefitTaxable + pensionTaxable + otherIncomeTaxable;
 
-      let federalTax: number;
-      let stateTax: number;
-      let yearTaxableIncome: number;
+        let federalTax: number;
+        let stateTax: number;
+        let yearTaxableIncome: number;
 
-      if (countryConfig) {
-        // Use the country's consolidated tax calculation, which handles
-        // capital gains stacking, inclusion rates, and regional tax rules.
-        // Brackets/deductions are indexed from their tables' year.
-        const taxes = countryConfig.calculateYearlyTaxes(
-          ordinaryIncome,
-          capitalGains,
-          profile,
-          taxIndex,
-          benefitTaxable
-        );
-        federalTax = taxes.federalTax;
-        stateTax = taxes.regionalTax;
-        yearTaxableIncome = taxes.taxableIncome;
-      } else {
-        // Fallback to US logic
-        federalTax = calculateTotalFederalTax(
-          ordinaryIncome,
-          capitalGains,
-          profile.filingStatus || 'single',
-          taxIndex
-        );
-        // Most states don't tax Social Security.
-        stateTax = calculateStateTax(
-          ordinaryIncome - benefitTaxable + capitalGains -
-            getStandardDeduction(profile.filingStatus || 'single') * taxIndex,
-          profile.stateTaxRate || 0
-        );
-        yearTaxableIncome = ordinaryIncome + capitalGains;
-      }
+        if (countryConfig) {
+          // Use the country's consolidated tax calculation, which handles
+          // capital gains stacking, inclusion rates, and regional tax rules.
+          // Brackets/deductions are indexed from their tables' year.
+          const taxes = countryConfig.calculateYearlyTaxes(
+            ordinaryIncome,
+            capitalGains,
+            profile,
+            taxIndex,
+            benefitTaxable,
+            {
+              age,
+              year,
+              // Registered withdrawals from 65 are taken as RRIF income, which
+              // counts as pension income (an RRSP can be moved to a RRIF at
+              // any age). US Social Security paid to a Canadian counts too,
+              // at its taxable share; CPP and OAS don't.
+              pensionIncome: traditionalWithdrawal + pensionTaxable +
+                inflatedStreamByTax.social_security * 0.85,
+            }
+          );
+          federalTax = taxes.federalTax;
+          stateTax = taxes.regionalTax;
+          yearTaxableIncome = taxes.taxableIncome;
+        } else {
+          // Fallback to US logic (without the 65+ deductions)
+          federalTax = calculateTotalFederalTax(
+            ordinaryIncome,
+            capitalGains,
+            profile.filingStatus || 'single',
+            taxIndex
+          );
+          // Most states don't tax Social Security.
+          stateTax = calculateStateTax(
+            ordinaryIncome - benefitTaxable + capitalGains -
+              getStandardDeduction(profile.filingStatus || 'single') * taxIndex,
+            profile.stateTaxRate || 0
+          );
+          yearTaxableIncome = ordinaryIncome + capitalGains;
+        }
+        return { federalTax, stateTax, yearTaxableIncome };
+      };
+      const { federalTax, stateTax, yearTaxableIncome } = taxYear(withdrawals.traditionalWithdrawal);
       const totalTax = federalTax + stateTax + totalPenalties;
+
+      // The part of the minimum withdrawals beyond the year's need goes into
+      // a taxable account. In the amount mode the need already includes the
+      // whole tax bill. A withdrawal-rate target is before tax, so the tax
+      // the excess itself caused comes out of the excess, not out of
+      // spending. (Never less than none: Quebec's retirement income credit
+      // can make a little more pension income lower the tax.)
+      let reinvestedAmount = withdrawals.excessMinimum;
+      if (reinvestedAmount > 0 && !spendingIsAfterTax) {
+        const without = taxYear(withdrawals.traditionalWithdrawal - reinvestedAmount);
+        const taxOnExcess = Math.max(0, federalTax + stateTax - without.federalTax - without.stateTax);
+        reinvestedAmount = Math.max(0, reinvestedAmount - taxOnExcess);
+      }
+      if (reinvestedAmount > 0) {
+        let target = states.find(acc => acc.id === reinvestmentAccount.id);
+        if (!target) {
+          target = { id: reinvestmentAccount.id, type: reinvestmentAccount.type, balance: 0, costBasis: 0 };
+          states.push(target);
+          withdrawals.byAccount[target.id] = 0;
+        }
+        target.balance += reinvestedAmount;
+        target.costBasis += reinvestedAmount; // Already taxed
+        depletionAges[target.id] = null; // Holds money again
+      }
+
+      // Apply investment returns to remaining balances
+      states.forEach(acc => {
+        acc.balance *= (1 + assumptions.retirementReturnRate);
+      });
 
       return {
         spendingNeed,
@@ -393,6 +438,7 @@ export function calculateWithdrawals(
         stateTax,
         totalTax,
         yearTaxableIncome,
+        reinvestedAmount,
       };
     };
 
@@ -432,7 +478,8 @@ export function calculateWithdrawals(
     }
 
     // Commit the chosen trial.
-    trial.states.forEach((state, index) => Object.assign(accountStates[index], state));
+    if (trial.states.length > accountStates.length) accounts = [...planAccounts, reinvestmentAccount];
+    accountStates.splice(0, accountStates.length, ...trial.states);
     Object.assign(accountDepletionAges, trial.depletionAges);
     const {
       withdrawals,
@@ -442,6 +489,7 @@ export function calculateWithdrawals(
       stateTax,
       totalTax,
       yearTaxableIncome,
+      reinvestedAmount,
     } = trial;
     lifetimeTaxesPaid += totalTax;
 
@@ -479,6 +527,7 @@ export function calculateWithdrawals(
       afterTaxIncome,
       targetSpending,
       rmdAmount,
+      reinvestedAmount,
       totalRemainingBalance: accountStates.reduce((sum, acc) => sum + acc.balance, 0),
       earlyWithdrawalPenalties: penalties,
       totalPenalties,
@@ -517,6 +566,7 @@ export function calculateWithdrawals(
     sustainableMonthlyWithdrawal,
     sustainableAnnualWithdrawal,
     accountDepletionAges,
+    ...(accounts !== planAccounts ? { reinvestmentAccount } : {}),
   };
 }
 
@@ -530,6 +580,7 @@ interface WithdrawalResult {
   byAccount: Record<string, number>;
   accountWithdrawals: AccountWithdrawal[];  // NEW: for penalty calculation
   shortfall: number; // Unmet spending need after every withdrawal source is exhausted
+  excessMinimum: number; // Part of the RMDs/RRIF minimums beyond the year's need
 }
 
 /**
@@ -563,6 +614,7 @@ function performTaxOptimizedWithdrawal(
     byAccount: {},
     accountWithdrawals: [],  // NEW
     shortfall: 0,
+    excessMinimum: 0,
   };
 
   accountStates.forEach(acc => {
@@ -610,6 +662,7 @@ function performTaxOptimizedWithdrawal(
   );
 
   // Step 1: Take RMDs from traditional accounts (required)
+  const needBeforeMinimum = remainingNeed;
   let rmdRemaining = rmdAmount;
   for (const acc of traditionalAccounts) {
     if (rmdRemaining <= 0) break;
@@ -627,13 +680,15 @@ function performTaxOptimizedWithdrawal(
     }
   }
 
+  result.excessMinimum = Math.max(0, result.traditionalWithdrawal - needBeforeMinimum);
+
   // Step 2: Fill up to the low tax bracket with additional traditional withdrawals
   // (country-specific target balances tax efficiency against future tax torpedo risk)
   // The fill target is defined in TAX_DATA_YEAR dollars, so index it like
   // the brackets it fills.
   const filingStatus = profile.filingStatus || 'single';
   const baseFillTarget = countryConfig
-    ? countryConfig.getLowBracketFillTarget(filingStatus, profile)
+    ? countryConfig.getLowBracketFillTarget(filingStatus, profile, age)
     : getUSLowBracketFillTarget(filingStatus);
   const targetOrdinaryIncome = baseFillTarget * taxIndex;
   const currentOrdinaryIncome = result.traditionalWithdrawal +
