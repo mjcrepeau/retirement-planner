@@ -23,8 +23,8 @@ export function LiveValue<T>({ state, children }: { state: SettlingState<T>; chi
 
 /**
  * The results of one tab (`shown`, the settled tab). While the live tab
- * differs, a newly tapped tab is waiting for the lens to come to rest, and the
- * results on show dim (`.tab-panel[data-pending]`).
+ * differs, a newly tapped tab is waiting for the underline to come to rest,
+ * and the results on show dim (`.tab-panel[data-pending]`).
  */
 export function TabPanelFrame<T>({
   state,

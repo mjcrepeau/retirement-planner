@@ -13,14 +13,14 @@ interface SegmentedControlProps<T extends string> {
 }
 
 /**
- * Tab strip with a glass lens that slides to the selected option.
+ * Tab strip with an underline that slides to the selected option.
  *
- * The lens is placed from the selected button's measured offset, so it
+ * The underline is placed from the selected label's measured offset, so it
  * follows label width changes (font load, resize) without hard-coded sizes.
  * It slides only between selections, not on its first placement (so it
  * doesn't sweep in from the left edge on mount) or when the strip resizes.
  * Its two edges move independently, so arriving at the first or last option
- * it squashes against the end of the track rather than overshooting past it.
+ * it squashes against the end of the strip rather than overshooting past it.
  * slideLens runs the travel on the compositor, so it stays smooth while the
  * page is busy rendering the selection.
  */
@@ -34,8 +34,9 @@ export function SegmentedControl<T extends string>({
 }: SegmentedControlProps<T>) {
   const containerRef = useRef<HTMLDivElement>(null);
   const buttonRefs = useRef(new Map<T, HTMLButtonElement>());
-  const lensRef = useRef<HTMLSpanElement>(null);
-  // The option the lens was last placed on; null until its first placement.
+  const labelRefs = useRef(new Map<T, HTMLSpanElement>());
+  const underlineRef = useRef<HTMLSpanElement>(null);
+  // The option the underline was last placed on; null until its first placement.
   const placedFor = useRef<T | null>(null);
   // Touch selects on finger-up: iOS drops the click for taps made while the
   // page is still changing, as it is for a while after a results tab opens.
@@ -46,14 +47,15 @@ export function SegmentedControl<T extends string>({
 
   const place = useCallback(
     (slide: boolean) => {
-      const button = buttonRefs.current.get(value);
-      const lens = lensRef.current;
-      if (!button || !lens) return;
-      const to = { left: button.offsetLeft, width: button.offsetWidth };
-      const from = slide && placedFor.current !== null ? currentLensSpan(lens) : null;
-      slideLens(lens, from, to, { left: index === 0, right: index === count - 1 });
+      const text = labelRefs.current.get(value);
+      const underline = underlineRef.current;
+      if (!text || !underline) return;
+      // Measured from the strip, the label's nearest positioned ancestor.
+      const to = { left: text.offsetLeft, width: text.offsetWidth };
+      const from = slide && placedFor.current !== null ? currentLensSpan(underline) : null;
+      slideLens(underline, from, to, { left: index === 0, right: index === count - 1 });
       placedFor.current = value;
-      lens.setAttribute('data-placed', '');
+      underline.setAttribute('data-placed', '');
     },
     [value, index, count]
   );
@@ -66,7 +68,7 @@ export function SegmentedControl<T extends string>({
   // Re-place, without a slide, when the strip resizes or the web font swaps
   // in. Set up once, reading the latest `place`: a ResizeObserver reports as
   // soon as it starts observing, so one re-created per selection snapped the
-  // lens into place and cancelled its slide.
+  // underline into place and cancelled its slide.
   const placeRef = useRef(place);
   useLayoutEffect(() => {
     placeRef.current = place;
@@ -103,7 +105,7 @@ export function SegmentedControl<T extends string>({
       onKeyDown={handleKeyDown}
       className={`seg ${size === 'sm' ? 'seg-sm' : ''} w-max ${className}`}
     >
-      <span ref={lensRef} aria-hidden="true" className="seg-lens" />
+      <span ref={underlineRef} aria-hidden="true" className="seg-underline" />
       {options.map(option => {
         const selected = option.id === value;
         return (
@@ -120,7 +122,14 @@ export function SegmentedControl<T extends string>({
             {...tap(option.id, () => onChange(option.id))}
             className="seg-option"
           >
-            {option.label}
+            <span
+              ref={el => {
+                if (el) labelRefs.current.set(option.id, el);
+                else labelRefs.current.delete(option.id);
+              }}
+            >
+              {option.label}
+            </span>
           </button>
         );
       })}
