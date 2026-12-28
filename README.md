@@ -221,7 +221,7 @@ src/
 │   ├── IncomeStreamForm.tsx      # Form for adding/editing an income stream
 │   ├── IncomeStreamList.tsx      # List of income streams
 │   ├── Layout.tsx                # Toolbar, page and footer
-│   ├── lens.ts                   # Motion for the sliding glass lenses
+│   ├── lens.ts                   # Motion for the sliding tab underline and key-figure lens
 │   ├── MethodologyPanel.tsx      # Formulas, tables and limitations reference
 │   ├── Modal.tsx                 # Dialog over a dimmed scrim
 │   ├── NumberInput.tsx           # Number field with grouped thousands and k/m/b input
@@ -229,7 +229,7 @@ src/
 │   ├── PrintReport.tsx           # Printable full report
 │   ├── ProfileForm.tsx           # Personal profile form
 │   ├── RetirementTimeline.tsx    # Milestones from today to the end of the plan
-│   ├── SegmentedControl.tsx      # Tab strip with a sliding glass lens
+│   ├── SegmentedControl.tsx      # Tab strip with a sliding underline
 │   ├── SettlingControls.tsx      # Tab strip, live text and results frame for settling choices
 │   ├── SidebarSection.tsx        # Inputs-panel accordion section
 │   ├── SummaryCards.tsx          # Headline figure + key figures table

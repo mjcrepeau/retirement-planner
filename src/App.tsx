@@ -217,9 +217,9 @@ function AppContent() {
 
   // UI state (not persisted)
   // The results tab: the strip shows the live choice at once, and App renders
-  // only the settled one, once the strip's lens has slid into place (see
+  // only the settled one, once the strip's underline has slid into place (see
   // settlingState). A results tab is heavy to build (charts, tables): built
-  // mid-slide it froze the lens, and so did re-rendering App on every tap.
+  // mid-slide it froze the underline, and so did re-rendering App on every tap.
   const [tabState] = useState(() => createSettlingState<TabType>('summary', LENS_REST_MS));
   const visibleTab = useSettledValue(tabState);
   const [expandedSection, setExpandedSection] = useState<string | null>(() =>
@@ -492,7 +492,7 @@ function AppContent() {
 
   // The results of the tab on show, memoized on what they display, so that a
   // tap on the tab strip (which re-renders App) doesn't also re-render every
-  // chart on the page while the lens is sliding: that froze the lens when
+  // chart on the page while the underline is sliding: that froze it when
   // taps came quickly. They rebuild only when visibleTab or the results change.
   // Already retired: the balances are today's, with no years of growth to chart.
   const alreadyRetired = profile.retirementAge <= profile.currentAge;
@@ -824,7 +824,8 @@ function AppContent() {
                   label="Investment return scenario"
                   size="sm"
                 />
-                <span className="text-caption text-ink-2" aria-live="polite">
+                {/* Set apart, so it doesn't read as another option. */}
+                <span className="text-caption text-ink-2 sm:ml-4" aria-live="polite">
                   <LiveValue state={scenarioState}>
                     {scenario => describeAdjustment(returnAdjustment(assumptions, scenario))}
                   </LiveValue>
@@ -832,7 +833,7 @@ function AppContent() {
               </div>
 
               {/* Keyed by tab, so a new tab mounts with the rise-in. While a
-                  newly tapped tab waits for the lens (see visibleTab), the
+                  newly tapped tab waits for the underline (see visibleTab), the
                   old one dims, so the change reads as one motion instead of
                   the old tab sitting still and then popping. */}
               <TabPanelFrame key={visibleTab} state={tabState} shown={visibleTab}>

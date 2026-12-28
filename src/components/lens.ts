@@ -1,9 +1,10 @@
 /**
- * Motion for the sliding glass lenses (SegmentedControl, the key-figures
- * table). Each edge of a lens is transitioned on its own. An edge travelling
- * through open space springs: it overshoots a little and settles back. An edge
- * arriving at the outer wall of its track settles without overshoot, so the
- * lens squashes against the wall instead of sailing past it.
+ * Motion for the sliding selection marks: SegmentedControl's underline and the
+ * key-figures table's glass lens, both called a lens here. Each edge of a lens
+ * is transitioned on its own. An edge travelling through open space springs:
+ * it overshoots a little and settles back. An edge arriving at the outer wall
+ * of its track settles without overshoot, so the lens squashes against the
+ * wall instead of sailing past it.
  */
 const SPRING_POINTS = [0.3, 1.35, 0.5, 1] as const;
 const LENS_SPRING = `cubic-bezier(${SPRING_POINTS.join(', ')})`;
