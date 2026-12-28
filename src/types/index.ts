@@ -224,11 +224,18 @@ export interface Assumptions {
   // return is in the return scenarios, as positive decimals. Default 0.02.
   conservativeReturnSpread?: number;
   optimisticReturnSpread?: number;
+  // Risk modeling: how much returns vary from year to year (default medium),
+  // and the yearly spending it tests (today's dollars, after tax) when
+  // spending is a % of the portfolio; unset means what the plan spends.
+  marketSwings?: MarketSwings;
+  riskSpending?: number;
   // Set only on the adjusted copy the results are computed from (see
   // applyReturnScenario), so exports can say which scenario they show.
   // Never stored.
   appliedReturnScenario?: AppliedReturnScenario;
 }
+
+export type MarketSwings = 'low' | 'medium' | 'high';
 
 export type ReturnScenario = 'conservative' | 'expected' | 'optimistic';
 

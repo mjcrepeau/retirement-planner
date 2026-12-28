@@ -123,7 +123,11 @@ export function calculateWithdrawals(
   assumptions: Assumptions,
   accumulationResult: AccumulationResult,
   countryConfig?: CountryConfig,
-  incomeStreams?: IncomeStream[]
+  incomeStreams?: IncomeStream[],
+  /** Risk modeling: multiplies the growth of the year i years from now (see calculateAccumulation). */
+  growthFactors?: readonly number[],
+  /** Risk modeling: end with the year that runs out, when only portfolioDepletionAge is wanted. */
+  stopWhenShort = false
 ): RetirementResult {
   // An already-retired plan (retirement age in the past) starts drawing
   // today; everything below, account start-age defaults included, uses it.
@@ -424,7 +428,7 @@ export function calculateWithdrawals(
 
       // Apply investment returns to remaining balances
       states.forEach(acc => {
-        acc.balance *= (1 + assumptions.retirementReturnRate);
+        acc.balance *= (1 + assumptions.retirementReturnRate) * (growthFactors?.[yearsFromNow] ?? 1);
       });
 
       return {
@@ -499,6 +503,7 @@ export function calculateWithdrawals(
     const shortfall = withdrawals.shortfall > SHORTFALL_TOLERANCE ? withdrawals.shortfall : 0;
     if (shortfall > 0 && portfolioDepletionAge === null) {
       portfolioDepletionAge = age;
+      if (stopWhenShort) break;
     }
 
     const grossWithdrawal = withdrawals.total;

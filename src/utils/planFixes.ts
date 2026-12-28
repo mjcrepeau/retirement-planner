@@ -161,7 +161,7 @@ function largestWorking(low: number, high: number, works: (n: number) => boolean
 }
 
 /** The latest retirement age that leaves a year of retirement. */
-const latestRetirementAge = (lifeExpectancy: number) => Math.min(MAX_RETIREMENT_AGE, lifeExpectancy - 1);
+export const latestRetirementAge = (lifeExpectancy: number) => Math.min(MAX_RETIREMENT_AGE, lifeExpectancy - 1);
 
 function findRetirementAge(plan: PlanInputs, lasts: boolean): PlanFix {
   const { currentAge, retirementAge, lifeExpectancy } = plan.profile;

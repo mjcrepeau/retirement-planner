@@ -42,6 +42,8 @@ import {
 } from '../utils/planFixes';
 import { describePlanFixes } from '../utils/planFixText';
 import { resolvePlanInputs } from '../utils/planInputs';
+import { depletionAges, marketHistories, simulateAges, simulatePlan, toRiskPlan, type RiskPlan } from '../utils/riskModel';
+import { describeRiskAges } from '../utils/riskText';
 import { acceptsEmployerContributions } from '../utils/employerContributions';
 import { spendsAmount } from '../utils/spending';
 import { SHORTFALL_TOLERANCE, pinCurrentYear } from '../utils/constants';
@@ -54,6 +56,9 @@ const PLAN_COUNT = Number(process.env.INVARIANT_PLANS ?? 400);
 // The portfolio-needed search reruns the engine ~30 times; every n-th
 // amount-mode plan gets it.
 const REQUIRED_PORTFOLIO_EVERY = 1;
+// Volatile, so the checks see crashes and booms.
+const RISK_HISTORIES = marketHistories(0.18, 3);
+let riskChecked = 0;
 
 // ---------------------------------------------------------------------------
 // Seeded PRNG (mulberry32)
@@ -259,6 +264,8 @@ interface Run {
   accumulation: AccumulationResult;
   retirement: RetirementResult;
   config: CountryConfig;
+  /** Risk modeling: what each year's growth is multiplied by. */
+  growthFactors?: readonly number[];
 }
 
 function runPlan(plan: Plan): Run {
@@ -373,7 +380,7 @@ function checkAccumulation(plan: Plan, run: Run): void {
       }
       const next = rows[i + 1];
       if (next) {
-        const expected = row.balances[id] * (1 + account.returnRate) +
+        const expected = row.balances[id] * (1 + account.returnRate) * (run.growthFactors?.[i] ?? 1) +
           row.contributions[id] + row.employerContributions[id];
         check(close(next.balances[id], expected),
           () => `accumulation ${id} age ${next.age}: ${next.balances[id]} ≠ ${expected}`);
@@ -405,7 +412,8 @@ function checkRetirement(
   }
   const start = effectiveRetirementAge(profile);
   const expectedRows = profile.lifeExpectancy - start + 1;
-  const rr = shownAssumptions.retirementReturnRate;
+  const growthAt = (age: number) =>
+    (1 + shownAssumptions.retirementReturnRate) * (run.growthFactors?.[age - profile.currentAge] ?? 1);
 
   check(rows.length === expectedRows, () => `${label}: ${rows.length} rows, expected ${expectedRows}`);
   check(rows[0]?.age === start, () => `${label}: first row age ${rows[0]?.age}, expected ${start}`);
@@ -441,8 +449,8 @@ function checkRetirement(
       check(w >= 0, () => `${at}: ${id} withdrawal ${w} < 0`);
       check(w <= before + 1e-6 * Math.max(1, before), () => `${at}: ${id} withdrew ${w} from ${before}`);
       check(after >= 0, () => `${at}: ${id} balance ${after} < 0`);
-      check(close(after, (before - w + deposit) * (1 + rr)),
-        () => `${at}: ${id} end ${after} ≠ (${before} − ${w} + ${deposit}) × ${1 + rr}`);
+      check(close(after, (before - w + deposit) * growthAt(row.age)),
+        () => `${at}: ${id} end ${after} ≠ (${before} − ${w} + ${deposit}) × ${growthAt(row.age)}`);
     }
     previous = row.remainingBalances;
 
@@ -579,7 +587,48 @@ function checkPlanFixes(plan: Plan, run: Run): void {
   }
 }
 
-function checkPlan(plan: Plan): void {
+/**
+ * The plan with returns that vary from year to year must still add up, and
+ * the risk simulations must agree with it and with the results.
+ */
+async function checkRisk(plan: Plan, run: Run): Promise<void> {
+  const inputs: PlanInputs = { ...plan, country: plan.profile.country, countryConfig: run.config };
+  const risk = toRiskPlan(inputs);
+  if (!risk) return;
+  riskChecked++;
+  const tested: Plan = { ...plan, assumptions: risk.assumptions };
+  const { shownAccounts, shownAssumptions } = runPlan(tested);
+  for (const growthFactors of RISK_HISTORIES) {
+    const accumulation = calculateAccumulation(shownAccounts, plan.profile, run.config, growthFactors);
+    const retirement = calculateWithdrawals(
+      shownAccounts, plan.profile, shownAssumptions, accumulation, run.config, plan.incomeStreams, growthFactors
+    );
+    const bad: string[] = [];
+    nonFinitePaths(accumulation, 'varied accumulation', bad);
+    nonFinitePaths(retirement, 'varied retirement', bad);
+    check(bad.length === 0, () => `non-finite numbers: ${bad.slice(0, 5).join(', ')}`);
+    const varied: Run = { ...run, shownAccounts, shownAssumptions, accumulation, retirement, growthFactors };
+    checkAccumulation(tested, varied);
+    checkRetirement(tested, varied, retirement, 'varied retirement');
+    const [ranOut] = depletionAges(risk, [growthFactors]);
+    check(ranOut === retirement.portfolioDepletionAge, () => `simulated to ${ranOut}, runs to ${retirement.portfolioDepletionAge}`);
+  }
+
+  const { profile } = plan;
+  const simulate = async (tested: RiskPlan) => depletionAges(tested, RISK_HISTORIES);
+  const { chance, survival, ages: retiredAges } = await simulatePlan(risk, simulate);
+  const ages = retiredAges ?? (await simulateAges(risk, chance, simulate));
+  check([chance, ...survival.map(s => s.chance), ...ages.map(a => a.chance)].every(c => c >= 0 && c <= 1),
+    () => 'a chance is outside 0 to 1');
+  if (ages.length === 0) return;
+  check(ages.every((a, i) => a.age === ages[0].age + i && a.age >= profile.currentAge && a.age < profile.lifeExpectancy),
+    () => `ages tested: ${ages.map(a => a.age).join(', ')}`);
+  const { rows, unreached } = describeRiskAges(ages, profile);
+  check(rows.length > 0 || !!unreached, () => 'the retirement ages say nothing');
+  check(!/NaN|undefined|null|Infinity/.test(JSON.stringify({ rows, unreached: unreached ?? '' })), () => 'odd risk wording');
+}
+
+async function checkPlan(plan: Plan): Promise<void> {
   failures = [];
   let run: Run | null = null;
   try {
@@ -600,6 +649,7 @@ function checkPlan(plan: Plan): void {
       checkRequiredPortfolio(plan, run);
     }
     checkPlanFixes(plan, run);
+    await checkRisk(plan, run);
   } catch (error) {
     failures.push(`threw: ${error instanceof Error ? error.stack : String(error)}`);
   }
@@ -625,7 +675,7 @@ function checkPlan(plan: Plan): void {
 
 const started = Date.now();
 console.log(`Randomized engine invariants: ${PLAN_COUNT} plans, seed ${SEED}`);
-for (let i = 0; i < PLAN_COUNT; i++) checkPlan(generatePlan(i));
+for (let i = 0; i < PLAN_COUNT; i++) await checkPlan(generatePlan(i));
 const seconds = ((Date.now() - started) / 1000).toFixed(1);
 
 console.log('\n' + '='.repeat(60));
@@ -633,7 +683,7 @@ console.log('INVARIANTS SUMMARY');
 console.log('='.repeat(60));
 console.log(`  ✓ Plans passed: ${passedPlans}`);
 console.log(`  ✗ Plans failed: ${failedPlans}`);
-console.log(`  Checks: ${checks} (portfolio needed checked on ${requiredPortfolioChecked} plans; plan fixes on ${fixesChecked}; ${reinvestedRows} rows with reinvested minimums), ${seconds}s, seed ${SEED}`);
+console.log(`  Checks: ${checks} (portfolio needed checked on ${requiredPortfolioChecked} plans; plan fixes on ${fixesChecked}; risk on ${riskChecked}; ${reinvestedRows} rows with reinvested minimums), ${seconds}s, seed ${SEED}`);
 console.log('='.repeat(60) + '\n');
 
 if (failedPlans > 0) process.exit(1);

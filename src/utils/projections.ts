@@ -61,12 +61,15 @@ export function employeeContributionForYear(
 }
 
 /**
- * Project account growth during accumulation phase
+ * Project account growth during accumulation phase. `growthFactors` (risk
+ * modeling) multiplies every balance's growth in the year i years from now
+ * by its i-th entry; without it returns are the same every year.
  */
 export function calculateAccumulation(
   accounts: Account[],
   profile: Profile,
-  countryConfig: CountryConfig
+  countryConfig: CountryConfig,
+  growthFactors?: readonly number[]
 ): AccumulationResult {
   const yearsToRetirement = effectiveRetirementAge(profile) - profile.currentAge;
   const currentYear = currentCalendarYear();
@@ -129,7 +132,7 @@ export function calculateAccumulation(
     // The year's return on the starting balance, then its contributions.
     accounts.forEach(account => {
       const added = contributions[account.id] + employerContributions[account.id];
-      balances[account.id] = balances[account.id] * (1 + account.returnRate) + added;
+      balances[account.id] = balances[account.id] * (1 + account.returnRate) * (growthFactors?.[i] ?? 1) + added;
       // Contributions to taxable accounts are after-tax money: add to basis
       if (account.id in costBasis) {
         costBasis[account.id] += added;
