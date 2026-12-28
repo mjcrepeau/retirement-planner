@@ -39,7 +39,9 @@ import { DataTableWithdrawal } from './components/DataTableWithdrawal';
 import { PrintReport } from './components/PrintReport';
 import { SidebarSection } from './components/SidebarSection';
 import { revealTop } from './utils/pageScroll';
+import { localDateStamp } from './utils/format';
 import { UndoToast, type UndoNotice } from './components/UndoToast';
+import { AgesCallout } from './components/AgesCallout';
 import { Figure } from './components/Figure';
 import { Modal } from './components/Modal';
 import { useRetained } from './hooks/useRetained';
@@ -104,6 +106,12 @@ function writePlanAndReload(entries: Record<string, string>): boolean {
   }
   window.location.reload();
   return true;
+}
+
+/** The day a plan file was saved, in the reader's time zone. */
+function savedDate(exportedAt: string): string {
+  const date = new Date(exportedAt);
+  return Number.isNaN(date.getTime()) ? exportedAt.slice(0, 10) : localDateStamp(date);
 }
 
 /** The list with a deleted item put back where it was. */
@@ -473,6 +481,9 @@ function AppContent() {
   // tap on the tab strip (which re-renders App) doesn't also re-render every
   // chart on the page while the lens is sliding: that froze the lens when
   // taps came quickly. They rebuild only when visibleTab or the results change.
+  // Already retired: the balances are today's, with no years of growth to chart.
+  const alreadyRetired = profile.retirementAge <= profile.currentAge;
+  const compositionTitle = alreadyRetired ? 'Portfolio composition today' : 'Portfolio composition at retirement';
   const tabContent = useMemo(
     () => (
       <>
@@ -489,8 +500,12 @@ function AppContent() {
             />
 
             <Figure
-              title="Portfolio composition at retirement"
-              caption={`Balances at age ${Math.max(profile.retirementAge, profile.currentAge)} by tax treatment and by account, in the future dollars of that year.`}
+              title={compositionTitle}
+              caption={
+                alreadyRetired
+                  ? 'Balances today by tax treatment and by account.'
+                  : `Balances at age ${profile.retirementAge} by tax treatment and by account, in the future dollars of that year.`
+              }
             >
               <ChartComposition accounts={shown.accounts} result={accumulation} />
             </Figure>
@@ -499,27 +514,43 @@ function AppContent() {
 
         {visibleTab === 'accumulation' && (
           <>
-            <Figure
-              title="Account growth"
-              caption={`Projected balance of each account from age ${profile.currentAge} to ${Math.max(profile.retirementAge, profile.currentAge)}, in the future dollars of each year.`}
-            >
-              <ChartAccumulation accounts={shown.accounts} result={accumulation} />
-            </Figure>
+            {alreadyRetired ? (
+              <Figure title="Account growth">
+                <p className="text-body text-ink-2 max-w-[64ch]">
+                  This plan is already retired (age {profile.currentAge}, retirement age {profile.retirementAge}), so
+                  there are no working years left to project. The Retirement tab shows how the portfolio is spent
+                  from here.
+                </p>
+              </Figure>
+            ) : (
+              <>
+                <Figure
+                  title="Account growth"
+                  caption={`Projected balance of each account from age ${profile.currentAge} to ${profile.retirementAge}, in the future dollars of each year.`}
+                >
+                  <ChartAccumulation accounts={shown.accounts} result={accumulation} />
+                </Figure>
 
-            <DataTableAccumulation
-              accounts={shown.accounts}
-              result={accumulation}
-              profile={profile}
-              assumptions={shown.assumptions}
-            />
+                <DataTableAccumulation
+                  accounts={shown.accounts}
+                  result={accumulation}
+                  profile={profile}
+                  assumptions={shown.assumptions}
+                />
+              </>
+            )}
 
-            <Figure title="Portfolio composition at retirement">
+            <Figure title={compositionTitle}>
               <ChartComposition accounts={shown.accounts} result={accumulation} />
             </Figure>
           </>
         )}
 
-        {visibleTab === 'retirement' && (
+        {visibleTab === 'retirement' && retirement.yearlyWithdrawals.length === 0 && (
+          <AgesCallout profile={profile} />
+        )}
+
+        {visibleTab === 'retirement' && retirement.yearlyWithdrawals.length > 0 && (
           <>
             <Figure
               title="Portfolio drawdown"
@@ -557,7 +588,7 @@ function AppContent() {
         )}
       </>
     ),
-    [visibleTab, shown, profile, incomeStreams, accumulation, retirement, requiredPortfolio]
+    [visibleTab, shown, profile, alreadyRetired, compositionTitle, incomeStreams, accumulation, retirement, requiredPortfolio]
   );
 
   return (
@@ -618,7 +649,7 @@ function AppContent() {
             {shownImport.exportedAt && (
               <div className="flex justify-between gap-4">
                 <dt>Saved</dt>
-                <dd className="text-ink num">{shownImport.exportedAt.slice(0, 10)}</dd>
+                <dd className="text-ink num">{savedDate(shownImport.exportedAt)}</dd>
               </div>
             )}
           </dl>

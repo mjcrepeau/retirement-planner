@@ -256,7 +256,7 @@ export function PrintReport({
         </div>
         <div className="print-block mt-6">
           <h3 className="text-lg font-semibold tracking-tight text-gray-900 mb-2">
-            Portfolio composition at retirement
+            {retireAge > profile.currentAge ? 'Portfolio composition at retirement' : 'Portfolio composition today'}
           </h3>
           <ChartComposition accounts={accounts} result={accumulation} animate={false} />
         </div>
@@ -269,7 +269,10 @@ export function PrintReport({
               ? `Account growth (age ${profile.currentAge} to ${retireAge})`
               : `Account balances today (age ${profile.currentAge})`}
           </h3>
-          <ChartAccumulation accounts={accounts} result={accumulation} animate={false} />
+          {/* Already retired: a single year, which the table below gives. */}
+          {retireAge > profile.currentAge && (
+            <ChartAccumulation accounts={accounts} result={accumulation} animate={false} />
+          )}
         </div>
         <PrintTable table={buildAccumulationTable('summary', accounts, accumulation, meta)} />
       </Section>
