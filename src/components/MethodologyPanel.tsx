@@ -548,6 +548,14 @@ export function MethodologyPanel({ profile, assumptions }: MethodologyPanelProps
               mix of accounts, that covers every year to life expectancy. It is found by rerunning the retirement
               simulation at larger and smaller portfolios.
             </p>
+            <p className="mt-2.5">
+              The summary also works out what would make a plan last or, if it already does, how much room it has.
+              It reruns the whole plan with one input changed and the rest as entered: the retirement age, year by
+              year; the extra savings a month, in $10 steps, rising with inflation in a{' '}
+              {isCanada ? 'non-registered' : 'taxable'} account; and the spending, in $100 steps with later changes
+              scaled to match. A percentage of the portfolio is searched in steps of 0.1%, up to 10%. Extra savings
+              are not solved for then, since a bigger portfolio also spends more.
+            </p>
           </Subsection>
         </div>
       </Section>
@@ -1048,6 +1056,10 @@ export function MethodologyPanel({ profile, assumptions }: MethodologyPanelProps
                 With spending set as a % of the portfolio, the amount is your total spending before tax: income
                 counts toward it and taxes are paid out of it, so what you have to spend after tax is lower. Set
                 spending as an amount to have withdrawals cover the tax.
+              </li>
+              <li>
+                What would make a plan last is solved with {isCanada ? 'CPP, OAS' : 'Social Security'} and other income
+                as entered. Retiring at another age could change those amounts, so update them if you change it.
               </li>
               {isCanada ? (
                 <>

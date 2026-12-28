@@ -34,6 +34,7 @@ import {
   spendingStepErrors,
 } from '../utils/spending';
 import { calculateRequiredPortfolio } from '../utils/requiredPortfolio';
+import { calculatePlanFixes, type PlanInputs } from '../utils/planFixes';
 import { calculateRetirementPhase } from '../hooks/useRetirementCalc';
 import { applyReturnScenario, returnAdjustment } from '../utils/returnScenarios';
 import { employerSubAccountId, withEmployerSubAccounts } from '../utils/employerSubAccounts';
@@ -3553,6 +3554,79 @@ function testRequiredPortfolioBounds(): void {
   );
 }
 
+function testPlanFixes(): void {
+  section('WHAT WOULD MAKE A PLAN LAST');
+
+  // No return, inflation or tax, so each answer is plain arithmetic. $500,000
+  // plus $10,000 a year from 60 is $550,000 at 65, and 65 to 90 is 26 years.
+  const roth: Account = {
+    id: 'roth', name: 'Roth IRA', type: 'roth_ira', balance: 500000,
+    annualContribution: 10000, contributionGrowthRate: 0, returnRate: 0,
+  };
+  const profile: Profile = {
+    country: 'US', region: 'CA', currentAge: 60, retirementAge: 65, lifeExpectancy: 90,
+    filingStatus: 'single', stateTaxRate: 0,
+  };
+  const plan = (assumptions: Partial<Assumptions>, changes: Partial<PlanInputs> = {}): PlanInputs => ({
+    accounts: [roth], profile, incomeStreams: [], country: 'US', countryConfig: usConfig, scenario: 'expected',
+    assumptions: {
+      inflationRate: 0, safeWithdrawalRate: 0.04, retirementReturnRate: 0, spendingMode: 'amount', ...assumptions,
+    },
+    ...changes,
+  });
+
+  const short = calculatePlanFixes(plan({ annualSpending: 25000 }));
+  assert(short?.lasts === false, '$25,000 a year from $550,000 is short');
+  // $580,000 at 68 covers 23 years ($575,000); $570,000 at 67 not 24 ($600,000).
+  assert(short?.retirementAge?.value === 68, `Retire at 68 (got ${short?.retirementAge?.value})`);
+  // $100,000 short over 60 months: $1,666.67, up to the next $10.
+  assert(short?.extraMonthlySavings?.value === 1670, `Save $1,670 a month (got ${short?.extraMonthlySavings?.value})`);
+  // $550,000 / 26 = $21,153, down to $100.
+  assert(short?.annualSpending?.value === 21100, `Spend $21,100 (got ${short?.annualSpending?.value})`);
+  assert(short?.withdrawalRate === undefined, 'No withdrawal rate in the amount mode');
+
+  const ahead = calculatePlanFixes(plan({ annualSpending: 20000 }));
+  assert(ahead?.lasts === true, '$20,000 a year lasts');
+  // $540,000 at 64 covers 27 years exactly; $530,000 at 63 not 28 ($560,000).
+  assert(ahead?.retirementAge?.value === 64, `Retire as early as 64 (got ${ahead?.retirementAge?.value})`);
+  assert(ahead?.annualSpending?.value === 21100, `Spend up to $21,100 (got ${ahead?.annualSpending?.value})`);
+  assert(ahead?.extraMonthlySavings === undefined, 'No extra savings for a plan that lasts');
+
+  // Half the spending from 78: 13 years at each, 19.5 years' worth in all.
+  const stepped = calculatePlanFixes(
+    plan({ annualSpending: 40000, spendingSteps: [{ fromAge: 78, annualSpending: 20000 }] })
+  );
+  assert(stepped?.annualSpending?.value === 28200, `Later changes scale too: $28,200 (got ${stepped?.annualSpending?.value})`);
+
+  // % of portfolio: 1/26 = 3.85%, down to 3.8%. Retiring at 66 makes it 25
+  // years, which 4% covers exactly.
+  const rate = calculatePlanFixes(plan({ spendingMode: 'withdrawalRate' }));
+  assertApprox(rate?.withdrawalRate?.value ?? -1, 0.038, 1e-9, 'Highest withdrawal rate is 3.8%');
+  assert(rate?.retirementAge?.value === 66, `4% lasts from 66 (got ${rate?.retirementAge?.value})`);
+  assert(rate?.extraMonthlySavings === undefined, 'Extra savings are not solved for with a percentage');
+  const lowRate = calculatePlanFixes(plan({ spendingMode: 'withdrawalRate', safeWithdrawalRate: 0.03 }));
+  assert(lowRate?.lasts === true && lowRate.retirementAge === undefined, 'No earlier age for a percentage that lasts');
+
+  // Already retired: only spending can change.
+  const retired = calculatePlanFixes(
+    plan({ annualSpending: 25000 }, { profile: { ...profile, currentAge: 70 } })
+  );
+  assert(retired?.retirementAge === undefined && retired?.extraMonthlySavings === undefined, 'Retired: no age or savings');
+  assert(retired?.annualSpending?.value === 23800, `Retired: $500,000 / 21 is $23,800 (got ${retired?.annualSpending?.value})`);
+
+  // A return of -100% loses everything each year: nothing but spending
+  // nothing works.
+  const hopeless = calculatePlanFixes(plan({ annualSpending: 25000, retirementReturnRate: -1 }));
+  assert(hopeless?.extraMonthlySavings?.value === null, 'No savings make a -100% return last');
+  assert(hopeless?.annualSpending?.value === 0, 'Only spending nothing lasts at -100%');
+
+  assert(calculatePlanFixes(plan({ annualSpending: 1 }, { accounts: [] })) === null, 'No accounts: no answers');
+  assert(
+    calculatePlanFixes(plan({ annualSpending: 1 }, { profile: { ...profile, lifeExpectancy: 65 } })) === null,
+    'No years of retirement: no answers'
+  );
+}
+
 function testEarlyAccessOrder(): void {
   section('EARLY ACCESS: PENALTY-FREE ACCOUNTS FIRST');
 
@@ -4628,6 +4702,7 @@ function runAllTests(): void {
   testAlreadyRetiredPlan();
   testEmptyPortfolioRetirement();
   testRequiredPortfolioBounds();
+  testPlanFixes();
   testEarlyAccessOrder();
   testDepletionMeansShortfall();
   testRMDFromLateStartAccounts();

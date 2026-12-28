@@ -21,13 +21,15 @@ import {
 import { useTheme } from './hooks/useTheme';
 import { CountryProvider, useCountry } from './contexts/CountryContext';
 import { type CountryCode, type CountryConfig } from './countries';
-import { withWithdrawalAge } from './utils/withdrawalDefaults';
+import { resolvePlanInputs } from './utils/planInputs';
+import { calculatePlanFixes } from './utils/planFixes';
 import { Layout } from './components/Layout';
 import { AccountList } from './components/AccountList';
 import { ProfileForm } from './components/ProfileForm';
 import { AssumptionsForm } from './components/AssumptionsForm';
 import { IncomeStreamList } from './components/IncomeStreamList';
 import { SummaryCards } from './components/SummaryCards';
+import { PlanFixes } from './components/PlanFixes';
 import { ChartAccumulation } from './components/ChartAccumulation';
 import { ChartDrawdown } from './components/ChartDrawdown';
 import { ChartIncome } from './components/ChartIncome';
@@ -50,11 +52,9 @@ import { LiveValue, SettlingSegmentedControl, TabPanelFrame } from './components
 import { LENS_REST_MS } from './components/lens';
 import { v4 as uuidv4 } from 'uuid';
 import { checkContributionLimits } from './countries/usa/contributionLimits';
-import { withEmployerSubAccounts } from './utils/employerSubAccounts';
 import { presentValue } from './utils/export/realDollars';
 import {
   RETURN_SCENARIO_LABELS,
-  applyReturnScenario,
   describeAdjustment,
   returnAdjustment,
 } from './utils/returnScenarios';
@@ -156,13 +156,6 @@ function AppContent() {
     createDefaultAccounts()
   );
 
-  // With default withdrawal ages filled in, for the results only (see
-  // withWithdrawalAge).
-  const accountsWithAges = useMemo(
-    () => accounts.map(account => withWithdrawalAge(account, profile, countryConfig)),
-    [accounts, profile, countryConfig]
-  );
-
   const [assumptions, setAssumptions] = useLocalStorage<Assumptions>(
     'retirement-planner-assumptions',
     DEFAULT_ASSUMPTIONS
@@ -252,11 +245,27 @@ function AppContent() {
   const [scenarioState] = useState(() => createSettlingState<ReturnScenario>('expected', LENS_REST_MS));
   const shownScenario = useSettledValue(scenarioState);
   const shown = useMemo(
-    () => applyReturnScenario(withEmployerSubAccounts(accountsWithAges), assumptions, shownScenario),
-    [accountsWithAges, assumptions, shownScenario]
+    () => resolvePlanInputs(accounts, profile, assumptions, countryConfig, shownScenario),
+    [accounts, profile, assumptions, countryConfig, shownScenario]
   );
 
   const { accumulation, retirement, requiredPortfolio } = useRetirementCalc(shown.accounts, profile, shown.assumptions, countryConfig, incomeStreams);
+
+  // Solved from the plan as entered, since each answer changes an input that
+  // the derived accounts (default withdrawal ages) depend on.
+  const planFixes = useMemo(
+    () =>
+      calculatePlanFixes({
+        accounts,
+        profile,
+        assumptions,
+        incomeStreams,
+        country,
+        countryConfig,
+        scenario: shownScenario,
+      }),
+    [accounts, profile, assumptions, incomeStreams, country, countryConfig, shownScenario]
+  );
 
   // IRS limits are US-only; Canadian contribution room depends on earned
   // income and carry-forward room the planner doesn't track.
@@ -499,6 +508,10 @@ function AppContent() {
               requiredPortfolio={requiredPortfolio}
             />
 
+            {planFixes && (
+              <PlanFixes fixes={planFixes} profile={profile} assumptions={shown.assumptions} country={country} />
+            )}
+
             <Figure
               title={compositionTitle}
               caption={
@@ -588,7 +601,7 @@ function AppContent() {
         )}
       </>
     ),
-    [visibleTab, shown, profile, alreadyRetired, compositionTitle, incomeStreams, accumulation, retirement, requiredPortfolio]
+    [visibleTab, shown, profile, alreadyRetired, compositionTitle, incomeStreams, accumulation, retirement, requiredPortfolio, planFixes, country]
   );
 
   return (
@@ -817,6 +830,7 @@ function AppContent() {
         accumulation={accumulation}
         retirement={retirement}
         requiredPortfolio={requiredPortfolio}
+        planFixes={planFixes}
         country={country}
         generatedAt={printGeneratedAt.current}
       />

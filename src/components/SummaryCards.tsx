@@ -719,10 +719,7 @@ export function SummaryCards({
       {depletesEarly && (
         <Callout tone="bad" title="Your portfolio runs out early">
           It's projected to run out at age {portfolioDepletionAge}, {yearsShortText} before your planned life
-          expectancy.{' '}
-          {alreadyRetired
-            ? `${amountMode ? 'Spending less' : 'Lowering the withdrawal rate'} would extend it.`
-            : `Saving more, ${amountMode ? 'spending less' : 'lowering the withdrawal rate'}, or retiring later would extend it.`}
+          expectancy. What would make it last is worked out below.
         </Callout>
       )}
     </div>

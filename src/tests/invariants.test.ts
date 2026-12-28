@@ -31,9 +31,16 @@ import { calculateAccumulation, effectiveRetirementAge } from '../utils/projecti
 import { calculateRetirementPhase } from '../hooks/useRetirementCalc';
 import { calculateWithdrawals } from '../utils/withdrawals';
 import { calculateRequiredPortfolio } from '../utils/requiredPortfolio';
-import { applyReturnScenario } from '../utils/returnScenarios';
-import { withEmployerSubAccounts } from '../utils/employerSubAccounts';
-import { withWithdrawalAge } from '../utils/withdrawalDefaults';
+import {
+  calculatePlanFixes,
+  planLasts,
+  withAnnualSpending,
+  withExtraSavings,
+  withRetirementAge,
+  withWithdrawalRate,
+  type PlanInputs,
+} from '../utils/planFixes';
+import { resolvePlanInputs } from '../utils/planInputs';
 import { acceptsEmployerContributions } from '../utils/employerContributions';
 import { spendsAmount } from '../utils/spending';
 import { SHORTFALL_TOLERANCE, pinCurrentYear } from '../utils/constants';
@@ -255,8 +262,7 @@ interface Run {
 
 function runPlan(plan: Plan): Run {
   const config = getCountryConfig(plan.profile.country);
-  const accountsWithAges = plan.accounts.map(a => withWithdrawalAge(a, plan.profile, config));
-  const shown = applyReturnScenario(withEmployerSubAccounts(accountsWithAges), plan.assumptions, plan.scenario);
+  const shown = resolvePlanInputs(plan.accounts, plan.profile, plan.assumptions, config, plan.scenario);
   const accumulation = shown.accounts.length === 0
     ? { yearlyBalances: [], finalBalances: {}, totalAtRetirement: 0, breakdownByGroup: {}, finalCostBasis: {} }
     : calculateAccumulation(shown.accounts, plan.profile, config);
@@ -309,6 +315,7 @@ let failedPlans = 0;
 let checks = 0;
 let requiredPortfolioChecked = 0;
 let reinvestedRows = 0;
+let fixesChecked = 0;
 
 /** Every failure message for the plan being checked. */
 let failures: string[] = [];
@@ -511,6 +518,54 @@ function checkRequiredPortfolio(plan: Plan, run: Run): void {
   }
 }
 
+/**
+ * Every answer to "what would make it last" works when entered in the plan,
+ * and one step past it doesn't.
+ */
+function checkPlanFixes(plan: Plan, run: Run): void {
+  const { profile, assumptions } = plan;
+  const inputs: PlanInputs = { ...plan, country: profile.country, countryConfig: run.config };
+  const fixes = calculatePlanFixes(inputs);
+  if (!fixes) {
+    check(plan.accounts.length === 0 || profile.lifeExpectancy <= effectiveRetirementAge(profile),
+      () => 'no plan fixes for a plan that can be solved');
+    return;
+  }
+  fixesChecked++;
+  check(fixes.lasts === (run.retirement.portfolioDepletionAge === null),
+    () => `fixes say lasts=${fixes.lasts}, the results run out at ${run.retirement.portfolioDepletionAge}`);
+  const works = (label: string, changed: PlanInputs) => check(planLasts(changed), () => `${label} does not last`);
+  const fails = (label: string, changed: PlanInputs) => check(!planLasts(changed), () => `${label} lasts, past the limit`);
+
+  const age = fixes.retirementAge?.value;
+  if (age != null) {
+    works(`retiring at ${age}`, withRetirementAge(inputs, age));
+    check(fixes.lasts ? age <= profile.retirementAge : age > profile.retirementAge,
+      () => `retirement age ${age} is on the wrong side of ${profile.retirementAge}`);
+    if (!fixes.lasts || age > profile.currentAge) fails(`retiring at ${age - 1}`, withRetirementAge(inputs, age - 1));
+  }
+  const savings = fixes.extraMonthlySavings?.value;
+  if (savings != null) {
+    works(`saving ${savings} more`, withExtraSavings(inputs, savings));
+    fails(`saving ${savings - 10} more`, withExtraSavings(inputs, savings - 10));
+  }
+  const spending = fixes.annualSpending?.value;
+  if (spending != null) {
+    works(`spending ${spending}`, withAnnualSpending(inputs, spending));
+    fails(`spending ${spending + 100}`, withAnnualSpending(inputs, Math.floor(spending / 100) * 100 + 100));
+    check(fixes.lasts ? spending >= (assumptions.annualSpending ?? 0) : spending < (assumptions.annualSpending ?? 0),
+      () => `spending ${spending} is on the wrong side of ${assumptions.annualSpending}`);
+  }
+  const rate = fixes.withdrawalRate?.value;
+  if (rate != null) {
+    works(`a ${rate} withdrawal rate`, withWithdrawalRate(inputs, rate));
+    if (rate < 0.1) {
+      const next = (Math.floor(rate * 1000 + 1e-6) + 1) / 1000;
+      fails(`a ${next} withdrawal rate`, withWithdrawalRate(inputs, next));
+    }
+  }
+}
+
 function checkPlan(plan: Plan): void {
   failures = [];
   let run: Run | null = null;
@@ -531,6 +586,7 @@ function checkPlan(plan: Plan): void {
     if (spendsAmount(plan.assumptions) && plan.index % REQUIRED_PORTFOLIO_EVERY === 0) {
       checkRequiredPortfolio(plan, run);
     }
+    checkPlanFixes(plan, run);
   } catch (error) {
     failures.push(`threw: ${error instanceof Error ? error.stack : String(error)}`);
   }
@@ -564,7 +620,7 @@ console.log('INVARIANTS SUMMARY');
 console.log('='.repeat(60));
 console.log(`  ✓ Plans passed: ${passedPlans}`);
 console.log(`  ✗ Plans failed: ${failedPlans}`);
-console.log(`  Checks: ${checks} (portfolio needed checked on ${requiredPortfolioChecked} plans; ${reinvestedRows} rows with reinvested minimums), ${seconds}s, seed ${SEED}`);
+console.log(`  Checks: ${checks} (portfolio needed checked on ${requiredPortfolioChecked} plans; plan fixes on ${fixesChecked}; ${reinvestedRows} rows with reinvested minimums), ${seconds}s, seed ${SEED}`);
 console.log('='.repeat(60) + '\n');
 
 if (failedPlans > 0) process.exit(1);
