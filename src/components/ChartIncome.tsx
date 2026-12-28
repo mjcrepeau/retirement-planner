@@ -10,7 +10,7 @@ import {
   Legend,
   ReferenceLine,
 } from 'recharts';
-import { AXIS_PROPS, BAR_CURSOR, CHART_THEME, TOOLTIP_CLASS, LEGEND_PROPS, currencyAxisProps, CHART_HEIGHT } from './chartTheme';
+import { AGE_AXIS_PROPS, BAR_CURSOR, CHART_THEME, TOOLTIP_CLASS, LEGEND_PROPS, currencyAxisProps, CHART_HEIGHT } from './chartTheme';
 import { RetirementResult, IncomeStream } from '../types';
 import { CHART_COLORS } from '../utils/constants';
 import { useCountry } from '../contexts/CountryContext';
@@ -140,7 +140,7 @@ export function ChartIncome({ result, incomeStreams = [], animate = true }: Char
           <CartesianGrid vertical={false} stroke={CHART_THEME.grid} />
           <XAxis
             dataKey="age"
-            {...AXIS_PROPS}
+            {...AGE_AXIS_PROPS}
           />
           <YAxis {...currencyAxisProps(Math.max(...chartData.map(d => d.gross)))} />
           <Tooltip content={<CustomTooltip result={result} currency={currency} />} cursor={BAR_CURSOR} />

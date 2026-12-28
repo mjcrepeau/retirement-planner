@@ -60,7 +60,9 @@ interface LabelProps {
 
 function renderCustomizedLabel(props: LabelProps) {
   const { cx = 0, cy = 0, midAngle = 0, innerRadius = 0, outerRadius = 0, percent = 0 } = props;
-  if (percent < 0.05) return null; // Don't show labels for small slices
+  // None on a small slice, nor on a lone one, whose middle falls where the
+  // ring is narrower than the label ("100%").
+  if (percent < 0.05 || percent > 0.995) return null;
 
   const RADIAN = Math.PI / 180;
   const radius = innerRadius + (outerRadius - innerRadius) * 0.5;
@@ -113,8 +115,9 @@ function Donut({
               cy="50%"
               innerRadius={60}
               outerRadius={90}
-              paddingAngle={2}
-              stroke={CHART_THEME.paper}
+              // One slice is a plain ring, with no gap to separate it from itself.
+              paddingAngle={data.length > 1 ? 2 : 0}
+              stroke={data.length > 1 ? CHART_THEME.paper : 'none'}
               dataKey="value"
               labelLine={false}
               label={renderCustomizedLabel}

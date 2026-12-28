@@ -8,7 +8,7 @@ import {
   ResponsiveContainer,
   Legend,
 } from 'recharts';
-import { AXIS_PROPS, CHART_THEME, LINE_CURSOR, TOOLTIP_CLASS, LEGEND_PROPS, currencyAxisProps, CHART_HEIGHT } from './chartTheme';
+import { AGE_AXIS_PROPS, CHART_THEME, LINE_CURSOR, TOOLTIP_CLASS, LEGEND_PROPS, currencyAxisProps, CHART_HEIGHT } from './chartTheme';
 import { Account, RetirementResult, getTaxTreatment } from '../types';
 import { CHART_COLORS } from '../utils/constants';
 
@@ -107,7 +107,7 @@ export function ChartDrawdown({ accounts, result, animate = true }: ChartDrawdow
           <CartesianGrid vertical={false} stroke={CHART_THEME.grid} />
           <XAxis
             dataKey="age"
-            {...AXIS_PROPS}
+            {...AGE_AXIS_PROPS}
           />
           <YAxis {...currencyAxisProps(Math.max(...result.yearlyWithdrawals.map(y => y.totalRemainingBalance)))} />
           <Tooltip content={<CustomTooltip accounts={accounts} result={result} />} cursor={LINE_CURSOR} />
