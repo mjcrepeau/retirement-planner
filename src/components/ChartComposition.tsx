@@ -101,7 +101,7 @@ function Donut({
   formatCurrency: (value: number) => string;
 }) {
   return (
-    <div>
+    <div className="min-w-0">
       <h4 className="text-ui font-medium text-ink-2 text-center mb-1">{title}</h4>
       <div className="h-52 touch-pan-y">
         <ResponsiveContainer width="100%" height={PIE_CHART_HEIGHT}>
@@ -129,20 +129,22 @@ function Donut({
       </div>
       <table className="w-full mt-2 text-sm border-t border-hair-strong">
         <tbody className="[&>tr+tr>td]:border-t [&>tr+tr>td]:border-hair">
-          {data.map(entry => (
-            <tr key={entry.name}>
-              <td className="py-1.5 pr-3 text-ink-2">
+          {data.map((entry, index) => (
+            <tr key={index}>
+              {/* Takes the free width without its text setting a minimum, so a
+                  long name is cut short instead of widening the page. */}
+              <td className="py-1.5 pr-3 w-full max-w-0 text-ink-2">
                 <span className="flex items-baseline gap-2">
                   <span
                     className="w-2 h-2 rounded-full shrink-0 relative -top-px"
                     style={{ backgroundColor: entry.color }}
                     aria-hidden="true"
                   />
-                  <span className="truncate">{entry.name}</span>
+                  <span className="truncate" title={entry.name}>{entry.name}</span>
                 </span>
               </td>
               <td className="py-1.5 pl-3 num text-right text-ink whitespace-nowrap">{formatCurrency(entry.value)}</td>
-              <td className="py-1.5 pl-3 num text-right text-caption text-ink-3 whitespace-nowrap w-[3.5rem]">
+              <td className="py-1.5 pl-3 num text-right text-caption text-ink-3 whitespace-nowrap min-w-[3.5rem]">
                 {total > 0 ? Math.round((entry.value / total) * 100) : 0}%
               </td>
             </tr>

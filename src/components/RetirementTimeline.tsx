@@ -274,10 +274,10 @@ export function RetirementTimeline({
               ) : (
                 <span
                   ref={setRef}
-                  className={`absolute whitespace-nowrap flex items-baseline gap-1.5 ${item.kind === 'alert' ? 'text-bad' : 'text-ink-2'}`}
+                  className={`absolute max-w-full whitespace-nowrap flex items-baseline gap-1.5 ${item.kind === 'alert' ? 'text-bad' : 'text-ink-2'}`}
                   style={{ ...horizontal(item), top: lineY - LINE_ZONE / 2 - (row + 1) * ROW_ABOVE + 4 }}
                 >
-                  <span className="text-caption">{item.label}</span>
+                  <span className="min-w-0 truncate text-caption">{item.label}</span>
                   <span className={`num text-sm font-semibold ${item.kind === 'alert' ? 'text-bad' : 'text-ink'}`}>{item.age}</span>
                 </span>
               )}
