@@ -29,6 +29,7 @@ import { ChartComposition } from './ChartComposition';
 import { ChartDrawdown } from './ChartDrawdown';
 import { ChartIncome } from './ChartIncome';
 import { ChartTax } from './ChartTax';
+import { accumulationInTodaysDollars, retirementInTodaysDollars } from '../utils/todaysDollars';
 
 interface PrintReportProps {
   accounts: Account[];
@@ -138,6 +139,8 @@ export function PrintReport({
   const meta = buildExportMeta(profile, assumptions, country, generatedAt);
   // An already-retired plan starts drawing today, as the engine does.
   const retireAge = effectiveRetirementAge(profile);
+  const accumulationToday = accumulationInTodaysDollars(accumulation, profile, assumptions.inflationRate);
+  const retirementToday = retirementInTodaysDollars(retirement, profile, assumptions.inflationRate);
   const percent = (value: number) => `${(value * 100).toFixed(1)}%`;
   const scenarioNote = returnScenarioNote(assumptions);
   const provinceName =
@@ -162,10 +165,10 @@ export function PrintReport({
           {meta.currency}
         </p>
         <p className="text-xs text-gray-500 mt-4 border border-gray-300 rounded p-3 leading-relaxed">
-          <strong>Dollar amounts are nominal (future) dollars</strong> unless labelled
-          &ldquo;real&rdquo; or &ldquo;today&rsquo;s dollars&rdquo;. Nominal figures include{' '}
-          {percent(assumptions.inflationRate)} annual inflation, so later years look larger
-          than their purchasing power. Taxes start from {TAX_DATA_YEAR} brackets and
+          <strong>The summary and charts are in today&rsquo;s dollars.</strong> The
+          year-by-year tables are in nominal (future) dollars, except columns labelled
+          &ldquo;real&rdquo;: they include {percent(assumptions.inflationRate)} annual inflation,
+          so later years look larger than their purchasing power. Taxes start from {TAX_DATA_YEAR} brackets and
           deductions, which rise with inflation each year as they do under current law
           {country === 'US' && (
             <> (the thresholds for taxing Social Security are frozen by law and stay fixed)</>
@@ -269,7 +272,7 @@ export function PrintReport({
           <h3 className="text-lg font-semibold tracking-tight text-gray-900 mb-2">
             {retireAge > profile.currentAge ? 'Portfolio composition at retirement' : 'Portfolio composition today'}
           </h3>
-          <ChartComposition accounts={accounts} result={accumulation} animate={false} />
+          <ChartComposition accounts={accounts} result={accumulationToday} animate={false} />
         </div>
       </Section>
 
@@ -282,7 +285,7 @@ export function PrintReport({
           </h3>
           {/* Already retired: a single year, which the table below gives. */}
           {retireAge > profile.currentAge && (
-            <ChartAccumulation accounts={accounts} result={accumulation} animate={false} />
+            <ChartAccumulation accounts={accounts} result={accumulationToday} animate={false} />
           )}
         </div>
         <PrintTable table={buildAccumulationTable('summary', accounts, accumulation, meta)} />
@@ -293,13 +296,13 @@ export function PrintReport({
           <h3 className="text-lg font-semibold tracking-tight text-gray-900 mb-2">
             Portfolio drawdown (age {retireAge} to {profile.lifeExpectancy})
           </h3>
-          <ChartDrawdown accounts={accounts} result={retirement} animate={false} />
+          <ChartDrawdown accounts={accounts} result={retirementToday} animate={false} />
         </div>
         <div className="print-block mb-6">
           <h3 className="text-lg font-semibold tracking-tight text-gray-900 mb-2">
             Annual retirement income
           </h3>
-          <ChartIncome result={retirement} incomeStreams={incomeStreams} animate={false} />
+          <ChartIncome result={retirementToday} incomeStreams={incomeStreams} animate={false} />
         </div>
         <PrintTable
           table={buildWithdrawalTable('income', accounts, retirement, incomeStreams, meta)}
@@ -309,7 +312,7 @@ export function PrintReport({
       <Section title="Taxes">
         <div className="print-block mb-6">
           <h3 className="text-lg font-semibold tracking-tight text-gray-900 mb-2">Tax burden over time</h3>
-          <ChartTax result={retirement} animate={false} />
+          <ChartTax result={retirementToday} animate={false} />
         </div>
         <PrintTable
           table={buildWithdrawalTable('taxes', accounts, retirement, incomeStreams, meta)}

@@ -516,7 +516,8 @@ export function MethodologyPanel({ profile, assumptions }: MethodologyPanelProps
                 <span className="font-medium text-ink">A % of the portfolio:</span> the first year's spending is
                 the portfolio at retirement × the safe withdrawal rate, then it rises with inflation. It is your
                 total spending before tax: income streams and {isCanada ? 'CPP and OAS' : 'benefits'} count toward
-                it, the portfolio covers the rest, and taxes come out of it.
+                it, the portfolio covers the rest, and taxes come out of it. The summary shows what the first year
+                leaves after tax.
               </li>
               <li>
                 <span className="font-medium text-ink">An amount I’ll spend:</span> what you spend after tax, in
@@ -543,6 +544,11 @@ export function MethodologyPanel({ profile, assumptions }: MethodologyPanelProps
               tax, in your first {isCanada ? 'non-registered' : 'taxable'} account, or in one opened for it if you
               have none. The portfolio runs out in the first year it falls short of spending by more than{' '}
               {formatCurrency(SHORTFALL_TOLERANCE, currency)}.
+            </p>
+            <p className="mt-2.5">
+              The calculations run in the future dollars of each year. The summary, the charts and plan comparisons
+              divide each year's amounts by the inflation since today, so they read in today's dollars; the
+              year-by-year tables and CSV files keep the future dollars.
             </p>
             <p className="mt-2.5">
               With an amount, the summary also shows the portfolio needed: the smallest portfolio, with the same
@@ -1103,8 +1109,8 @@ export function MethodologyPanel({ profile, assumptions }: MethodologyPanelProps
               </li>
               <li>
                 With spending set as a % of the portfolio, the amount is your total spending before tax: income
-                counts toward it and taxes are paid out of it, so what you have to spend after tax is lower. Set
-                spending as an amount to have withdrawals cover the tax.
+                counts toward it and taxes are paid out of it. The summary shows the first year after tax; later
+                years can leave a little more or less. Set spending as an amount to have withdrawals cover the tax.
               </li>
               <li>
                 What would make a plan last is solved with {isCanada ? 'CPP, OAS' : 'Social Security'} and other income

@@ -128,6 +128,7 @@ Full visibility into how every number is calculated:
   - *Withdrawal Phase*: Income & spending, income streams breakdown, withdrawals by account, remaining balances, and tax details
   - Lifetime totals and color-coded by tax treatment
 
+- **Today's Dollars**: The Summary, the charts and plan comparisons are in today's dollars, and spending is shown after tax. The year-by-year tables are in the future dollars of each year
 - **Key Figures**: The headline portfolio figure and a ruled table of key figures (monthly and annual spending, how long the portfolio lasts, taxes in retirement, penalties). Click any figure to see:
   - The formula used to calculate it
   - Step-by-step calculation breakdown
@@ -142,7 +143,7 @@ Three ways to get data out of the planner, from the **Export** menu in the heade
 
 Each year-by-year data panel, once expanded, also has a **Download CSV** button in its header that exports whichever view is currently active. CSVs lead with the header row so spreadsheets auto-detect it, carry raw unformatted numbers (currency to the cent, rates and factors at full precision), and append a metadata block after a trailing blank line.
 
-**A note on nominal vs. real dollars**: every figure the engine produces is in nominal (future) dollars. Exports keep nominal as the primary columns, add a Real column for headline figures, and include an `Inflation Factor` column so any other column can be deflated in a spreadsheet. Tax brackets, deductions, and benefit thresholds are 2027 figures indexed to the assumed inflation rate, as the law indexes them, so deflated tax figures reflect constant real tax policy rather than bracket creep. The exceptions stay fixed, as in law: the US thresholds for taxing Social Security and for the Net Investment Income Tax, and Ontario's $150,000 and $220,000 thresholds. Manitoba and Prince Edward Island do not index by law but are modeled as indexed, and British Columbia's 2027–2030 pause and Alberta's 2% cap on indexing are not modeled.
+**A note on nominal vs. real dollars**: every figure the engine produces is in nominal (future) dollars. The Summary and charts convert them to today's dollars; the year-by-year tables don't. Exports keep nominal as the primary columns, add a Real column for headline figures, and include an `Inflation Factor` column so any other column can be deflated in a spreadsheet. Tax brackets, deductions, and benefit thresholds are 2027 figures indexed to the assumed inflation rate, as the law indexes them, so deflated tax figures reflect constant real tax policy rather than bracket creep. The exceptions stay fixed, as in law: the US thresholds for taxing Social Security and for the Net Investment Income Tax, and Ontario's $150,000 and $220,000 thresholds. Manitoba and Prince Edward Island do not index by law but are modeled as indexed, and British Columbia's 2027–2030 pause and Alberta's 2% cap on indexing are not modeled.
 
 ### User Experience
 - **Design**: Results are typeset directly on the page; inputs and controls float above it on "liquid glass" panels

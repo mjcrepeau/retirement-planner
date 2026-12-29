@@ -6,6 +6,7 @@ import {
   Profile,
   Assumptions,
   IncomeStream,
+  YearlyWithdrawal,
 } from '../types';
 import {
   SHORTFALL_TOLERANCE,
@@ -15,17 +16,17 @@ import {
   currentCalendarYear,
 } from '../utils/constants';
 import { useCountry } from '../contexts/CountryContext';
-import { presentValue } from '../utils/export/realDollars';
+import { inflationFactor, presentValue } from '../utils/export/realDollars';
 import { formatCompactCurrency, formatCurrency as formatCurrencyWithCode } from '../utils/format';
 import { effectiveRetirementAge } from '../utils/projections';
 import { isCouplePlan, isSpouseAccount } from '../utils/couple';
-import { activeSpendingSteps, spendingAtAge, spendsAmount } from '../utils/spending';
+import { activeSpendingSteps, spendsAmount } from '../utils/spending';
 import { RetirementTimeline, type TimelineEvent } from './RetirementTimeline';
 import { Collapse } from './Collapse';
 import { useTap } from '../hooks/useTap';
 import { AgesCallout } from './AgesCallout';
 import { Callout } from './Callout';
-import { NO_CHANGE, type PlanChanges } from '../utils/planCompare';
+import { NO_CHANGE, planFigures, type PlanChanges } from '../utils/planCompare';
 import { LENS_APPEAR_TRANSITION, lensEdgeTransition } from './lens';
 
 interface SummaryCardsProps {
@@ -36,7 +37,7 @@ interface SummaryCardsProps {
   accumulationResult: AccumulationResult;
   retirementResult: RetirementResult;
   /**
-   * Portfolio needed at retirement (nominal) for spending to last, in the
+   * Portfolio needed at retirement (nominal, as the engine gives it) for spending to last, in the
    * "Amount I'll spend" mode; null otherwise.
    */
   requiredPortfolio?: number | null;
@@ -188,13 +189,7 @@ export function SummaryCards({
 
   const { totalAtRetirement, breakdownByGroup } = accumulationResult;
   const accountGroupings = countryConfig.getAccountGroupings();
-  const {
-    sustainableMonthlyWithdrawal,
-    sustainableAnnualWithdrawal,
-    portfolioDepletionAge,
-    lifetimeTaxesPaid,
-    yearlyWithdrawals,
-  } = retirementResult;
+  const { portfolioDepletionAge, lifetimeTaxesPaid, yearlyWithdrawals } = retirementResult;
 
   // A retirement age at or before today's age means the plan is already
   // retired: the engine starts the retirement phase today.
@@ -226,34 +221,29 @@ export function SummaryCards({
   const retirementYears = Math.max(0, profile.lifeExpectancy - retireAge + 1);
   const retirementYearsText = `${retirementYears} ${retirementYears === 1 ? 'year' : 'years'}`;
 
-  // Deflate nominal future-dollar values to today's purchasing power.
-  // The model runs in nominal dollars (returns compound at the nominal rate,
-  // target spending inflates each year); the "today" figures make the
-  // magnitudes meaningful to the user now.
+  // The engine works in the future dollars of each year; everything here is
+  // shown in today's dollars, so the figures can be judged against each other
+  // and against what things cost now. The key figures come from planFigures,
+  // as Compare's do, so the two always agree.
   const inflationRate = assumptions.inflationRate;
-  const totalAtRetirementReal = presentValue(totalAtRetirement, yearsToRetirement, inflationRate);
-  const sustainableMonthlyWithdrawalReal = presentValue(sustainableMonthlyWithdrawal, yearsToRetirement, inflationRate);
-  const sustainableAnnualWithdrawalReal = presentValue(sustainableAnnualWithdrawal, yearsToRetirement, inflationRate);
-  // Taxes in retirement: deflate each year's nominal tax to today's dollars, then sum.
-  // Using a single deflator on the nominal total would understate (older years
-  // weigh less than younger ones); per-year is the correct present-value sum.
-  const lifetimeTaxesReal = yearlyWithdrawals.reduce(
-    (sum, y) => sum + presentValue(y.totalTax, y.age - profile.currentAge, inflationRate),
-    0
-  );
-  const lifetimeFederalTaxReal = yearlyWithdrawals.reduce(
-    (sum, y) => sum + presentValue(y.federalTax, y.age - profile.currentAge, inflationRate),
-    0
-  );
-  const lifetimeStateTaxReal = yearlyWithdrawals.reduce(
-    (sum, y) => sum + presentValue(y.stateTax, y.age - profile.currentAge, inflationRate),
-    0
-  );
-
-  // Nominal federal and state totals (used to surface the breakdown that sums
-  // back to the headline lifetimeTaxesPaid when combined with penalties).
-  const lifetimeFederalTax = yearlyWithdrawals.reduce((sum, y) => sum + y.federalTax, 0);
-  const lifetimeStateTax = yearlyWithdrawals.reduce((sum, y) => sum + y.stateTax, 0);
+  const atRetirement = (nominal: number) => presentValue(nominal, yearsToRetirement, inflationRate);
+  // Each year is deflated by its own factor, then summed: a single factor on
+  // the total would weigh early and late dollars alike.
+  const lifetime = (amount: (year: YearlyWithdrawal) => number) =>
+    yearlyWithdrawals.reduce(
+      (sum, y) => sum + presentValue(amount(y), y.age - profile.currentAge, inflationRate),
+      0
+    );
+  const figures = planFigures(profile, assumptions, accumulationResult, retirementResult);
+  const portfolio = atRetirement(totalAtRetirement);
+  const annualSpending = figures?.afterTaxSpending ?? 0;
+  const monthlySpending = annualSpending / 12;
+  const beforeTaxSpending = figures?.beforeTaxSpending ?? 0;
+  const lifetimeTaxes = figures?.taxes ?? 0;
+  const lifetimePenalties = figures?.penalties ?? 0;
+  const finalBalance = figures?.leftOver ?? 0;
+  const lifetimeFederalTax = lifetime(y => y.federalTax);
+  const lifetimeStateTax = lifetime(y => y.stateTax);
 
   // Lifetime effective tax rate, dollar-weighted (total tax / total income).
   // Matches the taxes export footer; an unweighted average of yearly rates
@@ -263,73 +253,76 @@ export function SummaryCards({
     ? lifetimeTaxesPaid / lifetimeGrossIncome
     : 0;
 
-  // Lifetime early-withdrawal penalties, nominal and real.
-  const lifetimePenalties = yearlyWithdrawals.reduce(
-    (sum, year) => sum + year.totalPenalties,
-    0
-  );
-  const lifetimePenaltiesReal = yearlyWithdrawals.reduce(
-    (sum, y) => sum + presentValue(y.totalPenalties, y.age - profile.currentAge, inflationRate),
-    0
-  );
-
   // Averaged over the years that had a penalty, not every retirement year.
   const penaltyYears = yearlyWithdrawals.filter(y => y.totalPenalties > 0).length;
   const penaltyYearsText = penaltyYears === 1 ? 'the 1 year' : `the ${penaltyYears} years`;
   const avgAnnualPenalty = penaltyYears > 0 ? lifetimePenalties / penaltyYears : 0;
 
-  // "≈ $X today" note. Omitted when nominal and real round to the same value
-  // (already retired, zero inflation), so figures don't repeat themselves.
-  const todayNote = (nominal: number, real: number) =>
-    Math.round(nominal) === Math.round(real) ? undefined : `≈ ${formatCompactCurrency(real)} today`;
+  // Future-dollar amounts are mentioned only where they differ.
+  const differs = (nominal: number, real: number) => Math.round(nominal) !== Math.round(real);
+  const retirementDollars = `${currentCalendarYear() + yearsToRetirement} dollars`;
 
   const groups = accountGroupings
     .filter(g => (breakdownByGroup[g.id] || 0) > 0)
     .map(g => {
-      const amount = breakdownByGroup[g.id] || 0;
+      const nominal = breakdownByGroup[g.id] || 0;
       return {
         ...g,
-        amount,
-        amountReal: presentValue(amount, yearsToRetirement, inflationRate),
-        share: totalAtRetirement > 0 ? amount / totalAtRetirement : 0,
+        nominal,
+        amount: atRetirement(nominal),
+        share: totalAtRetirement > 0 ? nominal / totalAtRetirement : 0,
       };
     });
 
-  const finalBalance = yearlyWithdrawals[yearlyWithdrawals.length - 1]?.totalRemainingBalance || 0;
-
-  // "Amount I'll spend" mode: the withdrawal figures become after-tax
-  // spending, and the headline is compared with the portfolio needed.
+  // "Amount I'll spend" mode: the headline is compared with the portfolio needed.
   const amountMode = spendsAmount(assumptions);
   // The engine's rule: changes dated at or before the plan's retirement age
   // are ignored. The first year's spending already includes any change in
   // effect by then (an already-retired plan), so only later ones are listed.
-  const spendingToday = spendingAtAge(assumptions, retireAge, profile.retirementAge);
   const spendingSteps = activeSpendingSteps(assumptions, retireAge);
   const firstYear = yearlyWithdrawals[0];
   const showNeeded = amountMode && requiredPortfolio !== null;
-  const neededReal = presentValue(requiredPortfolio ?? 0, yearsToRetirement, inflationRate);
-  const surplus = totalAtRetirement - (requiredPortfolio ?? 0);
+  const needed = atRetirement(requiredPortfolio ?? 0);
+  const surplus = portfolio - needed;
   // Within half a percent reads as on target rather than a surplus or gap.
-  const onTarget = Math.abs(surplus) <= 0.005 * Math.max(totalAtRetirement, 1);
+  const onTarget = Math.abs(surplus) <= 0.005 * Math.max(portfolio, 1);
   const surplusClass = onTarget ? 'text-ink' : surplus > 0 ? 'text-good' : 'text-bad';
   const surplusText = onTarget
     ? 'on target'
     : `${formatCurrency(Math.abs(surplus))} ${surplus > 0 ? 'surplus' : 'short'}`;
-  const reinvestedNote = firstYear && firstYear.reinvestedAmount > 0
-    ? ` The minimum withdrawal is more than that needs, so ${formatCurrency(firstYear.reinvestedAmount)} is reinvested.`
+
+  // The first year's amounts, in today's dollars.
+  const firstTarget = atRetirement(firstYear?.targetSpending ?? 0);
+  const firstWithdrawal = atRetirement(firstYear?.totalWithdrawal ?? 0);
+  const firstIncome = atRetirement(firstYear ? Math.max(0, firstYear.grossIncome - firstYear.totalWithdrawal) : 0);
+  const firstTax = atRetirement(firstYear?.totalTax ?? 0);
+  const firstReinvested = atRetirement(firstYear?.reinvestedAmount ?? 0);
+  const firstShort = (firstYear?.spendingShortfall ?? 0) > 0;
+  const reinvestedNote = firstReinvested >= 0.5
+    ? ` The minimum withdrawal is more than that needs, so ${formatCurrency(firstReinvested)} is reinvested.`
     : '';
+  const nominalSpending = annualSpending * inflationFactor(yearsToRetirement, inflationRate);
+  const futureSpending = differs(nominalSpending, annualSpending) && (
+    <p>
+      In {retirementDollars}, that first year is {formatCurrency(nominalSpending)} after tax.
+    </p>
+  );
   const spendingDetails = (
     <>
       <p>
-        {formatCurrency(spendingToday)} a year in today's dollars, after tax, rising with{' '}
-        {formatPercent(assumptions.inflationRate)} inflation to {formatCurrency(sustainableAnnualWithdrawal)}{' '}
-        {firstYearPhrase}.
+        {formatCurrency(firstTarget)} a year after tax, rising with {formatPercent(inflationRate)} inflation so it
+        keeps its buying power.
       </p>
-      {firstYear && firstYear.totalTax > 0 && (
+      {firstShort && (
+        <p className="text-bad">
+          The first year falls short of that: accounts and income leave {formatCurrency(annualSpending)} after tax.
+        </p>
+      )}
+      {!firstShort && firstTax >= 0.5 && (
         <p>
-          To spend that, the first year withdraws {formatCurrency(firstYear.totalWithdrawal)} and pays{' '}
-          {formatCurrency(firstYear.totalTax)} in tax
-          {firstYear.grossIncome > firstYear.totalWithdrawal ? ', with income streams and benefits covering the rest.' : '.'}
+          To spend that, the first year withdraws {formatCurrency(firstWithdrawal)} and pays{' '}
+          {formatCurrency(firstTax)} in tax
+          {firstIncome > 0 ? ', with income streams and benefits covering the rest.' : '.'}
           {reinvestedNote}
         </p>
       )}
@@ -338,68 +331,77 @@ export function SummaryCards({
           Then{' '}
           {spendingSteps
             .map(step => `${formatCurrency(step.annualSpending)} from age ${step.fromAge}`)
-            .join(', ')}{' '}
-          (today's dollars).
+            .join(', ')}
+          .
         </p>
       )}
+      {futureSpending}
     </>
   );
 
-  // The tiles' note says which kind of spending it is: pre-tax in the "% of
-  // portfolio" mode, after tax in the amount mode.
-  const spendingNote = (nominal: number, real: number) => {
-    const kind = amountMode ? 'After tax' : 'Pre-tax';
-    const today = todayNote(nominal, real);
-    return today ? `${kind}, ${today}` : kind;
-  };
-  const firstYearIncome = firstYear ? Math.max(0, firstYear.grossIncome - firstYear.totalWithdrawal) : 0;
   const rateDetails = (
     <>
       <p>
-        Spending {firstYearPhrase} is {formatPercent(assumptions.safeWithdrawalRate)} of your{' '}
-        {formatCurrency(totalAtRetirement)} {portfolioPhrase}, before tax. Each year it rises with{' '}
-        {formatPercent(assumptions.inflationRate)} inflation, so its buying power stays roughly constant: about{' '}
-        {formatCurrency(sustainableAnnualWithdrawalReal)} a year in today's dollars.
+        Your budget {firstYearPhrase} is {formatPercent(assumptions.safeWithdrawalRate)} of your{' '}
+        {formatCurrency(portfolio)} {portfolioPhrase}: {formatCurrency(firstTarget)} before tax. It then rises with{' '}
+        {formatPercent(inflationRate)} inflation, so it keeps its buying power. What is left after tax can change
+        from year to year, as the tax does.
       </p>
       <p>
-        Income streams and benefits count toward this amount: they reduce what is withdrawn rather than being
-        added on top. Taxes come out of it too, so what is left to spend after tax is less.
+        {firstIncome > firstTarget + 0.5
+          ? 'Income streams and benefits already bring in more than the budget in the first year, and all of it counts as spending.'
+          : 'Income streams and benefits count toward the budget: they reduce what is withdrawn rather than being added on top.'}
       </p>
       {firstYear && (
         <p>
-          In the first year, {formatCurrency(firstYear.totalWithdrawal)} comes from your accounts
-          {firstYearIncome > 0 && <> and {formatCurrency(firstYearIncome)} from income streams and benefits</>}, and{' '}
-          {formatCurrency(firstYear.totalTax)} goes to tax.{reinvestedNote}
+          In the first year, {formatCurrency(firstWithdrawal)} comes from your accounts
+          {firstIncome > 0 && <> and {formatCurrency(firstIncome)} from income streams and benefits</>}, and{' '}
+          {formatCurrency(firstTax)} goes to tax.{reinvestedNote}
         </p>
       )}
+      {futureSpending}
     </>
   );
+
+  // From rounded amounts, so the line adds up as shown.
+  const spendingTax = Math.round(beforeTaxSpending) - Math.round(annualSpending);
+  const beforeTaxText = Math.abs(beforeTaxSpending - firstTarget) < 1
+    ? `${formatCurrency(portfolio)} ${portfolioPhrase} × ${formatPercent(assumptions.safeWithdrawalRate)} = ${formatCurrency(beforeTaxSpending)} before tax`
+    : `${formatCurrency(beforeTaxSpending)} before tax`;
+  const annualFormula = amountMode
+    ? `${formatCurrency(annualSpending)} a year, after tax`
+    : `${beforeTaxText}, − ${formatCurrency(spendingTax)} tax = ${formatCurrency(annualSpending)}`;
+  const spendingNote = (perYear: number) => {
+    if (amountMode) {
+      return firstShort ? `Short of the ${formatCompactCurrency(firstTarget / perYear)} planned` : 'After tax';
+    }
+    return spendingTax > 0
+      ? `After tax in the first year, ${formatCompactCurrency(beforeTaxSpending / perYear)} before`
+      : 'In the first year, with no tax due';
+  };
+  const spendingNoteClass = amountMode && firstShort ? 'text-bad' : undefined;
 
   const tiles: Tile[] = [
     {
       id: 'monthly',
       change: changes?.monthly,
       label: 'Monthly spending',
-      fullValue: formatCurrency(sustainableMonthlyWithdrawal),
-      value: formatCompactCurrency(sustainableMonthlyWithdrawal),
-      note: spendingNote(sustainableMonthlyWithdrawal, sustainableMonthlyWithdrawalReal),
-      formula: amountMode
-        ? `${formatCurrency(sustainableAnnualWithdrawal)} ÷ 12 = ${formatCurrency(sustainableMonthlyWithdrawal)}, after tax`
-        : `Spending = ${formatCurrency(totalAtRetirement)} ${portfolioPhrase} × ${formatPercent(assumptions.safeWithdrawalRate)} ÷ 12 = ${formatCurrency(sustainableMonthlyWithdrawal)}, pre-tax`,
+      fullValue: formatCurrency(monthlySpending),
+      value: formatCompactCurrency(monthlySpending),
+      note: spendingNote(12),
+      noteClassName: spendingNoteClass,
+      formula: `${annualFormula}, ÷ 12 = ${formatCurrency(monthlySpending)}`,
       details: amountMode ? spendingDetails : rateDetails,
     },
     {
       id: 'annual',
       change: changes?.annual,
       label: 'Annual spending',
-      fullValue: formatCurrency(sustainableAnnualWithdrawal),
-      value: formatCompactCurrency(sustainableAnnualWithdrawal),
-      note: spendingNote(sustainableAnnualWithdrawal, sustainableAnnualWithdrawalReal),
-      formula: amountMode
-        ? yearsToRetirement > 0
-          ? `${formatCurrency(spendingToday)} today × (1 + ${formatPercent(assumptions.inflationRate)})^${yearsToRetirement} = ${formatCurrency(sustainableAnnualWithdrawal)}, after tax`
-          : `${formatCurrency(sustainableAnnualWithdrawal)} a year, after tax`
-        : `Spending = ${formatCurrency(totalAtRetirement)} ${portfolioPhrase} × ${formatPercent(assumptions.safeWithdrawalRate)} = ${formatCurrency(sustainableAnnualWithdrawal)}, pre-tax`,
+      fullValue: formatCurrency(annualSpending),
+      value: formatCompactCurrency(annualSpending),
+      note: spendingNote(1),
+      noteClassName: spendingNoteClass,
+      formula: annualFormula,
       details: amountMode ? spendingDetails : rateDetails,
     },
     {
@@ -445,10 +447,10 @@ export function SummaryCards({
       id: 'taxes',
       change: changes?.taxes,
       label: 'Taxes in retirement',
-      fullValue: formatCurrency(lifetimeTaxesPaid),
-      value: formatCompactCurrency(lifetimeTaxesPaid),
-      valueClassName: lifetimeTaxesPaid >= 0.5 ? 'text-tax' : undefined,
-      note: todayNote(lifetimeTaxesPaid, lifetimeTaxesReal),
+      fullValue: formatCurrency(lifetimeTaxes),
+      value: formatCompactCurrency(lifetimeTaxes),
+      valueClassName: lifetimeTaxes >= 0.5 ? 'text-tax' : undefined,
+      note: `Over ${retirementYearsText}`,
       formula: isCanada
         ? 'Federal + provincial taxes + early withdrawal penalties, summed over every retirement year'
         : 'Federal + state taxes + early withdrawal penalties, summed over every retirement year',
@@ -461,11 +463,10 @@ export function SummaryCards({
             {lifetimePenalties > 0 && <li>Early withdrawal penalties: {formatCurrency(lifetimePenalties)}</li>}
           </ul>
           <p>Effective tax rate in retirement: {formatPercent(avgEffectiveTaxRate)}</p>
-          {todayNote(lifetimeTaxesPaid, lifetimeTaxesReal) && (
+          {differs(lifetimeTaxesPaid, lifetimeTaxes) && (
             <p>
-              In today's dollars (deflated year by year): federal {formatCurrency(lifetimeFederalTaxReal)},{' '}
-              {isCanada ? 'provincial' : 'state'} {formatCurrency(lifetimeStateTaxReal)}
-              {lifetimePenalties > 0 && <>, penalties {formatCurrency(lifetimePenaltiesReal)}</>}.
+              Each year's tax is put in today's dollars, then added up. In the future dollars of each year it comes
+              to {formatCurrency(lifetimeTaxesPaid)}.
             </p>
           )}
           {!isCanada && (
@@ -547,7 +548,7 @@ export function SummaryCards({
     });
   });
 
-  const showReal = Math.round(totalAtRetirement) !== Math.round(totalAtRetirementReal);
+  const showNominal = differs(totalAtRetirement, portfolio);
 
   return (
     <div className="space-y-7">
@@ -561,23 +562,24 @@ export function SummaryCards({
               {alreadyRetired ? 'Portfolio today' : 'Portfolio at retirement'}, age {retireAge}
             </p>
             <p className="type-display text-ink mt-2.5">
-              {formatCurrency(totalAtRetirement)}
+              {formatCurrency(portfolio)}
             </p>
             {changes && <p className={`num text-sm mt-2 ${changeClass(changes.portfolio)}`}>{changes.portfolio}</p>}
           </div>
-          {showReal && (
-            <p className="text-sm text-ink-2">
-              <span className="num text-body font-semibold text-ink">{formatCurrency(totalAtRetirementReal)}</span> in today's
-              dollars
-            </p>
-          )}
+          <p className="text-sm text-ink-2">
+            All figures in today's dollars
+            {showNominal && (
+              <>
+                {' '}(<span className="num">{formatCurrency(totalAtRetirement)}</span> in {retirementDollars})
+              </>
+            )}
+          </p>
         </div>
 
         {showNeeded && (
           <p className="text-sm text-ink-2 mt-3">
             Needed for your spending:{' '}
-            <span className="num font-semibold text-ink">{formatCurrency(requiredPortfolio ?? 0)}</span>
-            <span className="num"> ({formatCurrency(neededReal)} today)</span>
+            <span className="num font-semibold text-ink">{formatCurrency(needed)}</span>
             <span aria-hidden="true"> · </span>
             <span className={`num font-semibold ${surplusClass}`}>{surplusText}</span>
           </p>
@@ -622,14 +624,16 @@ export function SummaryCards({
               <ul className="space-y-0.5">
                 {groups.map(g => (
                   <li key={g.id}>
-                    {g.label}: {formatCurrency(g.amount)} ({formatCurrency(g.amountReal)} today). {g.description}.
+                    {g.label}: {formatCurrency(g.amount)}
+                    {showNominal && <> ({formatCurrency(g.nominal)} in {retirementDollars})</>}. {g.description}.
                   </li>
                 ))}
               </ul>
-              {showReal && (
+              {showNominal && (
                 <p>
-                  In today's dollars: {formatCurrency(totalAtRetirementReal)}, deflated at {formatPercent(inflationRate)}{' '}
-                  inflation over {yearsToRetirement} {yearsToRetirement === 1 ? 'year' : 'years'}.
+                  The balances add up to {formatCurrency(totalAtRetirement)} in {retirementDollars}. Taking out{' '}
+                  {yearsToRetirement} {yearsToRetirement === 1 ? 'year' : 'years'} of {formatPercent(inflationRate)}{' '}
+                  inflation leaves {formatCurrency(portfolio)} of today's buying power.
                 </p>
               )}
               {showNeeded && (
@@ -710,18 +714,15 @@ export function SummaryCards({
               </div>
             </div>
 
-            {changes && (
-              <p className="flex flex-wrap items-baseline gap-x-3 text-ui text-ink-2 mt-3">
-                Changes from the saved plan are in today's dollars.
-                {onCompare && (
-                  <button
-                    type="button"
-                    onClick={onCompare}
-                    className="no-print pointer-coarse:py-3 pointer-coarse:-my-3 text-ink-2 hover:text-ink underline underline-offset-4"
-                  >
-                    Compare side by side
-                  </button>
-                )}
+            {changes && onCompare && (
+              <p className="no-print text-ui mt-3">
+                <button
+                  type="button"
+                  onClick={onCompare}
+                  className="pointer-coarse:py-3 pointer-coarse:-my-3 text-ink-2 hover:text-ink underline underline-offset-4"
+                >
+                  Compare with the saved plan
+                </button>
               </p>
             )}
 

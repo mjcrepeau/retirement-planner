@@ -20,6 +20,7 @@ import {
   parseScenario,
   scenarioFilename,
 } from '../utils/export/scenario';
+import { accumulationInTodaysDollars, retirementInTodaysDollars } from '../utils/todaysDollars';
 import { presentValue } from '../utils/export/realDollars';
 import {
   compareInputs,
@@ -288,18 +289,70 @@ function testFigures(): void {
   assertEqual(compareResults([figures, null]).map(r => r.values[1]), Array(5).fill('–'), 'and dashes in the table');
 }
 
+function testSpendingFigures(): void {
+  section('Spending, after tax in today’s dollars');
+  const d = data(62);
+  const spend = (by: Partial<PlanData['assumptions']>, streams = d.incomeStreams, accounts = d.accounts) =>
+    evaluatePlan({ ...d, accounts, incomeStreams: streams, assumptions: { ...d.assumptions, ...by } }, 'expected').figures!;
+  const near = (a: number, b: number) => Math.abs(a - b) < 1;
+  const large = [{ id: 's', name: 'Pension', monthlyAmount: 50_000, startAge: 50, taxTreatment: 'fully_taxable' as const }];
+
+  const rate = spend({ spendingMode: 'withdrawalRate', safeWithdrawalRate: 0.04 });
+  assert(near(rate.beforeTaxSpending, rate.portfolio * 0.04), 'A % of the portfolio is before tax');
+  assert(rate.afterTaxSpending < rate.beforeTaxSpending, 'and its tax comes out of the figure shown');
+
+  const amount = spend({ spendingMode: 'amount', annualSpending: 20_000 });
+  assert(near(amount.afterTaxSpending, 20_000), 'An amount is shown as entered');
+  assert(near(spend({ spendingMode: 'amount', annualSpending: 20_000 }, large).afterTaxSpending, 20_000), 'even with more income than that');
+  const broke = d.accounts.map(a => ({ ...a, balance: 0, annualContribution: 0 }));
+  assert(near(spend({ spendingMode: 'amount', annualSpending: 20_000 }, [], broke).afterTaxSpending, 0), 'but not when nothing covers it');
+
+  const rich = spend({ spendingMode: 'withdrawalRate' }, large);
+  assert(near(rich.beforeTaxSpending, 600_000), 'Income above the budget is all spent');
+  assert(rich.afterTaxSpending < rich.beforeTaxSpending, 'after its tax');
+
+  // Switching to an amount starts from the after-tax figure: the same plan, not a dearer one.
+  const switched = spend({ spendingMode: 'amount', annualSpending: rate.afterTaxSpending });
+  assert(near(switched.afterTaxSpending, rate.afterTaxSpending), 'Switching modes keeps the spending');
+  assert(Math.abs(switched.beforeTaxSpending - rate.beforeTaxSpending) < 5, 'and what is drawn for it');
+}
+
+function testTodaysDollars(): void {
+  section('Results for the charts, in today’s dollars');
+  const d = data(62);
+  const config = getCountryConfig('US');
+  const { accounts, assumptions } = resolvePlanInputs(d.accounts, d.profile, d.assumptions, config, 'expected');
+  const accumulation = calculateAccumulation(accounts, d.profile, config);
+  const retirement = calculateWithdrawals(accounts, d.profile, assumptions, accumulation, config, d.incomeStreams);
+  const near = (a: number, b: number) => Math.abs(a - b) < 0.01;
+  const { figures } = evaluatePlan(d, 'expected');
+  const grown = accumulationInTodaysDollars(accumulation, d.profile, assumptions.inflationRate);
+  const drawn = retirementInTodaysDollars(retirement, d.profile, assumptions.inflationRate);
+  const total = (amounts: Record<string, number>) => Object.values(amounts).reduce((sum, v) => sum + v, 0);
+
+  assert(near(grown.totalAtRetirement, figures!.portfolio), 'The portfolio is the Summary’s');
+  assert(near(total(grown.breakdownByGroup), grown.totalAtRetirement), 'and its groups add up to it');
+  assertEqual(grown.yearlyBalances[0], accumulation.yearlyBalances[0], 'Today’s row is unchanged');
+  assert(near(grown.yearlyBalances[grown.yearlyBalances.length - 1].totalBalance, figures!.portfolio), 'The growth chart ends at it');
+  assert(near(drawn.lifetimeTaxesPaid, figures!.taxes), 'Taxes add up to the Summary’s');
+  const last = drawn.yearlyWithdrawals[drawn.yearlyWithdrawals.length - 1];
+  assert(near(last.totalRemainingBalance, figures!.leftOver), 'The drawdown chart ends at what is left');
+  assert(drawn.yearlyWithdrawals.every(y => near(y.grossIncome - y.totalTax, y.afterTaxIncome)), 'Each year still adds up');
+  assert(drawn.yearlyWithdrawals.every(y => near(total(y.remainingBalances), y.totalRemainingBalance)), 'and so do its balances');
+}
+
 function testChanges(): void {
   section('Changes from the saved version');
   const base: PlanFigures = {
-    portfolio: 1_000_000, annualSpending: 60_000, afterTaxSpending: 50_000, spendsAmount: false,
+    portfolio: 1_000_000, afterTaxSpending: 60_000, beforeTaxSpending: 70_000,
     depletionAge: null, lifeExpectancy: 90, leftOver: 200_000, taxes: 100_000, penalties: 0,
   };
   const change = (now: Partial<PlanFigures>, before: Partial<PlanFigures> = {}) =>
     describeChanges({ ...base, ...now }, { ...base, ...before });
   assertEqual([...new Set(Object.values(change({})))], ['Same as saved'], 'Nothing moved');
-  assertEqual(change({ annualSpending: 64_800 }).monthly, '+$400 from saved', 'More a month');
+  assertEqual(change({ afterTaxSpending: 64_800 }).monthly, '+$400 from saved', 'More a month');
   assertEqual(change({ taxes: 90_000 }).taxes, '−$10.0k from saved', 'Less tax');
-  assertEqual(change({ annualSpending: 60_000, spendsAmount: true }).annual, 'Was $60.0k before tax', 'Before and after tax aren’t subtracted');
+  assertEqual(change({ beforeTaxSpending: 80_000 }).annual, 'Same as saved', 'Spending is compared after tax');
   assertEqual(change({ depletionAge: 85 }, { depletionAge: 88 }).longevity, '3 years less than saved', 'Runs out sooner');
   assertEqual(change({ depletionAge: 89 }, { depletionAge: 88 }).longevity, '1 year longer than saved', 'Runs out later');
   assertEqual(change({ depletionAge: 85 }).longevity, 'Was past 90', 'No longer lasts');
@@ -364,6 +417,8 @@ testStoredLibrary();
 testLegacy();
 testFiles();
 testFigures();
+testSpendingFigures();
+testTodaysDollars();
 testChanges();
 testDifferences();
 
