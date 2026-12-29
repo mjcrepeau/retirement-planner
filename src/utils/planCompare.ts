@@ -8,6 +8,7 @@ import {
   type Profile,
   type RetirementResult,
   type ReturnScenario,
+  type YearlyWithdrawal,
 } from '../types';
 import { getCountryConfig } from '../countries';
 import { DEFAULT_SALARY_GROWTH } from './constants';
@@ -27,11 +28,10 @@ import { calculateWithdrawals } from './withdrawals';
  */
 export interface PlanFigures {
   portfolio: number;
-  /** The key figure: before tax for a % of the portfolio, after tax for an amount. */
-  annualSpending: number;
   /** What the first year of retirement leaves to spend after tax, however spending is set. */
   afterTaxSpending: number;
-  spendsAmount: boolean;
+  /** The same spending before its tax, without the minimum withdrawals that are reinvested. */
+  beforeTaxSpending: number;
   /** The first age short of its spending, or null. */
   depletionAge: number | null;
   lifeExpectancy: number;
@@ -39,6 +39,22 @@ export interface PlanFigures {
   leftOver: number;
   taxes: number;
   penalties: number;
+}
+
+/**
+ * The first year's spending, nominal. A spending amount is what was entered,
+ * unless the year falls short of it. A % of the portfolio is a budget before
+ * tax, so what it leaves depends on that year's tax; income streams and
+ * benefits larger than the budget are all spent.
+ */
+function firstYearSpending(first: YearlyWithdrawal, amount: boolean): { afterTax: number; beforeTax: number } {
+  const left = first.afterTaxIncome - first.reinvestedAmount;
+  if (amount) {
+    const afterTax = first.spendingShortfall > 0 ? Math.min(left, first.targetSpending) : first.targetSpending;
+    return { afterTax, beforeTax: afterTax + first.totalTax };
+  }
+  const income = first.grossIncome - first.totalWithdrawal;
+  return { afterTax: left, beforeTax: Math.min(first.grossIncome, Math.max(first.targetSpending, income)) };
 }
 
 /** Null without a retirement to measure (no accounts, or ages that leave no years). */
@@ -55,11 +71,11 @@ export function planFigures(
   const retireAge = effectiveRetirementAge(profile);
   const first = years[0];
   const last = years[years.length - 1];
+  const spending = firstYearSpending(first, spendsAmount(assumptions));
   return {
     portfolio: today(accumulation.totalAtRetirement, retireAge),
-    annualSpending: today(retirement.sustainableAnnualWithdrawal, retireAge),
-    afterTaxSpending: today(first.afterTaxIncome - first.reinvestedAmount, first.age),
-    spendsAmount: spendsAmount(assumptions),
+    afterTaxSpending: today(spending.afterTax, first.age),
+    beforeTaxSpending: today(spending.beforeTax, first.age),
     depletionAge: retirement.portfolioDepletionAge,
     lifeExpectancy: profile.lifeExpectancy,
     leftOver: today(last.totalRemainingBalance, last.age),
@@ -132,12 +148,6 @@ function signedChange(now: number, before: number): string {
 }
 
 export function describeChanges(now: PlanFigures, before: PlanFigures): PlanChanges {
-  // Before-tax and after-tax spending can't be subtracted: say what it was.
-  const spending = (perYear: number) =>
-    now.spendsAmount === before.spendsAmount
-      ? signedChange(now.annualSpending / perYear, before.annualSpending / perYear)
-      : `Was ${formatCompactCurrency(before.annualSpending / perYear)} ${before.spendsAmount ? 'after' : 'before'} tax`;
-
   let longevity: string;
   if (now.depletionAge !== null && before.depletionAge !== null) {
     const years = now.depletionAge - before.depletionAge;
@@ -157,8 +167,8 @@ export function describeChanges(now: PlanFigures, before: PlanFigures): PlanChan
 
   return {
     portfolio: signedChange(now.portfolio, before.portfolio),
-    monthly: spending(12),
-    annual: spending(1),
+    monthly: signedChange(now.afterTaxSpending / 12, before.afterTaxSpending / 12),
+    annual: signedChange(now.afterTaxSpending, before.afterTaxSpending),
     longevity,
     taxes: signedChange(now.taxes, before.taxes),
     penalties: signedChange(now.penalties, before.penalties),

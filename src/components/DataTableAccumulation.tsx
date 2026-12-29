@@ -112,6 +112,7 @@ export function DataTableAccumulation({
   return (
     <Figure
       title="Year-by-year data"
+      caption="In the future dollars of each year, so amounts grow with inflation. The charts above are in today's dollars."
       disclosure={{ open: isExpanded, onToggle: () => setIsExpanded(open => !open) }}
       actions={isExpanded && <CsvDownloadButton getTable={buildCsvTable} />}
     >

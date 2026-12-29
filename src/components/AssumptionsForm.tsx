@@ -12,7 +12,7 @@ interface AssumptionsFormProps {
   /** First retirement age, so a new spending change starts after it. */
   retirementAge: number;
   /**
-   * What the plan spends in its first retirement year, in today's dollars:
+   * What the plan spends in its first retirement year, after tax in today's dollars:
    * the starting amount when switching to "Amount I'll spend".
    */
   currentSpendingToday: number;

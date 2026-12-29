@@ -53,6 +53,7 @@ import { getCountryConfig, type CountryCode, type CountryConfig } from './countr
 import { resolvePlanInputs } from './utils/planInputs';
 import { calculatePlanFixes, type PlanInputs } from './utils/planFixes';
 import { riskSpending, toRiskPlan } from './utils/riskModel';
+import { accumulationInTodaysDollars, retirementInTodaysDollars } from './utils/todaysDollars';
 import { useRisk } from './hooks/useRisk';
 import { Layout } from './components/Layout';
 import { AccountList } from './components/AccountList';
@@ -85,7 +86,6 @@ import { LiveValue, SettlingSegmentedControl, TabPanelFrame } from './components
 import { LENS_REST_MS } from './components/lens';
 import { v4 as uuidv4 } from 'uuid';
 import { checkContributionLimits } from './countries/usa/contributionLimits';
-import { presentValue } from './utils/export/realDollars';
 import {
   RETURN_SCENARIO_LABELS,
   describeAdjustment,
@@ -322,14 +322,29 @@ function AppContent() {
   );
   const planFixes = useMemo(() => calculatePlanFixes(plan), [plan]);
 
+  // The charts show today's dollars, like the Summary; the tables and
+  // exports keep the engine's future dollars.
+  const accumulationToday = useMemo(
+    () => accumulationInTodaysDollars(accumulation, profile, shown.assumptions.inflationRate),
+    [accumulation, profile, shown]
+  );
+  const retirementToday = useMemo(
+    () => retirementInTodaysDollars(retirement, profile, shown.assumptions.inflationRate),
+    [retirement, profile, shown]
+  );
+
+  const figures = useMemo(
+    () => planFigures(profile, shown.assumptions, accumulation, retirement),
+    [profile, shown, accumulation, retirement]
+  );
+
   // What the unsaved changes did to the key figures. Starting numbers nobody
   // saved are nothing to measure against.
   const changes = useMemo(() => {
     if (!edited || openPlan.sample) return undefined;
-    const now = planFigures(profile, shown.assumptions, accumulation, retirement);
     const before = evaluatePlan(openPlan.saved, shownScenario).figures;
-    return now && before ? describeChanges(now, before) : undefined;
-  }, [edited, openPlan, profile, shown, accumulation, retirement, shownScenario]);
+    return figures && before ? describeChanges(figures, before) : undefined;
+  }, [edited, openPlan, figures, shownScenario]);
 
   // Every version of this country's plans that can be compared: the open plan
   // first, then the one it was changed from.
@@ -772,10 +787,10 @@ function AppContent() {
               caption={
                 alreadyRetired
                   ? 'Balances today by tax treatment and by account.'
-                  : `Balances at age ${profile.retirementAge} by tax treatment and by account, in the future dollars of that year.`
+                  : `Balances at age ${profile.retirementAge} by tax treatment and by account, in today's dollars.`
               }
             >
-              <ChartComposition accounts={shown.accounts} result={accumulation} />
+              <ChartComposition accounts={shown.accounts} result={accumulationToday} />
             </Figure>
           </>
         )}
@@ -794,9 +809,9 @@ function AppContent() {
               <>
                 <Figure
                   title="Account growth"
-                  caption={`Projected balance of each account from age ${profile.currentAge} to ${profile.retirementAge}, in the future dollars of each year.`}
+                  caption={`Projected balance of each account from age ${profile.currentAge} to ${profile.retirementAge}, in today's dollars.`}
                 >
-                  <ChartAccumulation accounts={shown.accounts} result={accumulation} />
+                  <ChartAccumulation accounts={shown.accounts} result={accumulationToday} />
                 </Figure>
 
                 <DataTableAccumulation
@@ -809,7 +824,7 @@ function AppContent() {
             )}
 
             <Figure title={compositionTitle}>
-              <ChartComposition accounts={shown.accounts} result={accumulation} />
+              <ChartComposition accounts={shown.accounts} result={accumulationToday} />
             </Figure>
           </>
         )}
@@ -822,23 +837,23 @@ function AppContent() {
           <>
             <Figure
               title="Portfolio drawdown"
-              caption={`Remaining balance of each account from age ${Math.max(profile.retirementAge, profile.currentAge)} through ${profile.lifeExpectancy} at the end of each year, after that year's withdrawals and growth, in the future dollars of each year.`}
+              caption={`Remaining balance of each account from age ${Math.max(profile.retirementAge, profile.currentAge)} through ${profile.lifeExpectancy} at the end of each year, after that year's withdrawals and growth, in today's dollars.`}
             >
-              <ChartDrawdown accounts={shown.accounts} result={retirement} />
+              <ChartDrawdown accounts={shown.accounts} result={retirementToday} />
             </Figure>
 
             <Figure
               title="Annual retirement income"
-              caption="Gross income by source each year, with the tax paid and what remains after it, in the future dollars of each year."
+              caption="Gross income by source each year, with the tax paid and what remains after it, in today's dollars."
             >
-              <ChartIncome result={retirement} incomeStreams={incomeStreams} />
+              <ChartIncome result={retirementToday} incomeStreams={incomeStreams} />
             </Figure>
 
             <Figure
               title="Tax burden over time"
-              caption="Tax paid each year of retirement, in the future dollars of each year, and the effective rate on that year's income."
+              caption="Tax paid each year of retirement, in today's dollars, and the effective rate on that year's income."
             >
-              <ChartTax result={retirement} />
+              <ChartTax result={retirementToday} />
             </Figure>
 
             <DataTableWithdrawal
@@ -882,7 +897,7 @@ function AppContent() {
         )}
       </>
     ),
-    [visibleTab, shown, profile, alreadyRetired, compositionTitle, incomeStreams, accumulation, retirement, requiredPortfolio, planFixes, country, risk, riskProgress, assumptions, setAssumptions, testedSpending, tabState, shownScenario, changes, compareOptions, compareKeys, countryConfig, otherCountryCount]
+    [visibleTab, shown, profile, alreadyRetired, compositionTitle, incomeStreams, accumulationToday, retirementToday, accumulation, retirement, requiredPortfolio, planFixes, country, risk, riskProgress, assumptions, setAssumptions, testedSpending, tabState, shownScenario, changes, compareOptions, compareKeys, countryConfig, otherCountryCount]
   );
 
   return (
@@ -1064,11 +1079,7 @@ function AppContent() {
               assumptions={assumptions}
               onChange={setAssumptions}
               retirementAge={profile.retirementAge}
-              currentSpendingToday={presentValue(
-                retirement.sustainableAnnualWithdrawal,
-                Math.max(0, profile.retirementAge - profile.currentAge),
-                assumptions.inflationRate
-              )}
+              currentSpendingToday={figures?.afterTaxSpending ?? 0}
             />
           </SidebarSection>
           </div>
