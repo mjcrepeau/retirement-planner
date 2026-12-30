@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback, useLayoutEffect, useRef } from 'react';
-import { parseNumberInput } from '../utils/parseNumber';
+import { MAX_AMOUNT, parseNumberInput } from '../utils/parseNumber';
 
 interface NumberInputProps {
   /** Undefined shows an empty field (with `onClear`, for optional values). */
@@ -159,6 +159,8 @@ export function NumberInput({
     if (max !== undefined && constrainedValue > (isPercentage ? max / 100 : max)) {
       constrainedValue = isPercentage ? max / 100 : max;
     }
+    // No amount is larger than a plan file may hold ("2000b").
+    if (!isPercentage) constrainedValue = Math.min(constrainedValue, MAX_AMOUNT);
 
     // Update parent with constrained value
     onChange(constrainedValue);

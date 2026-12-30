@@ -12,6 +12,7 @@ import {
 } from '../../types';
 import { getCountryConfig, type CountryCode } from '../../countries';
 import { DEFAULT_PROFILE } from '../constants';
+import { MAX_AMOUNT } from '../parseNumber';
 import { REINVESTED_ID_MARKER } from '../reinvestment';
 import { cleanPlanName, type PlanData, type SavedPlan } from '../savedPlans';
 
@@ -143,8 +144,6 @@ function num(value: unknown, label: string): number {
 // Values are checked as well as types: the import is written to localStorage,
 // so a bad value would stick (a life expectancy of 1e7 hangs every reload).
 
-/** Ceiling on any dollar amount, far above any real plan. */
-const MAX_AMOUNT = 1e12;
 /** Returns can't fall below −100%; matches MIN_RETURN in returnScenarios.ts. */
 const MIN_RETURN = -0.99;
 const MAX_AGE = 120;
