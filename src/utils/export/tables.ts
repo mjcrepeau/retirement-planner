@@ -335,7 +335,8 @@ export function buildAccumulationTable(
 
 /** A stream's nominal income in a year, or null when it isn't paying. */
 function streamIncome(stream: IncomeStream, yearData: YearlyWithdrawal): number | null {
-  return stream.id in yearData.incomeByStream ? yearData.incomeByStream[stream.id] : null;
+  // Own keys only: an id such as "toString" is "in" every object.
+  return Object.hasOwn(yearData.incomeByStream, stream.id) ? yearData.incomeByStream[stream.id] : null;
 }
 
 export function buildWithdrawalTable(
