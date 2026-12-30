@@ -524,7 +524,8 @@ export function SummaryCards({
   if (isCanada && (profile.socialSecurityBenefit ?? 0) > 0) {
     events.push({ age: profile.socialSecurityStartAge || 65, label: 'CPP' });
   }
-  if (isCanada && (profile.secondaryBenefitAmount ?? 0) > 0) {
+  // An unset OAS amount is the full pension, which the engine pays.
+  if (isCanada && (profile.secondaryBenefitAmount === undefined || profile.secondaryBenefitAmount > 0)) {
     events.push({ age: profile.secondaryBenefitStartAge || 65, label: 'OAS' });
   }
   if (accounts.some(a => countryConfig.isTraditionalAccount(a.type))) {

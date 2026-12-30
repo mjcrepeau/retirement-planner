@@ -11,6 +11,7 @@ import {
   type YearlyWithdrawal,
 } from '../types';
 import { getCountryConfig } from '../countries';
+import { OAS_MAX_MONTHLY } from '../countries/canada/constants';
 import { DEFAULT_SALARY_GROWTH } from './constants';
 import { presentValue } from './export/realDollars';
 import { formatCompactCurrency, formatCurrency } from './format';
@@ -214,12 +215,15 @@ function profileFields({ profile, country }: PlanData): Fields {
       ['Taxed as', profile.incomeSplitting ? 'A couple' : 'One person'],
       ['CPP', profile.socialSecurityBenefit ? `${money(profile.socialSecurityBenefit, country)} a year` : 'None'],
       ['CPP starts', `Age ${profile.socialSecurityStartAge ?? 65}`],
-      ['OAS', profile.secondaryBenefitAmount ? `${money(profile.secondaryBenefitAmount, country)} a year` : 'None'],
+      // Unset means the full pension, as the form shows and the engine pays.
+      ['OAS', oasAmount(profile) ? `${money(oasAmount(profile), country)} a year` : 'None'],
       ['OAS starts', `Age ${profile.secondaryBenefitStartAge ?? 65}`]
     );
   }
   return fields;
 }
+
+const oasAmount = (profile: PlanData['profile']) => profile.secondaryBenefitAmount ?? OAS_MAX_MONTHLY * 12;
 
 function assumptionFields({ assumptions, profile, country }: PlanData, scenario: ReturnScenario): Fields {
   const amount = spendsAmount(assumptions);
