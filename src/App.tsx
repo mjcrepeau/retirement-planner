@@ -23,6 +23,8 @@ import {
   firstLibrary,
   importConflicts,
   importPlans,
+  restorePlan,
+  undoImport,
   parseLibrary,
   planEntries,
   renamePlan,
@@ -585,7 +587,7 @@ function AppContent() {
         message: `${openPlan.name} deleted`,
         undo: () => {
           const { openPlans: now, applyPlans: apply } = latestPlans.current;
-          apply(addPlan(now, plans[index], true, index));
+          apply(restorePlan(now, plans[index], index));
         },
       });
     });
@@ -630,14 +632,19 @@ function AppContent() {
 
   const finishImport = (incoming: IncomingPlan[], onConflict: 'replace' | 'keep') => {
     setPendingImport(null);
-    const before = { library, working };
+    const before = openPlans;
     const next = importPlans(openPlans, incoming, onConflict, uuidv4);
     const count = incoming.length;
     // As listed: a number may have been added to it.
     const name = next.library.plans.find(plan => plan.saved === incoming[0].saved)?.name ?? incoming[0].name;
     applyPlans(next, {
       message: count === 1 ? `${name} imported` : `${count} plans imported`,
-      ...(onConflict === 'replace' && { undo: () => latestPlans.current.applyPlans(before) }),
+      ...(onConflict === 'replace' && {
+        undo: () => {
+          const { openPlans: now, applyPlans: apply } = latestPlans.current;
+          apply(undoImport(now, before, next));
+        },
+      }),
     });
   };
 

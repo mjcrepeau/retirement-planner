@@ -41,6 +41,8 @@ import {
   firstLibrary,
   importConflicts,
   importPlans,
+  restorePlan,
+  undoImport,
   parseLibrary,
   renamePlan,
   revertPlan,
@@ -173,6 +175,15 @@ function testDeleting(): void {
   const last = deletePlan(state([plan('a', 'A')]), 'a', fallback);
   assertEqual([ids(last), last.library.openId], [['new'], 'new'], 'Deleting the only plan starts a new one');
   assertEqual(ids(addPlan(last, plan('a', 'A'), true, 0)), ['a'], 'and undoing that leaves no leftover');
+  // The sample that opened in its place has the freed name; edited before
+  // the undo, it stays, so it is numbered.
+  const only = state([plan('m', 'My plan', data(61))]);
+  const sampleEdited = { ...deletePlan(only, 'm', fallback), working: data(50) };
+  const restored = restorePlan(sampleEdited, closeAll(only)[0], 0);
+  assertEqual(restored.library.plans.map(p => [p.id, p.name]), [['m', 'My plan'], ['new', 'My plan (2)']],
+    'Undo never leaves two plans with one name');
+  assertEqual([restored.library.openId, age(restored.working)], ['m', 61], 'and opens the plan it brought back');
+  assertEqual(ids(restorePlan(gone, closeAll(start)[1], 1)), ['a', 'b', 'c'], 'With no clash it only puts the plan back');
   const other = deletePlan(state([plan('ca', 'CA', data(65, 'CA')), plan('a', 'A')], 'a'), 'a', fallback);
   assertEqual(other.library.openId, 'new', 'It never lands on the other country’s plan');
 }
@@ -197,6 +208,25 @@ function testImporting(): void {
   const several = importPlans(start, [{ name: 'Late', saved: data(70) }, { name: 'Late', saved: data(71) }], 'replace', newId);
   assertEqual(several.library.plans.map(p => [p.name, age(p.saved)]), [['Early', 60], ['Late', 70], ['Late (2)', 71]], 'Two of one name don’t overwrite each other');
   assertEqual([several.library.openId, age(several.working)], ['a', 59], 'Importing several leaves the open plan open');
+
+  // Undo of a replace: what the import did is taken back, nothing else.
+  const editedSince = { ...several, working: data(58) };
+  const undone = undoImport(editedSince, start, several);
+  assertEqual(undone.library.plans.map(p => [p.name, age(p.saved)]), [['Early', 60], ['Late', 68]],
+    'Undo puts the replaced plan back and drops the added one');
+  assertEqual([undone.library.openId, age(undone.working)], ['a', 58], 'and keeps a change made since to the open plan');
+  const undoneOpen = undoImport(replaced, start, replaced);
+  assertEqual([age(undoneOpen.working), age(get(undoneOpen, 'a')?.saved)], [59, 60],
+    'Undoing a replace of the open plan brings back its edits');
+
+  // From an untouched sample, replacing the other country's plan must not
+  // open it: that reloads the page and the undo with it.
+  const caSample = state([plan('us', 'Saved', data(60)), plan('s', 'My plan', data(65, 'CA'), { sample: true })], 's');
+  const across = importPlans(caSample, [{ name: 'Saved', saved: data(61) }], 'replace', newId);
+  assertEqual([across.library.openId, age(get(across, 'us')?.saved)], ['s', 61],
+    'A replace never opens the other country’s plan');
+  const acrossUndone = undoImport(across, caSample, across);
+  assertEqual([ids(acrossUndone), age(get(acrossUndone, 'us')?.saved)], [['us', 's'], 60], 'so it can be undone');
 
   const fresh: OpenPlans = { library: firstLibrary(data(), true), working: data() };
   const intoFresh = importPlans(fresh, [{ name: 'My plan', saved: data(50) }, { name: 'B', saved: data(51) }], 'keep', newId);
