@@ -238,6 +238,25 @@ function testUSRMD(): void {
   assertApprox(at(born1960, 74).withdrawals.ira, 0, 0, 'Born 1960, age 74: no RMD');
   assertApprox(at(born1960, 71).rmdAmount + at(born1960, 74).rmdAmount, 0, 0, 'Born 1960: rmdAmount 0 before 75');
   assertApprox(at(born1960, 75).withdrawals.ira, 530000 / 24.6, 0.01, 'Born 1960, age 75: first RMD, 1/24.6');
+
+  console.log('\n--- Each account pays its own RMD ---');
+  // Two traditional accounts at 73 (born 1953): each owes 1/26.5 of its own
+  // balance, not the total from whichever is listed first.
+  const profile: Profile = {
+    country: 'US', currentAge: 73, retirementAge: 73, lifeExpectancy: 75,
+    region: 'TX', filingStatus: 'single', stateTaxRate: 0,
+  };
+  const accounts = [
+    account({ id: 'k', type: 'traditional_401k', balance: 265000 }),
+    account({ id: 'ira', type: 'traditional_ira', balance: 530000 }),
+  ];
+  const assumptions: Assumptions = { inflationRate: 0, safeWithdrawalRate: 0, retirementReturnRate: 0 };
+  const [first] = calculateWithdrawals(
+    accounts, profile, assumptions, calculateAccumulation(accounts, profile, us), us, []
+  ).yearlyWithdrawals;
+  assertApprox(first.withdrawals.k, 265000 / 26.5, 0.01, 'The 401(k) pays 1/26.5 of its own balance');
+  assertApprox(first.withdrawals.ira, 530000 / 26.5, 0.01, 'The IRA pays 1/26.5 of its own balance');
+  assertApprox(first.rmdAmount, 795000 / 26.5, 0.01, 'The year\'s RMD is their sum');
 }
 
 function testEarlyWithdrawalFallback(): void {

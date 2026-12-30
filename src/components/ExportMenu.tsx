@@ -5,7 +5,8 @@ export interface ExportMenuActions {
   /** Unset with a single plan. */
   onExportAll?: () => void;
   onImportFile: (file: File) => void;
-  onPrintReport: () => void;
+  /** Unset when there is nothing to print (no accounts). */
+  onPrintReport?: () => void;
 }
 
 interface ExportMenuProps extends ExportMenuActions {
@@ -101,7 +102,9 @@ export function ExportMenu({
     };
   }, [isOpen]);
 
-  const items = ITEMS.filter(item => item.id !== 'exportAll' || onExportAll);
+  const items = ITEMS.filter(
+    item => (item.id !== 'exportAll' || onExportAll) && (item.id !== 'print' || onPrintReport)
+  );
 
   const runAction = (id: (typeof ITEMS)[number]['id']) => {
     setIsOpen(false);
@@ -114,7 +117,7 @@ export function ExportMenu({
     } else if (id === 'import') {
       fileInputRef.current?.click();
     } else {
-      onPrintReport();
+      onPrintReport?.();
       onAfterAction?.();
     }
   };

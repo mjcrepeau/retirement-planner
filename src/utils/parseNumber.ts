@@ -2,6 +2,13 @@
 const SUFFIX_EXPONENTS: Record<string, number> = { k: 3, m: 6, b: 9 };
 
 /**
+ * The largest dollar amount a field takes and a plan file may hold
+ * (1 trillion). One limit for both, so a plan typed in can be exported and
+ * read back.
+ */
+export const MAX_AMOUNT = 1e12;
+
+/**
  * Parse what someone typed into a number field. Thousands separators, a
  * dollar sign, a percent sign and spaces are ignored; a k, m or b suffix
  * (any case) multiplies by a thousand, a million or a billion, so "150k" is

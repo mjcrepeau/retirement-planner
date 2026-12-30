@@ -448,7 +448,7 @@ export function DataTableWithdrawal({
                     <tr key={yearData.age} className={ROW}>
                       <td className={TD_AGE}>{yearData.age}</td>
                       {incomeStreams.map(stream => {
-                        if (!(stream.id in yearData.incomeByStream)) {
+                        if (!Object.hasOwn(yearData.incomeByStream, stream.id)) {
                           return <td key={stream.id} className={`${TD} text-right text-ink-2`}>–</td>;
                         }
                         const amount = yearData.incomeByStream[stream.id];

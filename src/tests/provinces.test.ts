@@ -155,10 +155,32 @@ function expectedFederal(taxable: number, province: string): number {
   return province === 'QC' ? tax * (1 - QC_ABATEMENT) : tax;
 }
 
+/**
+ * The Ontario Health Premium as the province's own table lays it out, band
+ * by band of taxable income (Ontario Taxation Act s. 33.1; never indexed).
+ */
+function ontarioHealthPremium(taxable: number): number {
+  if (taxable <= 20000) return 0;
+  if (taxable <= 25000) return 0.06 * (taxable - 20000);
+  if (taxable <= 36000) return 300;
+  if (taxable <= 38500) return 300 + 0.06 * (taxable - 36000);
+  if (taxable <= 48000) return 450;
+  if (taxable <= 48600) return 450 + 0.25 * (taxable - 48000);
+  if (taxable <= 72000) return 600;
+  if (taxable <= 72600) return 600 + 0.25 * (taxable - 72000);
+  if (taxable <= 200000) return 750;
+  if (taxable <= 200600) return 750 + 0.25 * (taxable - 200000);
+  return 900;
+}
+
 function expectedProvincial(taxable: number, province: string): number {
   const tax = basicTax(taxable, PROVINCES[province]);
   if (province !== 'ON') return tax;
-  return tax + ON_SURTAX.reduce((sum, [threshold, rate]) => sum + rate * Math.max(0, tax - threshold), 0);
+  return (
+    tax +
+    ON_SURTAX.reduce((sum, [threshold, rate]) => sum + rate * Math.max(0, tax - threshold), 0) +
+    ontarioHealthPremium(taxable)
+  );
 }
 
 function profile(region: string, incomeSplitting = false): Profile {
@@ -253,17 +275,17 @@ function testOntarioSurtax(): void {
   assertApprox(calculateProvincialIncomeTax(96892, 'ON', 1), expectedProvincial(96892, 'ON'), 0.01,
     'ON at $96,892 (20% surtax threshold)');
   const justBelow = calculateProvincialIncomeTax(96800, 'ON', 1);
-  assertApprox(justBelow, basicTax(96800, PROVINCES.ON), 0.01, 'ON at $96,800: no surtax yet');
+  assertApprox(justBelow, basicTax(96800, PROVINCES.ON) + 750, 0.01, 'ON at $96,800: no surtax yet (and the $750 health premium)');
   const above = calculateProvincialIncomeTax(105000, 'ON', 1);
   const base105 = basicTax(105000, PROVINCES.ON);
-  assertApprox(above, base105 + 0.2 * (base105 - 5940), 0.01, 'ON at $105,000: 20% surtax only');
+  assertApprox(above, base105 + 0.2 * (base105 - 5940) + 750, 0.01, 'ON at $105,000: 20% surtax only');
   // Worked by hand for $260,000:
   //   55,023 × 5.05% = 2,778.66; 55,026 × 9.15% = 5,034.88;
   //   39,951 × 11.16% = 4,458.53; 70,000 × 12.16% = 8,512.00;
   //   40,000 × 13.16% = 5,264.00 → 26,048.07; less 13,261 × 5.05% = 669.68
   //   → basic 25,378.39; surtax 20% × 19,438.39 + 36% × 17,775.39
   //   = 3,887.68 + 6,399.14 → 35,665.21.
-  assertApprox(calculateProvincialIncomeTax(260000, 'ON', 1), 35665.21, 0.02, 'ON tax on $260,000 = $35,665.21 (by hand)');
+  assertApprox(calculateProvincialIncomeTax(260000, 'ON', 1), 35665.21 + 900, 0.02, 'ON tax on $260,000 = $35,665.21 (by hand) + the $900 health premium');
 }
 
 function testQuebecAbatement(): void {
@@ -305,7 +327,31 @@ function testIncomeSplitting(): void {
   assertApprox(saved > 0 ? 1 : 0, 1, 0, 'Splitting lowers the tax');
 }
 
+function testOntarioHealthPremium(): void {
+  section('ONTARIO HEALTH PREMIUM');
+  // The published table's own figures, not the function above.
+  const table: [number, number][] = [
+    [0, 0], [20000, 0], [22000, 120], [25000, 300], [36000, 300], [37000, 360], [38500, 450],
+    [48000, 450], [48300, 525], [48600, 600], [72000, 600], [72300, 675], [72600, 750],
+    [200000, 750], [200400, 850], [200600, 900], [1000000, 900],
+  ];
+  const without = (income: number) => expectedProvincial(income, 'ON') - ontarioHealthPremium(income);
+  for (const [income, premium] of table) {
+    assertApprox(calculateProvincialIncomeTax(income, 'ON', 1) - without(income), premium, 0.01,
+      `Premium on $${income.toLocaleString()} = $${premium}`);
+  }
+  // Not indexed: the same income pays the same premium at any index factor.
+  const indexed = calculateProvincialIncomeTax(60000, 'ON', 2);
+  const basic = Math.max(0, bracketTax(60000, PROVINCES.ON.table.map(([max, rate]) => [max * 2, rate])) - PROVINCES.ON.bpa * 2 * 0.0505);
+  assertApprox(indexed - basic, 600, 0.01, 'Premium on $60,000 is $600 with brackets indexed ×2');
+  // Per person: a couple splitting $90,000 pays two premiums on $45,000.
+  const couple = ca.calculateYearlyTaxes(90000, 0, profile('ON', true), 1);
+  assertApprox(couple.regionalTax, 2 * (without(45000) + 450), 0.01, 'A couple pays the premium each, on half the income');
+  assertApprox(calculateProvincialIncomeTax(60000, 'BC', 1), expectedProvincial(60000, 'BC'), 0.01, 'No premium outside Ontario');
+}
+
 testSeniorAmounts();
+testOntarioHealthPremium();
 testEveryProvince();
 testFederal();
 testOntarioSurtax();

@@ -411,6 +411,12 @@ function checkRetirement(
     return;
   }
   const start = effectiveRetirementAge(profile);
+  // The page's own result is empty without years of retirement
+  // (calculateRetirementPhase); the engine called directly runs the one year.
+  if (label === 'retirement' && profile.lifeExpectancy <= start) {
+    check(rows.length === 0, () => `${label}: rows without years of retirement`);
+    return;
+  }
   const expectedRows = profile.lifeExpectancy - start + 1;
   const growthAt = (age: number) =>
     (1 + shownAssumptions.retirementReturnRate) * (run.growthFactors?.[age - profile.currentAge] ?? 1);

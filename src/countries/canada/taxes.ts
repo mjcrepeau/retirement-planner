@@ -8,6 +8,7 @@ import {
   PROVINCIAL_INDEXATION,
   PROVINCIAL_FIXED_THRESHOLDS,
   ONTARIO_SURTAX,
+  ONTARIO_HEALTH_PREMIUM,
   AGE_AMOUNT_REDUCTION_RATE,
   FEDERAL_SENIOR_CREDITS,
   PROVINCIAL_SENIOR_CREDITS,
@@ -154,13 +155,27 @@ function indexProvincialBrackets(
 }
 
 /**
+ * One person's Ontario Health Premium on their taxable income: nothing up
+ * to $20,000, then stepping up to $900 past $200,600. Never indexed.
+ */
+export function calculateOntarioHealthPremium(taxableIncome: number): number {
+  let premium = 0;
+  for (const step of ONTARIO_HEALTH_PREMIUM) {
+    if (taxableIncome <= step.from) break;
+    premium = Math.min(step.premium, premium + step.rate * (taxableIncome - step.from));
+  }
+  return premium;
+}
+
+/**
  * Calculate provincial income tax.
  *
  * `indexFactor` scales brackets and the basic personal amount where the
  * province indexes them in law (PROVINCIAL_INDEXATION); thresholds a
  * province fixes, or a province that doesn't index, stay at the current
  * figures. `seniorAmount` (provincialSeniorAmount) adds to the basic
- * personal amount, already indexed.
+ * personal amount, already indexed. Ontario's includes its surtax and the
+ * Ontario Health Premium.
  */
 export function calculateProvincialIncomeTax(
   income: number,
@@ -198,7 +213,8 @@ export function calculateProvincialIncomeTax(
     const surtax =
       ONTARIO_SURTAX.rate1 * Math.max(0, basicTax - t1) +
       ONTARIO_SURTAX.rate2 * Math.max(0, basicTax - t2);
-    return basicTax + surtax;
+    // The health premium is not income tax in law, but it is paid with it.
+    return basicTax + surtax + calculateOntarioHealthPremium(income);
   }
 
   return basicTax;

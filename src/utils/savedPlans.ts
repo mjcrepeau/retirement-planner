@@ -72,13 +72,28 @@ export function uniquePlanName(name: string, plans: SavedPlan[]): string {
   }
 }
 
+/**
+ * A field holding what leaving it unset means: the forms write these when a
+ * choice is made and taken back (a couple switched back to one person, a
+ * spending change added and removed, a salary cleared).
+ */
+function isUnsetValue(key: string, value: unknown): boolean {
+  return (
+    value === undefined ||
+    (key === 'spendingMode' && value === 'withdrawalRate') ||
+    (key === 'incomeSplitting' && value === false) ||
+    (key === 'salary' && value === 0) ||
+    (key === 'spendingSteps' && Array.isArray(value) && value.length === 0)
+  );
+}
+
 /** Keys sorted and unset fields left out, so equal plans give equal text. */
 function canonical(value: unknown): unknown {
   if (Array.isArray(value)) return value.map(canonical);
   if (typeof value !== 'object' || value === null) return value;
   return Object.fromEntries(
     Object.entries(value)
-      .filter(([key, v]) => v !== undefined && !(key === 'spendingMode' && v === 'withdrawalRate'))
+      .filter(([key, v]) => !isUnsetValue(key, v))
       .sort(([a], [b]) => (a < b ? -1 : 1))
       .map(([key, v]) => [key, canonical(v)])
   );
@@ -174,6 +189,21 @@ export function deletePlan(state: OpenPlans, id: string, fallback: SavedPlan): O
   return next ? openFrom(rest, next.id) : openFrom([...rest, fallback], fallback.id);
 }
 
+/**
+ * Undoes a delete: puts the plan back at `index` and opens it. A plan that
+ * took its name meanwhile (the sample that opened in its place, since
+ * edited) is numbered, so names stay unique.
+ */
+export function restorePlan(state: OpenPlans, plan: SavedPlan, index: number): OpenPlans {
+  const plans = closeAll(state);
+  const clash = findByName(plan.name, plans);
+  const renamed = clash
+    ? plans.map(other => (other === clash ? { ...other, name: uniquePlanName(plan.name, [...plans, plan]) } : other))
+    : plans;
+  renamed.splice(index, 0, plan);
+  return openFrom(renamed, plan.id);
+}
+
 /** A plan read from a file, named. */
 export interface IncomingPlan {
   name: string;
@@ -236,12 +266,37 @@ export function importPlans(
   }
   const openPlan = plans.find(plan => plan.id === state.library.openId)!;
   const first = plans.find(plan => plan.id === touched[0]);
-  const opens =
-    first !== undefined &&
-    (isUntouched(openPlan) ||
-      (incoming.length === 1 &&
-        (taken.size === 0 || currentData(first).country === state.working.country)));
+  // Opening the other country's plan reloads, which takes the undo away, so
+  // it never happens after a replace, even from an untouched sample.
+  const keepsUndo = taken.size === 0 || (first !== undefined && currentData(first).country === state.working.country);
+  const opens = first !== undefined && keepsUndo && (isUntouched(openPlan) || incoming.length === 1);
   return openFrom(plans, opens ? first.id : openPlan.id);
+}
+
+/**
+ * Undoes an import, given the state just before it and just after: the plans
+ * it added go, the ones it replaced come back as they were, and a sample it
+ * dropped returns. Everything else stays as it is now, so a change made
+ * since the import (to a plan it didn't touch) is kept.
+ */
+export function undoImport(now: OpenPlans, before: OpenPlans, after: OpenPlans): OpenPlans {
+  const earlier = closeAll(before);
+  const earlierById = new Map(earlier.map(plan => [plan.id, plan]));
+  const afterById = new Map(after.library.plans.map(plan => [plan.id, plan]));
+  const wasReplaced = (id: string) => {
+    const was = earlierById.get(id);
+    const became = afterById.get(id);
+    return was !== undefined && became !== undefined && was.saved !== became.saved;
+  };
+  const wasAdded = (id: string) => afterById.has(id) && !earlierById.has(id);
+  const plans = closeAll(now)
+    .filter(plan => !wasAdded(plan.id))
+    .map(plan => (wasReplaced(plan.id) ? earlierById.get(plan.id)! : plan));
+  earlier.forEach((plan, index) => {
+    if (!afterById.has(plan.id) && !plans.some(other => other.id === plan.id)) plans.splice(index, 0, plan);
+  });
+  const stillOpen = plans.some(plan => plan.id === now.library.openId);
+  return openFrom(plans, stillOpen ? now.library.openId : before.library.openId);
 }
 
 /**

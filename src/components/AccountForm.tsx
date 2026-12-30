@@ -101,7 +101,14 @@ export function AccountForm({ account, profile, onSave, onCancel, onDirtyChange 
   });
 
   const [initialData] = useState(formData);
-  const dirty = JSON.stringify(formData) !== JSON.stringify(initialData);
+  // A choice put back to what leaving it unset means is no change.
+  const text = (data: typeof formData) =>
+    JSON.stringify({
+      ...data,
+      spouse: data.spouse || undefined,
+      employerContributionsRoth: data.employerContributionsRoth || undefined,
+    });
+  const dirty = text(formData) !== text(initialData);
   useEffect(() => {
     onDirtyChange?.(dirty);
   }, [dirty, onDirtyChange]);

@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback, useLayoutEffect, useRef } from 'react';
-import { parseNumberInput } from '../utils/parseNumber';
+import { MAX_AMOUNT, parseNumberInput } from '../utils/parseNumber';
 
 interface NumberInputProps {
   /** Undefined shows an empty field (with `onClear`, for optional values). */
@@ -79,8 +79,15 @@ export function NumberInput({
     setLocalValue(toDisplayValue(value));
   }, [value, toDisplayValue]);
 
+  // Whether the text was edited since the field was focused. A field that
+  // was only visited commits nothing: its text is the value rounded for
+  // display (or a default shown for an unset value), and committing that
+  // would change a number nobody typed.
+  const edited = useRef(false);
+
   const handleChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     // Allow any input while typing (including empty, partial numbers, etc.)
+    edited.current = true;
     setLocalValue(e.target.value);
   };
 
@@ -116,6 +123,11 @@ export function NumberInput({
   };
 
   const handleBlur = () => {
+    if (!edited.current) {
+      setLocalValue(toDisplayValue(value));
+      return;
+    }
+    edited.current = false;
     if (onClear && localValue.trim() === '') {
       onClear();
       setLocalValue('');
@@ -133,6 +145,10 @@ export function NumberInput({
     // Round to nearest integer when no decimals requested (for age inputs, etc.)
     if (decimals === 0 && !isPercentage) {
       actualValue = Math.round(actualValue);
+    } else if (isPercentage) {
+      // Keep what the field shows: "4.95" in a one-decimal field would
+      // otherwise be stored as 4.95% under a display of 5.0%.
+      actualValue = Number((actualValue * 100).toFixed(decimals)) / 100;
     }
 
     // Apply min/max constraints
@@ -143,6 +159,8 @@ export function NumberInput({
     if (max !== undefined && constrainedValue > (isPercentage ? max / 100 : max)) {
       constrainedValue = isPercentage ? max / 100 : max;
     }
+    // No amount is larger than a plan file may hold ("2000b").
+    if (!isPercentage) constrainedValue = Math.min(constrainedValue, MAX_AMOUNT);
 
     // Update parent with constrained value
     onChange(constrainedValue);

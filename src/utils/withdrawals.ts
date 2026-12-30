@@ -276,10 +276,12 @@ export function calculateWithdrawals(
     const isTraditionalAccount = (type: string) =>
       countryConfig ? countryConfig.isTraditionalAccount(type) : isTraditional(type);
     let totalMinimumWithdrawal = 0;
+    const minimumByAccount: Record<string, number> = {};
     accountStates
       .filter(acc => isTraditionalAccount(acc.type))
       .forEach(acc => {
         const minWithdrawal = calculateRMD(age, acc.balance, acc.type, birthYear, countryConfig);
+        if (minWithdrawal > 0) minimumByAccount[acc.id] = minWithdrawal;
         totalMinimumWithdrawal += minWithdrawal;
       });
     const rmdAmount = totalMinimumWithdrawal;
@@ -307,7 +309,7 @@ export function calculateWithdrawals(
         states,
         accounts,  // NEW: pass full accounts array
         spendingNeed,
-        rmdAmount,
+        minimumByAccount,
         totalRetirementIncome,
         profile,
         depletionAges,
@@ -599,7 +601,8 @@ function performTaxOptimizedWithdrawal(
   accountStates: AccountState[],
   accounts: Account[],  // NEW: need full account objects
   targetSpending: number,
-  rmdAmount: number,
+  /** Each account's minimum withdrawal (RMD, RRIF minimum) for the year. */
+  minimumByAccount: Record<string, number>,
   totalRetirementIncome: number,
   profile: Profile,
   accountDepletionAges: Record<string, number | null>,
@@ -666,17 +669,17 @@ function performTaxOptimizedWithdrawal(
     getTaxTreatment(acc.type) === 'hsa'
   );
 
-  // Step 1: Take RMDs from traditional accounts (required)
+  // Step 1: Take each account's minimum (RMD, RRIF minimum) from that
+  // account. An account owing one is always available (accountStartAge).
   const needBeforeMinimum = remainingNeed;
-  let rmdRemaining = rmdAmount;
-  for (const acc of traditionalAccounts) {
-    if (rmdRemaining <= 0) break;
-    const withdrawal = Math.min(rmdRemaining, acc.balance);
+  for (const acc of accountStates) {
+    const minimum = minimumByAccount[acc.id] ?? 0;
+    if (minimum <= 0) continue;
+    const withdrawal = Math.min(minimum, acc.balance);
     acc.balance -= withdrawal;
     result.byAccount[acc.id] += withdrawal;
     result.traditionalWithdrawal += withdrawal;
     result.total += withdrawal;
-    rmdRemaining -= withdrawal;
     remainingNeed = Math.max(0, remainingNeed - withdrawal);
     recordWithdrawal(acc, withdrawal);  // NEW
 
