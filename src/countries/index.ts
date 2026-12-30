@@ -210,7 +210,7 @@ export interface CountryConfig {
   /**
    * Age at which mandatory minimum withdrawals (RMD/RRIF) begin for
    * traditional accounts, for a person born in `birthYear`.
-   * US: 73 (born before 1960) or 75 (born 1960+); Canada: 71.
+   * US: 73 (born before 1960) or 75 (born 1960+); Canada: 72 (the first RRIF minimum, the year after converting at 71).
    */
   getRMDStartAge: (birthYear: number) => number;
 
