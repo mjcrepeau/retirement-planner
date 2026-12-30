@@ -111,6 +111,7 @@ Like any planner, it simplifies. For example, it doesn't optimize the withdrawal
 
 - **bwillem** ([@bwillem](https://github.com/bwillem)) - Multi-country support (Canada)
 - **Josh Smith** ([@smithgotsurf](https://github.com/smithgotsurf)) - Configurable account withdrawal age, Income Streams feature
+- **Zebble** ([@Zebble](https://github.com/Zebble)) - Docker deployment fix
 - **Nate Werner** ([@NateWerner](https://github.com/NateWerner)) - Designs for salary and raise modeling, fixed-payment pensions, and spending that changes by age ([#13](https://github.com/mjcrepeau/retirement-planner/pull/13))
 
 ## License
