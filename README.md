@@ -109,8 +109,8 @@ Like any planner, it simplifies. For example, it doesn't optimize the withdrawal
 
 ## Contributors
 
-- **bwillem** ([@bguenther3](mailto:bguenther3@gmail.com)) - Multi-country support (Canada)
-- **Josh Smith** ([smithgotsurf@gmail.com](mailto:smithgotsurf@gmail.com)) - Configurable account withdrawal age, Income Streams feature
+- **bwillem** ([@bwillem](https://github.com/bwillem)) - Multi-country support (Canada)
+- **Josh Smith** ([@smithgotsurf](https://github.com/smithgotsurf)) - Configurable account withdrawal age, Income Streams feature
 - **Nate Werner** ([@NateWerner](https://github.com/NateWerner)) - Designs for salary and raise modeling, fixed-payment pensions, and spending that changes by age ([#13](https://github.com/mjcrepeau/retirement-planner/pull/13))
 
 ## License
