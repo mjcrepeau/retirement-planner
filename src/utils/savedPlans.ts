@@ -72,13 +72,28 @@ export function uniquePlanName(name: string, plans: SavedPlan[]): string {
   }
 }
 
+/**
+ * A field holding what leaving it unset means: the forms write these when a
+ * choice is made and taken back (a couple switched back to one person, a
+ * spending change added and removed, a salary cleared).
+ */
+function isUnsetValue(key: string, value: unknown): boolean {
+  return (
+    value === undefined ||
+    (key === 'spendingMode' && value === 'withdrawalRate') ||
+    (key === 'incomeSplitting' && value === false) ||
+    (key === 'salary' && value === 0) ||
+    (key === 'spendingSteps' && Array.isArray(value) && value.length === 0)
+  );
+}
+
 /** Keys sorted and unset fields left out, so equal plans give equal text. */
 function canonical(value: unknown): unknown {
   if (Array.isArray(value)) return value.map(canonical);
   if (typeof value !== 'object' || value === null) return value;
   return Object.fromEntries(
     Object.entries(value)
-      .filter(([key, v]) => v !== undefined && !(key === 'spendingMode' && v === 'withdrawalRate'))
+      .filter(([key, v]) => !isUnsetValue(key, v))
       .sort(([a], [b]) => (a < b ? -1 : 1))
       .map(([key, v]) => [key, canonical(v)])
   );
