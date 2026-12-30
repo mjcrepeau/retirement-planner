@@ -52,7 +52,7 @@ import { CountryProvider, useCountry } from './contexts/CountryContext';
 import { getCountryConfig, type CountryCode, type CountryConfig } from './countries';
 import { resolvePlanInputs } from './utils/planInputs';
 import { calculatePlanFixes, type PlanInputs } from './utils/planFixes';
-import { riskSpending, toRiskPlan } from './utils/riskModel';
+import { startingRiskSpending, toRiskPlan } from './utils/riskModel';
 import { accumulationInTodaysDollars, retirementInTodaysDollars } from './utils/todaysDollars';
 import { useRisk } from './hooks/useRisk';
 import { Layout } from './components/Layout';
@@ -194,7 +194,7 @@ const RETURN_SCENARIO_OPTIONS = (['conservative', 'expected', 'optimistic'] as c
 
 function AppContent() {
   // Country context
-  const { country, config: countryConfig } = useCountry();
+  const { country, config: countryConfig, guardSwitch } = useCountry();
 
   // Another tab importing, resetting or switching country reloads this one,
   // so it never writes an old copy of the plan over the new one.
@@ -369,7 +369,7 @@ function AppContent() {
   const [riskOpened, setRiskOpened] = useState(false);
   if (visibleTab === 'risk' && !riskOpened) setRiskOpened(true);
   const riskPlan = useMemo(() => toRiskPlan(plan), [plan]);
-  const testedSpending = useMemo(() => (accounts.length > 0 ? riskSpending(plan) : 0), [accounts, plan]);
+  const testedSpending = useMemo(() => (accounts.length > 0 ? startingRiskSpending(plan) : 0), [accounts, plan]);
   const { risk, progress: riskProgress } = useRisk(riskPlan, riskOpened);
 
   // IRS limits are US-only; Canadian contribution room depends on earned
@@ -495,6 +495,12 @@ function AppContent() {
     if (drafts.current.account || drafts.current.stream) setDraftQuestion({ proceed });
     else proceed();
   };
+
+  // A country switch opens another plan too, so it asks the same question.
+  useEffect(() => guardSwitch(proceed => {
+    if (drafts.current.account || drafts.current.stream) setDraftQuestion({ proceed });
+    else proceed();
+  }), [guardSwitch]);
 
   const isNameTaken = (name: string, exceptId?: string) => {
     const other = findByName(name, library.plans.filter(plan => plan.id !== exceptId));
@@ -706,7 +712,8 @@ function AppContent() {
     onExportPlan: handleExportPlan,
     onExportAll: library.plans.length > 1 ? handleExportAll : undefined,
     onImportFile: handleImportFile,
-    onPrintReport: handlePrintReport,
+    // The report is the results, and without accounts there are none.
+    onPrintReport: accounts.length > 0 ? handlePrintReport : undefined,
   };
 
   const tabs: { id: TabType; label: string }[] = [

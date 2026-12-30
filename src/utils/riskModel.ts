@@ -4,7 +4,7 @@ import { calculateAccumulation, effectiveRetirementAge } from './projections';
 import { calculateWithdrawals } from './withdrawals';
 import { resolvePlanInputs } from './planInputs';
 import { latestRetirementAge, type PlanInputs } from './planFixes';
-import { spendsAmount } from './spending';
+import { spendingAtAge, spendsAmount } from './spending';
 import { presentValue } from './export/realDollars';
 
 /** Market histories each retirement age is run through. */
@@ -103,6 +103,17 @@ export function riskSpending(plan: PlanInputs): number {
   const { assumptions } = plan;
   if (spendsAmount(assumptions)) return assumptions.annualSpending ?? 0;
   return assumptions.riskSpending ?? plannedSpending(plan);
+}
+
+/**
+ * What the plan tested spends in its first year (today's dollars, after
+ * tax). In a plan already retired a spending change may be in effect by
+ * now, so this is not always the base amount.
+ */
+export function startingRiskSpending(plan: PlanInputs): number {
+  const { assumptions, profile } = plan;
+  if (!spendsAmount(assumptions)) return riskSpending(plan);
+  return spendingAtAge(assumptions, effectiveRetirementAge(profile), profile.retirementAge);
 }
 
 /**

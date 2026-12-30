@@ -1,5 +1,5 @@
 /* eslint-disable react-refresh/only-export-components */
-import { createContext, useContext, useState, useCallback, useMemo, ReactNode, useEffect } from 'react';
+import { createContext, useContext, useState, useCallback, useMemo, useRef, ReactNode, useEffect } from 'react';
 import { CountryCode, CountryConfig, getCountryConfig } from '../countries';
 import { Modal } from '../components/Modal';
 import { useRetained } from '../hooks/useRetained';
@@ -12,7 +12,15 @@ interface CountryContextValue {
    * defaults and reloads the page.
    */
   setCountry: (country: CountryCode) => void;
+  /**
+   * Sets what a switch must pass before its confirmation shows (the app asks
+   * about an unfinished form). Returns a function that removes it.
+   */
+  guardSwitch: (guard: SwitchGuard) => () => void;
 }
+
+/** Calls `proceed` once the switch may go ahead, or never. */
+type SwitchGuard = (proceed: () => void) => void;
 
 const CountryContext = createContext<CountryContextValue | undefined>(undefined);
 
@@ -61,8 +69,19 @@ export function CountryProvider({ children, initialCountry = 'US', onCountryChan
   const [pendingCountry, setPendingCountry] = useState<CountryCode | null>(null);
   const shownCountry = useRetained(pendingCountry);
 
+  const guard = useRef<SwitchGuard | null>(null);
+  const guardSwitch = useCallback((next: SwitchGuard) => {
+    guard.current = next;
+    return () => {
+      if (guard.current === next) guard.current = null;
+    };
+  }, []);
+
   const setCountry = useCallback((newCountry: CountryCode) => {
-    if (newCountry !== country) setPendingCountry(newCountry);
+    if (newCountry === country) return;
+    const ask = () => setPendingCountry(newCountry);
+    if (guard.current) guard.current(ask);
+    else ask();
   }, [country]);
 
   const cancelSwitch = useCallback(() => setPendingCountry(null), []);
@@ -89,7 +108,7 @@ export function CountryProvider({ children, initialCountry = 'US', onCountryChan
   }, [pendingCountry, onCountryChange]);
 
   return (
-    <CountryContext.Provider value={{ country, config, setCountry }}>
+    <CountryContext.Provider value={{ country, config, setCountry, guardSwitch }}>
       {children}
       <Modal
         open={pendingCountry !== null}

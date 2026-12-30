@@ -62,7 +62,10 @@ export function IncomeStreamForm({ incomeStream, onSave, onCancel, onDirtyChange
   });
 
   const [initialData] = useState(formData);
-  const dirty = JSON.stringify(formData) !== JSON.stringify(initialData);
+  // Rising with inflation is also what an unset choice means.
+  const text = (data: typeof formData) =>
+    JSON.stringify({ ...data, inflationAdjusted: data.inflationAdjusted === false ? false : undefined });
+  const dirty = text(formData) !== text(initialData);
   useEffect(() => {
     onDirtyChange?.(dirty);
   }, [dirty, onDirtyChange]);
