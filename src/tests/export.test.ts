@@ -1516,11 +1516,12 @@ function testScenarioValueValidation(): void {
   rejects(profile({ currentAge: 101 }), 'A current age over the form limit of 100', 'currentAge');
   rejects(profile({ retirementAge: 101 }), 'A retirement age over 100', 'retirementAge');
   rejects(profile({ lifeExpectancy: 121 }), 'A life expectancy over 120', 'lifeExpectancy');
-  rejects(profile({ lifeExpectancy: 60 }), 'A life expectancy before retirement', 'retirement age');
-  rejects(
+  // States the forms can leave a plan in (the page asks for them to be
+  // fixed), so a file exported from one must load again.
+  accepts(profile({ lifeExpectancy: 60 }), 'A life expectancy before retirement, which the form allows');
+  accepts(
     profile({ currentAge: 70, retirementAge: 65, lifeExpectancy: 68 }),
-    'A life expectancy before the current age',
-    'current age'
+    'A life expectancy before the current age, which the form allows'
   );
   accepts(
     profile({ currentAge: 70, retirementAge: 65, lifeExpectancy: 90 }),
@@ -1566,10 +1567,9 @@ function testScenarioValueValidation(): void {
   rejects(assume({ conservativeReturnSpread: -0.02 }), 'A negative scenario spread', 'conservativeReturnSpread');
 
   // Spending steps
-  rejects(
+  accepts(
     assume({ spendingMode: 'amount', spendingSteps: [{ fromAge: 75, annualSpending: 1 }, { fromAge: 75, annualSpending: 2 }] }),
-    'Two spending steps at the same age',
-    'spendingSteps'
+    'Two spending steps at the same age, which the form flags but keeps'
   );
   rejects(
     assume({ spendingSteps: [{ fromAge: 75.5, annualSpending: 1 }] }),

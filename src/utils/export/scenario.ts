@@ -309,13 +309,9 @@ function parseProfile(value: unknown, country: CountryCode): Profile {
     18,
     MAX_AGE
   );
-  if (lifeExpectancy < Math.max(currentAge, retirementAge)) {
-    fail(
-      `profile.lifeExpectancy (${lifeExpectancy}) must be at least the ${
-        currentAge > retirementAge ? 'current' : 'retirement'
-      } age (${Math.max(currentAge, retirementAge)}).`
-    );
-  }
+  // A life expectancy before the retirement age is not refused: the forms
+  // can leave a plan that way (the page then asks for the ages to be fixed),
+  // and the app must be able to read back any file it wrote.
 
   // Files saved before Canada was supported have no region: use the
   // country's default, as getCountryDefaultPlan does (and as the province
@@ -448,14 +444,13 @@ function parseIncomeStream(value: unknown, index: number, seenIds: Set<string>):
 function parseSpendingSteps(value: unknown): Assumptions['spendingSteps'] {
   if (value === undefined || value === null) return undefined;
   if (!Array.isArray(value)) fail('assumptions.spendingSteps must be a list.');
-  const ages = new Set<number>();
+  // Two steps at one age are kept, as the form keeps them (it flags them,
+  // and the engine uses the one listed last).
   return value.map((step: unknown, i: number) => {
     const label = `assumptions.spendingSteps[${i}]`;
     if (!isRecord(step)) fail(`${label} is not valid.`);
     // The inputs panel's limits for a step's age.
     const fromAge = ageIn(num(step.fromAge, `${label}.fromAge`), `${label}.fromAge`, 18, MAX_AGE);
-    if (ages.has(fromAge)) fail(`${label}.fromAge: two spending steps start at age ${fromAge}.`);
-    ages.add(fromAge);
     return {
       fromAge,
       annualSpending: amount(step.annualSpending, `${label}.annualSpending`),
