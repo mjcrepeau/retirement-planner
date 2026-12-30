@@ -47,17 +47,21 @@ interface PrintReportProps {
 
 function PrintTable({ table }: { table: ExportTable }) {
   const { currency } = table.meta;
+  // The widest tables (income and spending with its reinvested column) are
+  // set a little tighter, or they run past the 720px page.
+  const dense = table.columns.length > 11;
+  const pad = dense ? 'px-0.5' : 'px-1';
 
   return (
     <div className="print-block mb-6">
       <h3 className="text-lg font-semibold tracking-tight text-gray-900 mb-2">{table.title}</h3>
-      <table className="w-full text-[10px] border-collapse">
+      <table className={`w-full ${dense ? 'text-[9px]' : 'text-[10px]'} border-collapse`}>
         <thead>
           <tr className="border-b-2 border-gray-400">
             {table.columns.map(column => (
               <th
                 key={column.key}
-                className={`py-1 px-1 font-semibold text-gray-800 ${
+                className={`py-1 ${pad} font-semibold text-gray-800 ${
                   column.type === 'text' ? 'text-left' : 'text-right'
                 }`}
               >
@@ -72,7 +76,7 @@ function PrintTable({ table }: { table: ExportTable }) {
               {table.columns.map(column => (
                 <td
                   key={column.key}
-                  className={`py-0.5 px-1 text-gray-700 ${
+                  className={`py-0.5 ${pad} text-gray-700 ${
                     column.type === 'text' ? 'text-left' : 'text-right num'
                   }`}
                 >
@@ -88,7 +92,7 @@ function PrintTable({ table }: { table: ExportTable }) {
               {table.columns.map(column => (
                 <td
                   key={column.key}
-                  className={`py-1 px-1 text-gray-900 ${
+                  className={`py-1 ${pad} text-gray-900 ${
                     column.type === 'text' ? 'text-left' : 'text-right num'
                   }`}
                 >
