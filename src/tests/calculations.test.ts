@@ -1604,9 +1604,10 @@ function testCanadianCalculations(): void {
   //          $10,447.14 - BPA credit ($16,879 * 14% = $2,363.06) = $8,084.08
   // Ontario: $55,023 @ 5.05% = $2,778.66; $14,977 @ 9.15% = $1,370.40
   //          $4,149.06 - BPA credit ($13,261 * 5.05% = $669.68) = $3,479.38
+  //          + Ontario Health Premium on $70,000 ($600) = $4,079.38
   const caGainsTaxes = caConfig.calculateYearlyTaxes(60000, 20000, caProfile);
   assertApprox(caGainsTaxes.federalTax, 8084.08, 0.01, 'CA federal tax on $60k ordinary + $20k gains (50% inclusion)');
-  assertApprox(caGainsTaxes.regionalTax, 3479.38, 0.01, 'CA Ontario tax on $60k ordinary + $20k gains (50% inclusion)');
+  assertApprox(caGainsTaxes.regionalTax, 4079.38, 0.01, 'CA Ontario tax on $60k ordinary + $20k gains (50% inclusion)');
 
   console.log('\n--- OAS Clawback ---');
 
@@ -1761,14 +1762,14 @@ function testCanadaProvincialFidelity(): void {
   // Less BPA credit $13,261 @ 5.05% = $669.68 -> basic ON tax $11,602.39
   // Surtax (on tax after credits): 20% x ($11,602.39 - $5,940)
   //   + 36% x ($11,602.39 - $7,603) = $1,132.48 + $1,439.78 = $2,572.26
-  // Total = $14,174.65
+  // Income tax = $14,174.65, plus the health premium on $150,000 ($750)
   const onHigh = caConfig.calculateYearlyTaxes(150000, 0, onProfile);
-  assertApprox(onHigh.regionalTax, 14174.65, 0.5, 'ON provincial tax on $150k includes the surtax');
+  assertApprox(onHigh.regionalTax, 14924.65, 0.5, 'ON provincial tax on $150k includes the surtax');
 
   // $70k income: basic ON tax ($3,479.38) is below the first surtax
-  // threshold, so no surtax applies.
+  // threshold, so no surtax applies. The health premium on $70,000 is $600.
   const onLow = caConfig.calculateYearlyTaxes(70000, 0, onProfile);
-  assertApprox(onLow.regionalTax, 3479.38, 0.5, 'ON provincial tax below surtax thresholds has no surtax');
+  assertApprox(onLow.regionalTax, 4079.38, 0.5, 'ON provincial tax below surtax thresholds has no surtax');
 
   console.log('\n--- Quebec federal abatement ---');
 
@@ -1896,7 +1897,10 @@ function testInflationIndexing(): void {
   const caBase = caConfig.calculateYearlyTaxes(60000, 20000, caProfileON);
   const caIndexed = caConfig.calculateYearlyTaxes(120000, 40000, caProfileON, 2);
   assertApprox(caIndexed.federalTax, caBase.federalTax * 2, 0.01, 'CA federal tax scales with index factor');
-  assertApprox(caIndexed.regionalTax, caBase.regionalTax * 2, 0.01, 'CA provincial tax scales with index factor');
+  // The Ontario Health Premium is fixed in law, so it stays out of the
+  // scaling: $600 on $70,000 of taxable income, $750 on $140,000.
+  assertApprox(caIndexed.regionalTax - 750, (caBase.regionalTax - 600) * 2, 0.01,
+    'CA provincial income tax scales with index factor (the health premium does not)');
 
   console.log('\n--- taxableIncome returned for means-testing ---');
 
@@ -4324,11 +4328,13 @@ function testProvincialIndexation(): void {
     (onIncome - 220000) * 0.1316 -
     13261 * f * 0.0505;
   const surtax = 0.20 * (basic - 5940 * f) + 0.36 * (basic - 7603 * f);
-  assertApprox(tax('ON', onIncome, f).regionalTax, basic + surtax, 0.01,
+  // Plus the top health premium, $900 over $200,600.
+  assertApprox(tax('ON', onIncome, f).regionalTax, basic + surtax + 900, 0.01,
     'Ontario keeps $150k/$220k fixed while indexing the rest');
   assert(tax('ON', 140000 * 1.2, 1.2).regionalTax > tax('ON', 140000, 1).regionalTax * 1.2 + 1,
     'Ontario income above $150k sees bracket creep');
-  assertApprox(tax('ON', 100000 * 1.2, 1.2).regionalTax, tax('ON', 100000, 1).regionalTax * 1.2, 0.01,
+  // (Less the health premium, which is not indexed: $750 at both incomes.)
+  assertApprox(tax('ON', 100000 * 1.2, 1.2).regionalTax - 750, (tax('ON', 100000, 1).regionalTax - 750) * 1.2, 0.01,
     'Ontario income below the fixed thresholds is indexed as before');
 }
 

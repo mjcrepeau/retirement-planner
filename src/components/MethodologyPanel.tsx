@@ -37,6 +37,7 @@ import {
   PROVINCIAL_FIXED_THRESHOLDS,
   QUEBEC_ABATEMENT_RATE,
   ONTARIO_SURTAX,
+  ONTARIO_HEALTH_PREMIUM,
   RRIF_MINIMUM_TABLE,
   RRIF_START_AGE,
   RRIF_FIRST_MINIMUM_AGE,
@@ -741,7 +742,8 @@ export function MethodologyPanel({ profile, assumptions }: MethodologyPanelProps
                           : ''
                       }.`
                     : `${provinceName} does not index its brackets or basic personal amount, so they stay at these figures.`}
-                  {province === 'ON' && ' The Ontario surtax is included.'}
+                  {province === 'ON' &&
+                    ` The Ontario surtax is included, and so is the Ontario Health Premium (up to ${formatCurrency(ONTARIO_HEALTH_PREMIUM[ONTARIO_HEALTH_PREMIUM.length - 1].premium, currency)} a person, on amounts the law fixes).`}
                 </p>
                 <p className="mt-2.5">
                   From {SENIOR_CREDIT_AGE},{' '}
@@ -1008,8 +1010,9 @@ export function MethodologyPanel({ profile, assumptions }: MethodologyPanelProps
                   </li>
                   <li>
                     The Ontario surtax ({formatRate(ONTARIO_SURTAX.rate1)}/{formatRate(ONTARIO_SURTAX.rate2)} on basic
-                    provincial tax) is modeled; the Ontario Health Premium (up
-                    to $900/year) is not.
+                    provincial tax) and the Ontario Health Premium (up to{' '}
+                    {formatCurrency(ONTARIO_HEALTH_PREMIUM[ONTARIO_HEALTH_PREMIUM.length - 1].premium, currency)} a
+                    person a year, not indexed) are modeled, the premium as part of provincial tax.
                   </li>
                 </>
               ) : (

@@ -174,6 +174,19 @@ export const ONTARIO_SURTAX = {
   rate2: 0.36,
 };
 
+// Ontario Health Premium: paid with Ontario income tax, per person, on
+// taxable income. It rises in steps: from each `from`, `rate` of the income
+// over it until the premium reaches `premium`, then flat to the next step.
+// The amounts are fixed in the Ontario Taxation Act (unchanged since 2004)
+// and are not indexed.
+export const ONTARIO_HEALTH_PREMIUM = [
+  { from: 20000, rate: 0.06, premium: 300 },
+  { from: 36000, rate: 0.06, premium: 450 },
+  { from: 48000, rate: 0.25, premium: 600 },
+  { from: 72000, rate: 0.25, premium: 750 },
+  { from: 200000, rate: 0.25, premium: 900 },
+];
+
 // Quebec abatement: QC residents receive a 16.5% reduction of basic federal
 // tax (in lieu of federal cash transfers for provincially run programs).
 export const QUEBEC_ABATEMENT_RATE = 0.165;
