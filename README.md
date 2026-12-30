@@ -29,7 +29,7 @@ For the United States and Canada. Free, private, and runs entirely in your brows
 - **Compares plans side by side**, up to three at a time.
 - **Exports everything** as CSV, a printable report, or a plan file you can load again later.
 
-Your plan stays in your browser's local storage: there is no account to create and no server to send it to. You can also install the app on your phone and use it offline.
+Your plan stays in your browser's local storage: there is no account to create and no server to send it to. You can also [install the app](#install-it-as-an-app) on your phone or computer and use it offline.
 
 ## Screenshots
 
@@ -79,6 +79,19 @@ Your plan stays in your browser's local storage: there is no account to create a
 </td>
 </tr>
 </table>
+
+## Install it as an app
+
+Open [the app](https://mjcrepeau.github.io/retirement-planner/) in your browser, then:
+
+- **iPhone or iPad (Safari)**: tap the menu button at the left end of the address bar (its icon has two short lines), then **Share**, **View More** and **Add to Home Screen**. On older versions, Share may be in the toolbar or under a **⋯** button, and you scroll down the share sheet instead of tapping View More. If there's an **Open as Web App** switch, leave it on.
+- **Android (Chrome)**: tap the **⋮** menu, then **Add to Home screen** or **Install app**.
+- **Mac (Safari)**: choose **File > Add to Dock**.
+- **Windows, Mac or Linux (Chrome or Edge)**: click the install icon in the address bar, or look for the install option in the browser's menu.
+
+After you've opened it once online, it also works offline.
+
+The installed app may not show a plan you made in the browser, since some systems (iPhone and iPad included) store the two separately. To move your plans over, choose **Export > Export all plans (.json)** in the browser, then **Import a file (.json)** in the app.
 
 ## Run it locally
 
