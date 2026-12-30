@@ -1,6 +1,6 @@
 import { useMemo } from 'react';
 import { Account, Profile, Assumptions, AccumulationResult, RetirementResult, IncomeStream } from '../types';
-import { calculateAccumulation } from '../utils/projections';
+import { calculateAccumulation, effectiveRetirementAge } from '../utils/projections';
 import { calculateWithdrawals } from '../utils/withdrawals';
 import { calculateRequiredPortfolio } from '../utils/requiredPortfolio';
 import type { CountryConfig } from '../countries';
@@ -25,9 +25,20 @@ const EMPTY_RETIREMENT: RetirementResult = {
 };
 
 /**
+ * True when the plan has years of retirement to show: life expectancy later
+ * than the age retirement starts. The page asks for the ages to be fixed
+ * otherwise (AgesCallout) and shows no retirement figures, though the engine
+ * itself would simulate the single year when the two ages are equal.
+ */
+export function hasRetirementYears(profile: Profile): boolean {
+  return profile.lifeExpectancy > effectiveRetirementAge(profile);
+}
+
+/**
  * The retirement phase for the plan's accounts. It runs whenever there are
- * accounts, even with nothing projected at retirement: income streams are
- * still paid and taxed, and spending they don't cover shows as running out.
+ * accounts and years of retirement, even with nothing projected at
+ * retirement: income streams are still paid and taxed, and spending they
+ * don't cover shows as running out.
  */
 export function calculateRetirementPhase(
   accounts: Account[],
@@ -37,7 +48,7 @@ export function calculateRetirementPhase(
   countryConfig: CountryConfig,
   incomeStreams: IncomeStream[]
 ): RetirementResult {
-  if (accounts.length === 0) return EMPTY_RETIREMENT;
+  if (accounts.length === 0 || !hasRetirementYears(profile)) return EMPTY_RETIREMENT;
   return calculateWithdrawals(accounts, profile, assumptions, accumulation, countryConfig, incomeStreams);
 }
 
@@ -68,7 +79,7 @@ export function useRetirementCalc(
 
   const requiredPortfolio = useMemo(
     () =>
-      accounts.length === 0
+      accounts.length === 0 || !hasRetirementYears(profile)
         ? null
         : calculateRequiredPortfolio(
             accounts,
