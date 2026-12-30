@@ -1084,6 +1084,27 @@ function testCostBasisTracking(): void {
   assertApprox(contribAccum.finalBalances['taxable'], 120000, 0.01, 'Balance = $120k after 2 years of contributions');
   assertApprox(contribAccum.finalCostBasis?.['taxable'] ?? -1, 60000, 0.01, 'Basis = starting basis + contributions = $60k');
 
+  console.log('\n--- Basis survives a market fall before retirement ---');
+
+  // $1M that cost $1M halves in the last working year and doubles back in the
+  // first year of retirement (growth factors, as in risk modeling). Selling at
+  // what was paid is no gain, so no tax is due in any year.
+  const crashAccount: Account = { ...taxableAccount, balance: 1000000, costBasis: 1000000 };
+  const crashProfile: Profile = {
+    ...profile, currentAge: 64, retirementAge: 65, lifeExpectancy: 67, stateTaxRate: 0.05,
+  };
+  const crashAssumptions: Assumptions = {
+    inflationRate: 0, safeWithdrawalRate: 0.04, retirementReturnRate: 0,
+    spendingMode: 'amount', annualSpending: 200000,
+  };
+  const crashFactors = [0.5, 2, 1, 1];
+  const crashResult = calculateWithdrawals(
+    [crashAccount], crashProfile, crashAssumptions,
+    calculateAccumulation([crashAccount], crashProfile, usConfig, crashFactors),
+    usConfig, [], crashFactors
+  );
+  assertApprox(crashResult.lifetimeTaxesPaid, 0, 0.01, 'Recovering to what was paid is not a taxable gain');
+
   console.log('\n--- Cost basis depletion over time ---');
 
   // Multi-year test to ensure cost basis is tracked correctly
