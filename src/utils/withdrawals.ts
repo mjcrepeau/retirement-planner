@@ -152,8 +152,9 @@ export function calculateWithdrawals(
     const finalBalance = accumulationResult.finalBalances[account.id] || 0;
     // Taxable accounts: cost basis tracked through accumulation (starting
     // basis + contributions). Fall back to the account's own basis — or its
-    // full balance — for results without an accumulation phase. Basis is
-    // capped at the balance so the gains portion can't go negative.
+    // full balance — for results without an accumulation phase. Basis can be
+    // above the balance (a market fall just before retirement) and stays so:
+    // taxableGainRatio counts no gain until the balance is back above it.
     const trackedBasis =
       accumulationResult.finalCostBasis?.[account.id] ??
       account.costBasis ??
@@ -163,7 +164,7 @@ export function calculateWithdrawals(
       type: account.type,
       balance: finalBalance,
       costBasis: getTaxTreatment(account.type) === 'taxable'
-        ? Math.min(trackedBasis, finalBalance)
+        ? trackedBasis
         : 0,
     };
   });
