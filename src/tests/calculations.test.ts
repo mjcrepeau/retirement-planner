@@ -3690,12 +3690,32 @@ function testPlanFixes(): void {
   const percent = (rate: number, changes: Partial<PlanInputs> = {}) =>
     text(plan({ spendingMode: 'withdrawalRate', safeWithdrawalRate: rate }, changes));
   assert(percent(0.038).rows.length === 0, 'A withdrawal rate with no room gets no row');
-  assert(percent(0.03).rows[0]?.value === '3.8% a year', 'One with room does');
-  assert(percent(0.03).caption!.includes('how early you could retire'), 'Working: how to see an earlier age');
+  // $550,000 at 3.8% is $20,900 and at 3% is $16,500, with no tax to take off;
+  // shown to the $1,000, the answer rounded down.
+  const room = percent(0.03);
+  assert(room.rows[0]?.value === 'About $20,000 a year', `One with room does, in dollars (got "${room.rows[0]?.value}")`);
+  assert(room.rows[0]?.lead === 'Up to about $20,000 a year', `Alone, it is a line of its own (got "${room.rows[0]?.lead}")`);
   assert(
-    !percent(0.03, at({ currentAge: 70 })).caption!.includes('retire'),
+    room.rows[0]?.note.startsWith('A 3.8% withdrawal rate, the highest that lasts, against about $17,000 (3.0%) now.'),
+    `The rate to enter and today's figures follow (got "${room.rows[0]?.note}")`
+  );
+  assert(room.title === 'How much more you could spend', `A single answer names itself in the title (got "${room.title}")`);
+  assert(room.warning!.startsWith('This is the limit, not a target'), 'The limit is not a target');
+  assert(room.nextStep!.question.includes('how early you could retire'), 'Working: how to see an earlier age');
+  const retiredRoom = percent(0.03, at({ currentAge: 70 }));
+  assert(
+    retiredRoom.nextStep === undefined && retiredRoom.caption === undefined,
     'Already retired: no advice about when to retire'
   );
+  assert(rate?.withdrawalRate?.spending === 20900 && rate.withdrawalRate.plannedSpending === 22000,
+    `The solver gives the spending at its answer and as planned (got ${rate?.withdrawalRate?.spending}, ${rate?.withdrawalRate?.plannedSpending})`);
+  // Short at 4%: a later age and a lower rate, so the table stays.
+  const shortRate = percent(0.04);
+  assert(shortRate.title === 'What would make it last' && shortRate.warning === undefined, 'A short plan gets no limit warning');
+  assert(shortRate.rows.map(row => row.value).join(', ') === 'Age 66, About $20,000 a year', `Short: dollars too (got ${shortRate.rows.map(row => row.value).join(', ')})`);
+  assert(text(plan({ annualSpending: 20000 })).title === 'How much room you have', 'Several answers keep the general title');
+  assert(text(plan({ annualSpending: 20000 })).warning!.startsWith('These are limits, not targets'), 'Several limits');
+  assert(text(noEarlier).rows[0].lead === 'Up to $21,100 a year', 'An amount is exact, not "about"');
   const top = percent(0.1, at({ currentAge: 88 }));
   assert(top.rows.length === 0 && top.empty!.includes('already the highest you can enter'),
     'At the highest rate the form takes, it does not claim more would fail');

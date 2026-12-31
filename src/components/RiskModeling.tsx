@@ -10,6 +10,7 @@ import { effectiveRetirementAge } from '../utils/projections';
 import { AgesCallout } from './AgesCallout';
 import { ChartChance } from './ChartChance';
 import { Figure } from './Figure';
+import { NextStepButton } from './NextStepButton';
 import { NumberInput } from './NumberInput';
 import { SegmentedControl } from './SegmentedControl';
 
@@ -245,9 +246,9 @@ export function RiskSummary({
       <p className="num text-body text-ink max-w-[72ch]">
         {risk.status === 'ready' ? chanceSentence(risk.result, profile, spending, hasSteps) : 'Running the simulations…'}
       </p>
-      <button type="button" onClick={onOpen} className="btn btn-ghost mt-1.5 -ml-3.5">
-        See the risk by retirement age
-      </button>
+      <div className="mt-1.5">
+        <NextStepButton onClick={onOpen}>See the risk by retirement age</NextStepButton>
+      </div>
     </Figure>
   );
 }

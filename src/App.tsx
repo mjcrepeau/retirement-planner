@@ -431,6 +431,16 @@ function AppContent() {
     setExpandedSection(prev => (prev === section ? null : section));
   };
 
+  // Below lg the panel sits above the results, so the section is also brought
+  // into view, once it has started to open.
+  const openAssumptions = useCallback(() => {
+    setExpandedSection('assumptions');
+    requestAnimationFrame(() => {
+      const section = document.getElementById('assumptions-section');
+      if (section) revealTop(section, 0.5);
+    });
+  }, []);
+
   const handleReset = useCallback(() => {
     setShowResetConfirm(true);
   }, []);
@@ -793,7 +803,13 @@ function AppContent() {
             />
 
             {planFixes && (
-              <PlanFixes fixes={planFixes} profile={profile} assumptions={shown.assumptions} country={country} />
+              <PlanFixes
+                fixes={planFixes}
+                profile={profile}
+                assumptions={shown.assumptions}
+                country={country}
+                onOpenAssumptions={openAssumptions}
+              />
             )}
 
             <Figure
@@ -911,7 +927,7 @@ function AppContent() {
         )}
       </>
     ),
-    [visibleTab, shown, profile, alreadyRetired, compositionTitle, incomeStreams, accumulationToday, retirementToday, accumulation, retirement, requiredPortfolio, planFixes, country, risk, riskProgress, assumptions, setAssumptions, testedSpending, tabState, shownScenario, changes, compareOptions, compareKeys, countryConfig, otherCountryCount]
+    [visibleTab, shown, profile, alreadyRetired, compositionTitle, incomeStreams, accumulationToday, retirementToday, accumulation, retirement, requiredPortfolio, planFixes, openAssumptions, country, risk, riskProgress, assumptions, setAssumptions, testedSpending, tabState, shownScenario, changes, compareOptions, compareKeys, countryConfig, otherCountryCount]
   );
 
   return (
@@ -1084,6 +1100,7 @@ function AppContent() {
           </SidebarSection>
 
           <SidebarSection
+            id="assumptions-section"
             title="Economic assumptions"
             summary={`${(assumptions.inflationRate * 100).toFixed(1)}% inflation`}
             isOpen={expandedSection === 'assumptions'}

@@ -835,6 +835,17 @@ body::before {
     color: var(--ink);
   }
 
+  /* A step onward from a result, in the link colour. Its label may wrap. */
+  .btn-link {
+    color: var(--focus);
+    white-space: normal;
+    text-align: left;
+  }
+
+  .btn-link:hover {
+    background: var(--hover);
+  }
+
   .icon-btn {
     display: inline-grid;
     place-items: center;

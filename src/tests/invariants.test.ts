@@ -582,9 +582,13 @@ function checkPlanFixes(plan: Plan, run: Run): void {
 
   // The words: every row is a real change, and there is always something to read.
   const text = describePlanFixes(fixes, profile, run.shownAssumptions, profile.country);
-  const words = [text.title, text.empty ?? '', text.caption ?? '', ...text.rows.flatMap(row => [row.label, row.value, row.note])].join(' ');
+  const words = [
+    text.title, text.empty ?? '', text.warning ?? '', text.caption ?? '',
+    text.nextStep?.reason ?? '', text.nextStep?.question ?? '', text.nextStep?.label ?? '',
+    ...text.rows.flatMap(row => [row.label, row.value, row.lead, row.note]),
+  ].join(' ');
   check((text.rows.length > 0) !== Boolean(text.empty), () => 'plan fixes show neither or both of rows and a sentence');
-  check(!/NaN|undefined|null|Infinity|\(0%\)|\$0 (a |more|less)|\b0 years/.test(words), () => `odd plan fixes text: ${words}`);
+  check(!/NaN|undefined|null|Infinity|\(0%\)|\$0 (a |more|less|\()|\b0 years/.test(words), () => `odd plan fixes text: ${words}`);
   if (age === profile.retirementAge) {
     check(!text.rows.some(row => row.label.startsWith('Retire')), () => 'a row for the retirement age already planned');
   }
