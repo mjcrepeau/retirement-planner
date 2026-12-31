@@ -7,6 +7,8 @@ import { formatCurrency as formatCurrencyWithCode } from './format';
 export interface PlanFixRow {
   label: string;
   value: string;
+  /** The answer as a line of its own, for when it is the only row and the table is dropped. */
+  lead: string;
   note: string;
 }
 
@@ -16,8 +18,22 @@ export interface PlanFixText {
   rows: PlanFixRow[];
   /** What to say in place of the rows when there are none. */
   empty?: string;
+  /** For a plan that lasts: the answers are limits, not advice. */
+  warning?: string;
   caption?: string;
+  /**
+   * For a "% of portfolio" plan still working: why saving and retiring aren't
+   * solved (`reason`), and where to go to see them (`question`, then `label`,
+   * which opens Economic assumptions; print adds "under Economic assumptions").
+   */
+  nextStep?: { reason: string; question: string; label: string };
 }
+
+/** What a single row's section is called, in place of "How much room you have". */
+const SINGLE_TITLES: Record<string, string> = {
+  'Spend more': 'How much more you could spend',
+  'Retire earlier': 'How much earlier you could retire',
+};
 
 /** One decimal, or two for a rate that has them ("3.85%"). */
 function formatPercent(value: number): string {
@@ -91,7 +107,12 @@ export function describePlanFixes(
           );
         }
       }
-      rows.push({ label: lasts ? 'Retire earlier' : 'Retire later', value: `Age ${value}`, note: notes.join(' ') });
+      rows.push({
+        label: lasts ? 'Retire earlier' : 'Retire later',
+        value: `Age ${value}`,
+        lead: lasts ? `As early as age ${value}` : `Retire at age ${value}`,
+        note: notes.join(' '),
+      });
     }
   }
   const showsAge = rows.length > 0;
@@ -104,6 +125,7 @@ export function describePlanFixes(
       rows.push({
         label: 'Save more',
         value: `${formatCurrency(value)} a month`,
+        lead: `Save ${formatCurrency(value)} more a month`,
         note: `Extra, in today's dollars, rising with inflation until you retire. Assumes a ${
           isCanada ? 'non-registered' : 'taxable'
         } account returning ${formatPercent(returnRate)} a year.`,
@@ -115,7 +137,12 @@ export function describePlanFixes(
     const { value } = annualSpending;
     const base = assumptions.annualSpending ?? 0;
     if (value === null) {
-      rows.push({ label: 'Spend more', value: 'No limit found', note: 'Income alone covers any amount tried.' });
+      rows.push({
+        label: 'Spend more',
+        value: 'No limit found',
+        lead: 'No limit found',
+        note: 'Income alone covers any amount tried.',
+      });
     } else if (lasts && value - base < SPENDING_STEP) {
       atLimit.push('Your spending is already about the most that would last.');
     } else if (!lasts && value <= 0) {
@@ -136,6 +163,7 @@ export function describePlanFixes(
       rows.push({
         label: lasts ? 'Spend more' : 'Spend less',
         value: `${formatCurrency(value)} a year`,
+        lead: `${lasts ? 'Up to' : 'Spend'} ${formatCurrency(value)} a year`,
         note: notes.join(' '),
       });
     }
@@ -153,24 +181,43 @@ export function describePlanFixes(
         }.`
       );
     } else {
+      // Dollars first: a rate alone reads as "6.3% more a year". They are the
+      // first year's, after tax, so "about", and the rate is what to enter.
+      const { spending, plannedSpending } = withdrawalRate;
+      // To the $1,000 from $10,000 up, as the risk line above rounds the same
+      // spending; the answer is rounded down, so it is never past the limit.
+      const unit = (amount: number) => (amount >= 10000 ? 1000 : 100);
+      const inDollars = spending !== null && plannedSpending !== null && spending >= 100 && plannedSpending >= 100;
+      const answer = formatCurrency(Math.floor((spending ?? 0) / unit(spending ?? 0)) * unit(spending ?? 0));
+      const now = formatCurrency(Math.round((plannedSpending ?? 0) / unit(plannedSpending ?? 0)) * unit(plannedSpending ?? 0));
+      const rate = `${formatPercent(value)} withdrawal rate`;
+      const limit = value >= MAX_WITHDRAWAL_RATE ? 'the highest you can enter, and it still lasts' : 'the highest that lasts';
       rows.push({
         label: lasts ? 'Spend more' : 'Spend less',
-        value: `${formatPercent(value)} a year`,
-        note: `The highest withdrawal rate ${
-          value >= MAX_WITHDRAWAL_RATE ? 'you can enter, and it still lasts' : 'that lasts'
-        }, against ${formatPercent(plannedRate)} now.`,
+        value: inDollars ? `About ${answer} a year` : `${formatPercent(value)} a year`,
+        lead: inDollars
+          ? `${lasts ? 'Up to about' : 'Spend about'} ${answer} a year`
+          : `${lasts ? 'Up to a' : 'Use a'} ${rate}`,
+        note: inDollars
+          ? `A ${rate}, ${limit}, against about ${now} (${formatPercent(plannedRate)}) now. After tax in the first year, in today's dollars.`
+          : `${capitalize(limit)}, against ${formatPercent(plannedRate)} now.`,
       });
     }
   }
 
-  const title = lasts ? 'How much room you have' : 'What would make it last';
+  const single = rows.length === 1;
+  const title = lasts
+    ? (single && SINGLE_TITLES[rows[0].label]) || 'How much room you have'
+    : 'What would make it last';
   // Only while working: a retired plan has no saving or retiring left to solve.
-  const modeNote =
+  const nextStep =
     amountMode || planned <= profile.currentAge
-      ? ''
-      : `Your plan spends a share of the portfolio, so saving more raises spending too. To see ${
-          lasts ? 'how early you could retire' : 'how much more to save'
-        }, choose an amount to spend under Economic assumptions.`;
+      ? undefined
+      : {
+          reason: 'Your plan spends a share of the portfolio, so saving more raises spending too.',
+          question: `Want to see ${lasts ? 'how early you could retire' : 'how much more to save'}?`,
+          label: 'Choose an amount to spend',
+        };
 
   if (rows.length === 0) {
     let empty: string;
@@ -183,20 +230,23 @@ export function describePlanFixes(
     } else {
       empty = [`Your money lasts ${through}.`, ...atLimit].join(' ');
     }
-    return { title, rows, empty, caption: modeNote || undefined };
+    return { title, rows, empty, nextStep };
   }
 
-  const single = rows.length === 1;
+  const warning = lasts
+    ? `${
+        single
+          ? 'This is the limit, not a target: it assumes everything else goes as entered, and leaves'
+          : 'These are limits, not targets: each assumes everything else goes as entered, and leaves'
+      } little or no margin for weaker returns or a longer life.`
+    : undefined;
   const caption = [
     ...atLimit,
-    lasts
-      ? `The furthest you could go on ${single ? 'this' : 'any one of these'} with everything else as entered and the money still lasting ${through}. That leaves little or no margin for weaker returns or a longer life.`
-      : `${single ? 'This' : 'Any one of these'} would make the money last ${through}, with everything else as entered.`,
+    lasts ? '' : `${single ? 'This' : 'Any one of these'} would make the money last ${through}, with everything else as entered.`,
     notEnough.length > 0 ? `${capitalize(joinWith('or', notEnough))} would not be enough on its own.` : '',
     showsAge
       ? `${isCanada ? 'CPP, OAS' : 'Social Security'} and other income stay as entered, though a different retirement age could change what you receive.`
       : '',
-    modeNote,
   ].filter(Boolean).join(' ');
-  return { title, rows, caption };
+  return { title, rows, warning, caption: caption || undefined, nextStep };
 }

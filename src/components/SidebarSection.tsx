@@ -2,6 +2,8 @@ import { ReactNode, useId } from 'react';
 import { Collapse } from './Collapse';
 
 interface SidebarSectionProps {
+  /** For code that scrolls the section into view. */
+  id?: string;
   title: string;
   /** Short state readout shown beside the title, e.g. the total balance. */
   summary?: string;
@@ -12,11 +14,11 @@ interface SidebarSectionProps {
   children: ReactNode;
 }
 
-export function SidebarSection({ title, summary, isOpen, onToggle, keepMounted, children }: SidebarSectionProps) {
+export function SidebarSection({ id, title, summary, isOpen, onToggle, keepMounted, children }: SidebarSectionProps) {
   const contentId = useId();
 
   return (
-    <div className="border-b border-hair last:border-b-0">
+    <div id={id} className="border-b border-hair last:border-b-0">
       <button
         type="button"
         onClick={onToggle}

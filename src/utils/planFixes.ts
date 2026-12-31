@@ -3,6 +3,7 @@ import { getTaxTreatment } from '../types';
 import type { CountryCode, CountryConfig } from '../countries';
 import { calculateAccumulation, effectiveRetirementAge } from './projections';
 import { calculateWithdrawals } from './withdrawals';
+import { planFigures } from './planCompare';
 import { resolvePlanInputs } from './planInputs';
 import { activeSpendingSteps, spendsAmount } from './spending';
 
@@ -28,6 +29,16 @@ export interface PlanFix {
 export interface SavingsFix extends PlanFix {
   /** Return the extra savings earn, in the return scenario shown. */
   returnRate: number;
+}
+
+export interface RateFix extends PlanFix {
+  /**
+   * What the first year of retirement leaves to spend after tax, in today's
+   * dollars, at `value` and at the planned rate (the Summary's own figure).
+   * Null where there is no rate or nothing to measure.
+   */
+  spending: number | null;
+  plannedSpending: number | null;
 }
 
 /**
@@ -59,7 +70,7 @@ export interface PlanFixes {
    */
   annualSpending?: PlanFix;
   /** The highest withdrawal rate that lasts ("% of portfolio" mode). */
-  withdrawalRate?: PlanFix;
+  withdrawalRate?: RateFix;
 }
 
 /** Answers are whole multiples of these, so each can be typed in as shown. */
@@ -89,6 +100,17 @@ export function planLasts(plan: PlanInputs): boolean {
     calculateWithdrawals(shown.accounts, profile, shown.assumptions, accumulation, countryConfig, incomeStreams)
       .portfolioDepletionAge === null
   );
+}
+
+/** The first year's spending after tax in today's dollars, as the Summary shows it. */
+function firstYearSpending(plan: PlanInputs): number | null {
+  const { profile, countryConfig, incomeStreams } = plan;
+  const shown = resolvePlanInputs(plan.accounts, profile, plan.assumptions, countryConfig, plan.scenario);
+  const accumulation = calculateAccumulation(shown.accounts, profile, countryConfig);
+  const retirement = calculateWithdrawals(
+    shown.accounts, profile, shown.assumptions, accumulation, countryConfig, incomeStreams
+  );
+  return planFigures(profile, shown.assumptions, accumulation, retirement)?.afterTaxSpending ?? null;
 }
 
 export function withRetirementAge(plan: PlanInputs, retirementAge: number): PlanInputs {
@@ -255,7 +277,12 @@ export function calculatePlanFixes(plan: PlanInputs): PlanFixes | null {
     if (working && !lasts) fixes.extraMonthlySavings = findExtraSavings(plan);
     fixes.annualSpending = findAnnualSpending(plan, lasts);
   } else {
-    fixes.withdrawalRate = findWithdrawalRate(plan, lasts);
+    const { value } = findWithdrawalRate(plan, lasts);
+    fixes.withdrawalRate = {
+      value,
+      spending: value === null ? null : firstYearSpending(withWithdrawalRate(plan, value)),
+      plannedSpending: firstYearSpending(plan),
+    };
   }
   return fixes;
 }
