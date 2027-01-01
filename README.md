@@ -126,6 +126,7 @@ Like any planner, it simplifies. For example, it doesn't optimize the withdrawal
 - **Josh Smith** ([@smithgotsurf](https://github.com/smithgotsurf)) - Configurable account withdrawal age, Income Streams feature
 - **Zebble** ([@Zebble](https://github.com/Zebble)) - Docker deployment fix
 - **Nate Werner** ([@NateWerner](https://github.com/NateWerner)) - Designs for salary and raise modeling, fixed-payment pensions, and spending that changes by age ([#13](https://github.com/mjcrepeau/retirement-planner/pull/13))
+- **Jack Southworth** ([@na2rboy](https://github.com/na2rboy)) - Cost basis fix for market drops just before retirement
 
 ## License
 
