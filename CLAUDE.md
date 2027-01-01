@@ -13,6 +13,10 @@ npm run test:watch  # Re-run calculation tests on change
 npm run preview  # Serve the production build
 ```
 
+## Contributors
+
+When merging a pull request from someone new, add them to the Contributors list in `README.md`: name, GitHub link and a few words on what they did. For someone already listed, extend their line if the new work is notable. Also credit people whose code or designs were used from a PR that wasn't merged (as with Nate Werner); issues and suggestions alone aren't listed.
+
 ## Architecture
 
 This is a React retirement planning calculator that projects portfolio growth and simulates tax-aware withdrawals.
